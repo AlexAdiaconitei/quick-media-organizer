@@ -20,6 +20,7 @@
     "sync:readme": "node scripts/sync-readme.mjs",
     "test": "vitest run && node --test scripts/*.node-test.mjs",
     "test:watch": "vitest",
+    "fixtures": "node scripts/make-fixtures.mjs",
     "smoke:startup": "node scripts/smoke-app-startup.mjs",
     "verify:release": "node scripts/verify-release-version.mjs",
     "tauri": "tauri"
