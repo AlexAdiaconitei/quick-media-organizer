@@ -11,6 +11,7 @@ use super::{
     BatchItemStatus, BatchJobStatus, BatchMediaType, BatchProgressSummary, BatchSettings,
     ImageFormat, OutputMode,
 };
+use crate::app_paths;
 use crate::capabilities::CapabilityStore;
 use crate::models::FrontendState;
 use crate::state::SharedState;
@@ -143,21 +144,12 @@ impl<R: Runtime> BatchEvents for WindowEvents<R> {
 }
 
 fn batch_report_dirs<R: Runtime>(app: &AppHandle<R>) -> Vec<PathBuf> {
-    let mut dirs = app
-        .path()
-        .app_data_dir()
+    app_paths::data_dir(app)
         .ok()
-        .map(|dir| vec![dir.join("logs")])
-        .unwrap_or_default();
-    if cfg!(debug_assertions) {
-        if let Ok(cwd) = std::env::current_dir() {
-            let debug_dir = cwd.join("logs");
-            if !dirs.contains(&debug_dir) {
-                dirs.push(debug_dir);
-            }
-        }
-    }
-    dirs
+        .map(|dir| dir.join("logs"))
+        .into_iter()
+        .chain(app_paths::debug_log_dir())
+        .collect()
 }
 
 fn window_events<R: Runtime>(
@@ -261,10 +253,7 @@ pub fn start_job<R: Runtime>(
     }
 
     let snapshot = job.lock().map_err(|e| e.to_string())?.clone();
-    let app_data_dir = app
-        .path()
-        .app_data_dir()
-        .map_err(|error| format!("Could not resolve app data folder: {error}"))?;
+    let app_data_dir = app_paths::data_dir(app)?;
     let store = BatchCheckpointStore::new(&app_data_dir);
     let checkpoint = Arc::new(Mutex::new(BatchCheckpoint::new(
         snapshot.clone(),
@@ -327,10 +316,7 @@ pub fn finalize_job<R: Runtime>(app: &AppHandle<R>, job_id: &str) -> Result<Fron
     guard.apply_batch_replacements(&replacements)?;
     let frontend = guard.to_frontend_state();
     drop(guard);
-    let app_data_dir = app
-        .path()
-        .app_data_dir()
-        .map_err(|error| format!("Could not resolve app data folder: {error}"))?;
+    let app_data_dir = app_paths::data_dir(app)?;
     let store = BatchCheckpointStore::new(&app_data_dir);
     if let Some(mut checkpoint) = store.load()? {
         checkpoint.job.finalized = true;
@@ -378,10 +364,7 @@ pub fn resume_in_background<R: Runtime>(app: &AppHandle<R>) {
 /// registered so the UI can finalize it. A process-interrupted job restarts
 /// only its pending files with the output paths saved before shutdown.
 fn resume_interrupted_batch_job<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
-    let app_data_dir = app
-        .path()
-        .app_data_dir()
-        .map_err(|error| format!("Could not resolve app data folder: {error}"))?;
+    let app_data_dir = app_paths::data_dir(app)?;
     let store = BatchCheckpointStore::new(&app_data_dir);
     let Some(mut checkpoint) = store.load()? else {
         return Ok(());

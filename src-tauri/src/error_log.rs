@@ -2,7 +2,7 @@ use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use std::fs::{self, OpenOptions};
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -29,14 +29,10 @@ pub struct ErrorLog {
 }
 
 impl ErrorLog {
-    pub fn new(app_data_dir: PathBuf) -> Self {
+    /// `mirror_dir` receives a second copy of the log, for debug builds.
+    pub fn new(app_data_dir: &Path, mirror_dir: Option<PathBuf>) -> Self {
         let mut paths = vec![app_data_dir.join("error-log.jsonl")];
-
-        if cfg!(debug_assertions) {
-            if let Ok(cwd) = std::env::current_dir() {
-                paths.push(cwd.join("logs").join("app-errors.jsonl"));
-            }
-        }
+        paths.extend(mirror_dir.map(|dir| dir.join("app-errors.jsonl")));
 
         for path in &paths {
             if let Some(parent) = path.parent() {

@@ -4,6 +4,8 @@ import { rmSync } from "node:fs";
 import { defineConfig } from "vite";
 import { sveltekit } from "@sveltejs/kit/vite";
 
+import { devPort } from "./scripts/dev-port.mjs";
+
 /**
  * The demo photo and clip exist so `pnpm capture-screenshots` can drive the
  * real UI against the dev server. They are ~2.6 MB and nothing in a shipped
@@ -31,6 +33,8 @@ function stripDevOnlyAssets() {
 
 // @ts-expect-error process is a nodejs global
 const host = process.env.TAURI_DEV_HOST;
+// @ts-expect-error process is a nodejs global
+const port = devPort(process.env);
 
 // https://vite.dev/config/
 export default defineConfig(async () => ({
@@ -42,7 +46,7 @@ export default defineConfig(async () => ({
   clearScreen: false,
   // 2. tauri expects a fixed port, fail if that port is not available
   server: {
-    port: 1420,
+    port,
     strictPort: true,
     open: false,
     host: host || false,
@@ -50,7 +54,7 @@ export default defineConfig(async () => ({
       ? {
           protocol: "ws",
           host,
-          port: 1421,
+          port: port + 1,
         }
       : undefined,
     watch: {
