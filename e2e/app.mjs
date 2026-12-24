@@ -1,7 +1,6 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium, test as base } from "playwright/test";
@@ -9,44 +8,20 @@ import { chromium, test as base } from "playwright/test";
 import { makeFixtures } from "../scripts/make-fixtures.mjs";
 
 const STARTUP_MS = 30_000;
+const PORT_FILE = join("EBWebView", "DevToolsActivePort");
 const OPEN_FOLDER = /^(Open folder|Abrir carpeta)$/;
 
-/** Ports of the instances this process has open. @type {Set<number>} */
-const portsInUse = new Set();
-
-/** @param {number} port 0 lets the system choose. */
-async function freePort(port) {
-  const server = createServer();
-  try {
-    server.listen(port, "127.0.0.1");
-    await once(server, "listening");
-    return /** @type {import("node:net").AddressInfo} */ (server.address()).port;
-  } catch {
-    return null;
-  } finally {
-    server.close();
-  }
-}
-
 /**
- * QMO_CDP_PORT is the first port to try, for machines where several people or
- * agents share the ports; otherwise the system picks a free one.
+ * Address of the instance that owns `profile`. Chromium chooses a free port and
+ * writes it there. With a port chosen here, another app could take it first,
+ * and the test would quietly drive that app until its owner closed it.
+ *
+ * @param {string} profile
  */
-async function reservePort() {
-  let candidate = Number(process.env.QMO_CDP_PORT) || 0;
-  for (;;) {
-    if (!portsInUse.has(candidate)) {
-      // Reserved before awaiting: two instances may start at the same time.
-      if (candidate) portsInUse.add(candidate);
-      const port = await freePort(candidate);
-      if (port) {
-        portsInUse.add(port);
-        return port;
-      }
-      portsInUse.delete(candidate);
-    }
-    if (candidate) candidate += 1;
-  }
+async function debuggerAddress(profile) {
+  const content = await readFile(join(profile, PORT_FILE), "utf8").catch(() => "");
+  const [port, path] = content.split("\n");
+  return path ? { port: Number(port), url: `ws://127.0.0.1:${port}${path}` } : null;
 }
 
 /** One running copy of the real binary with its own data folder. */
@@ -64,7 +39,9 @@ export class App {
       await writeFile(join(dataDir, "settings.json"), JSON.stringify(settings));
     }
 
-    const port = await reservePort();
+    const profile = env.WEBVIEW2_USER_DATA_FOLDER || join(dataDir, "webview");
+    // A previous run with the same data leaves its address behind.
+    await rm(join(profile, PORT_FILE), { force: true });
     const child = spawn(executable, [], {
       env: {
         ...process.env,
@@ -72,14 +49,14 @@ export class App {
         WEBVIEW2_USER_DATA_FOLDER: "",
         ...env,
         QMO_DATA_DIR: dataDir,
-        WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}`,
+        WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=0",
       },
       stdio: ["ignore", "ignore", "pipe"],
     });
     let stderr = "";
     child.stderr.on("data", (chunk) => (stderr += chunk));
 
-    const app = new App(child, dataDir, port);
+    const app = new App(child, dataDir, profile);
     try {
       await app.#connect();
     } catch (error) {
@@ -93,29 +70,31 @@ export class App {
   #browser;
   /** @type {import("playwright/test").Page} */
   page = /** @type {any} */ (undefined);
+  port = 0;
 
   /**
    * @param {import("node:child_process").ChildProcess} child
    * @param {string} dataDir
-   * @param {number} port
+   * @param {string} profile
    */
-  constructor(child, dataDir, port) {
+  constructor(child, dataDir, profile) {
     this.child = child;
     this.dataDir = dataDir;
-    this.port = port;
+    this.profile = profile;
   }
 
   async #connect() {
     const deadline = Date.now() + STARTUP_MS;
     for (;;) {
       if (this.child.exitCode !== null) throw new Error(`exited with ${this.child.exitCode}`);
-      try {
-        this.#browser = await chromium.connectOverCDP(`http://127.0.0.1:${this.port}`);
+      const address = await debuggerAddress(this.profile);
+      if (address) {
+        this.port = address.port;
+        this.#browser = await chromium.connectOverCDP(address.url);
         break;
-      } catch (error) {
-        if (Date.now() > deadline) throw error;
-        await new Promise((retry) => setTimeout(retry, 100));
       }
+      if (Date.now() > deadline) throw new Error(`no debugger address in ${this.profile}`);
+      await new Promise((retry) => setTimeout(retry, 100));
     }
     const [context] = this.#browser.contexts();
     this.page = context.pages()[0] ?? (await context.waitForEvent("page"));
@@ -153,7 +132,6 @@ export class App {
       this.child.kill();
       await exited;
     }
-    portsInUse.delete(this.port);
   }
 }
 
