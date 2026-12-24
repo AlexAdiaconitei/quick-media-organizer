@@ -24,3 +24,9 @@ ese checkout y las comprobaciones en `graysby`, avanzado al mismo commit, para n
 `target/` de 5 GB.
 Descartado: compilar también en el checkout principal.
 Para cambiarlo: nada en el código.
+
+## 4. `QMO_DATA_DIR` inutilizable da error, nunca cae a las carpetas reales
+Tarea: F1 · Commit: a2f0431 · Revisar: no
+Motivo: quien define la variable cuenta con no tocar sus datos.
+Descartado: avisar y seguir con AppData.
+Para cambiarlo: `app_paths.rs`, `parse_root`.
