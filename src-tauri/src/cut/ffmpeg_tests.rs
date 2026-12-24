@@ -531,6 +531,47 @@ fn an_exact_cut_starts_where_it_was_asked() {
     }
 }
 
+/// Whatever this computer has: every graphics card that works must also
+/// produce pieces that can be joined.
+#[test]
+fn an_exact_cut_works_on_every_available_encoder() {
+    let Some(fixture) = Fixture::plain("match.mp4") else {
+        return;
+    };
+    let backends = fixture
+        .tools
+        .detect_capabilities()
+        .capabilities
+        .video_backends;
+    for backend in backends.iter().filter(|backend| backend.available) {
+        for &codec in &backend.codecs {
+            let mut request = fixture.request(TWO);
+            request.precision = CutPrecision::Exact {
+                video: Box::new(VideoSettings {
+                    codec,
+                    ..VideoSettings::default()
+                }),
+            };
+            let report = prepare(
+                &request,
+                &CutContext {
+                    tools: &fixture.tools,
+                    video_backends: &|| Ok(vec![backend.clone()]),
+                    backup_dir: fixture.dir.path(),
+                    cancel: &fixture.cancel,
+                    on_progress: &|_| {},
+                },
+            )
+            .and_then(PreparedCut::publish)
+            .unwrap_or_else(|error| panic!("{:?} {codec:?}: {error}", backend.backend));
+            let info = SourceInfo::read(&fixture.tools, &report.outputs[0]).unwrap();
+            assert!((info.duration - 6.0).abs() < 0.2, "{}", info.duration);
+            println!("{:?} {codec:?} works", backend.backend);
+            fs::remove_file(&report.outputs[0]).unwrap();
+        }
+    }
+}
+
 /// Copying sound that MP4 cannot hold makes the batch settings fall back to
 /// AAC.
 #[test]
