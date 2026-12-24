@@ -347,6 +347,12 @@ Aceptación:
 ### Fase V: vídeo
 
 #### V1. Motor de corte (L)
+**Estado: integrada en `1a18089`.** Vídeo sintético de 2 h (4482 MB, resultado 3247 MB, quitando tres
+partes): corte 15,7 / 19,2 / 16,4 s; copia en disco 10,0 / 6,8 / 9,8 s; mediana 1,68 veces. Contra una copia
+ya en caché (3,4 a 4,7 s) supera el triple. Antes el desfase era de 6 s; ahora, menos de 0,1 s. Las copias siguen en
+`trim-backups/`. Cada reemplazo deja una nota `<copia>.trim.json` hasta que el deshacer está guardado: S3 la
+lee con `TrimNote::stage_on_disk`. Sin verificar: disco lleno real, macOS, Linux y grabaciones de cámaras reales.
+
 Depende de: F3. Resuelve: H13, H14, H15, H20.
 
 - Módulo `cut/` con partes puras (normalizar rangos, complemento, plan, argumentos) y
@@ -365,12 +371,12 @@ Depende de: F3. Resuelve: H13, H14, H15, H20.
 - Añade `.mts`, `.m2ts`, `.ts`, `.webm` y `.mpg`, con salida a un contenedor compatible.
 
 Aceptación:
-- [ ] Un test falla con el `trim_lossless` actual y pasa con el nuevo: desfase entre audio y
+- [x] Un test falla con el `trim_lossless` actual y pasa con el nuevo: desfase entre audio y
       vídeo menor de 100 ms en un corte lejos de un keyframe.
-- [ ] Tests reales con ffmpeg: 2 y 5 rangos, H.264 con B-frames, HEVC, sin audio, dos
+- [x] Tests reales con ffmpeg: 2 y 5 rangos, H.264 con B-frames, HEVC, sin audio, dos
       audios, rotado, `.mkv` y `.mts`.
-- [ ] Cancelar o fallar no deja temporales y el original conserva su hash.
-- [ ] Con el vídeo de 2 h, quitar tres partes en modo rápido tarda como mucho el triple que
+- [x] Cancelar o fallar no deja temporales y el original conserva su hash.
+- [x] Con el vídeo de 2 h, quitar tres partes en modo rápido tarda como mucho el triple que
       copiar el resultado en ese disco. Se anotan ambos tiempos.
 
 #### V2. Cola de trabajos única (L)
