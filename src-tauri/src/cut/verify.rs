@@ -96,17 +96,40 @@ pub fn check_playback(
     joins: &[f64],
     cancel: &AtomicBool,
 ) -> Result<(), CutError> {
-    let ends = [0.0, (duration - 2.0).max(0.0)];
-    let around_joins = joins.iter().map(|join| (join - 1.0).max(0.0));
-    for from in ends.into_iter().chain(around_joins) {
-        let complaints = tools
-            .decode(file, from, 2.0, cancel)
-            .map_err(CutError::from_ffmpeg)?;
-        if let Some(line) = complaints.lines().find(|line| is_damage(line)) {
-            return Err(CutError::Unreliable(line.trim().to_string()));
-        }
+    /// Each one is a decoder with its own threads.
+    const AT_ONCE: usize = 3;
+
+    let mut windows = vec![0.0, (duration - 2.0).max(0.0)];
+    windows.extend(joins.iter().map(|join| (join - 1.0).max(0.0)));
+    for group in windows.chunks(AT_ONCE) {
+        std::thread::scope(|scope| {
+            let checks: Vec<_> = group
+                .iter()
+                .map(|&from| scope.spawn(move || check_window(tools, file, from, cancel)))
+                .collect();
+            checks.into_iter().try_for_each(|check| {
+                check
+                    .join()
+                    .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+            })
+        })?;
     }
     Ok(())
+}
+
+fn check_window(
+    tools: &FfmpegTools,
+    file: &Path,
+    from: f64,
+    cancel: &AtomicBool,
+) -> Result<(), CutError> {
+    let complaints = tools
+        .decode(file, from, 2.0, cancel)
+        .map_err(CutError::from_ffmpeg)?;
+    match complaints.lines().find(|line| is_damage(line)) {
+        Some(line) => Err(CutError::Unreliable(line.trim().to_string())),
+        None => Ok(()),
+    }
 }
 
 fn is_damage(line: &str) -> bool {

@@ -124,10 +124,14 @@ pub fn join(
         output.extend(strings(&["-movflags", "+faststart"]));
     }
     output.extend(target.container_flags());
-    Arguments {
-        input: strings(&["-f", "concat", "-safe", "0"]),
-        output,
+    let mut input = strings(&["-f", "concat", "-safe", "0"]);
+    // By default every frame is converted to another layout and back, a
+    // quarter of the time. It only serves pieces with different codec headers,
+    // which happens when each one takes them from the stream.
+    if !is_unindexed(target.source) {
+        input.extend(strings(&["-auto_convert", "0"]));
     }
+    Arguments { input, output }
 }
 
 pub fn wants_faststart(attempt: &VideoEncodeAttempt) -> bool {
@@ -167,8 +171,11 @@ impl Target<'_> {
     fn container_flags(&self) -> Vec<String> {
         // Chapters would point at the times of the uncut video.
         let mut flags = strings(&["-map_chapters", "-1", "-avoid_negative_ts", "make_zero"]);
+        // Writing packet by packet makes a long copy a fifth slower.
+        flags.extend(strings(&["-flush_packets", "0"]));
         if self.is_segment {
-            flags.extend(strings(&["-f", "matroska"]));
+            // Checksums are of no use in a file that lives for seconds.
+            flags.extend(strings(&["-write_crc32", "0", "-f", "matroska"]));
             return flags;
         }
         if self.container.is_mov_family() && self.source.has_apple_tags {
@@ -204,12 +211,18 @@ fn encoder_flags(attempt: &VideoEncodeAttempt) -> Vec<String> {
 }
 
 fn seek_correction(source: &SourceInfo) -> f64 {
+    if is_unindexed(source) {
+        return -UNINDEXED_MARGIN;
+    }
     match source.extension.as_str() {
-        "mts" | "m2ts" | "ts" | "mpg" => -UNINDEXED_MARGIN,
         "mp4" | "m4v" | "mov" | "3gp" => PAST_KEYFRAME,
         _ if source.video.has_b_frames => REORDER_MARGIN + PAST_KEYFRAME,
         _ => PAST_KEYFRAME,
     }
+}
+
+fn is_unindexed(source: &SourceInfo) -> bool {
+    matches!(source.extension.as_str(), "mts" | "m2ts" | "ts" | "mpg")
 }
 
 fn drop_before(time: f64) -> String {

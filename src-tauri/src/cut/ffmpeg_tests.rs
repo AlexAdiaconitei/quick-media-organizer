@@ -3,7 +3,6 @@
 use super::*;
 use crate::batch::{AudioMode, HardwareAcceleration};
 use crate::video::{find_binary, no_window_command};
-use std::cell::RefCell;
 use std::fs;
 use std::hash::{DefaultHasher, Hash, Hasher};
 
@@ -108,7 +107,7 @@ impl Fixture {
     fn cut_with(
         &self,
         request: &CutRequest,
-        on_progress: &dyn Fn(f32),
+        on_progress: &(dyn Fn(f32) + Sync),
     ) -> Result<CutReport, CutError> {
         prepare(
             request,
@@ -653,13 +652,13 @@ fn progress_only_moves_forward() {
     let Some(fixture) = Fixture::plain("match.mp4") else {
         return;
     };
-    let seen = RefCell::new(vec![0.0f32]);
+    let seen = Mutex::new(vec![0.0f32]);
     fixture
         .cut_with(&fixture.request(TWO), &|progress| {
-            seen.borrow_mut().push(progress)
+            seen.lock().unwrap().push(progress)
         })
         .unwrap();
-    let seen = seen.into_inner();
+    let seen = seen.into_inner().unwrap();
     assert!(seen.windows(2).all(|pair| pair[0] <= pair[1]), "{seen:?}");
     assert_eq!(seen.last(), Some(&1.0));
 }
@@ -685,52 +684,98 @@ fn keyframes_are_found_around_a_point_in_any_container() {
 }
 
 /// Removes three parts of a long video and compares the time with copying the
-/// result. Run it alone, with the disk idle:
+/// result, three times. Both sides read from the disk and wait until
+/// everything is written: a copy between caches says nothing about the disk.
+/// The copy straight from the cache is printed too. Run it alone:
 /// `QMO_LONG_VIDEO=<file> cargo test measure_long -- --ignored --nocapture`
 #[test]
 #[ignore = "needs a video of two hours in QMO_LONG_VIDEO"]
 fn measure_long_cut() {
+    use std::time::{Duration, Instant};
+
+    /// Windows discards what it has cached of a file opened like this.
+    fn forget_cached(path: &Path) {
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            const FILE_FLAG_NO_BUFFERING: u32 = 0x2000_0000;
+            fs::OpenOptions::new()
+                .read(true)
+                .custom_flags(FILE_FLAG_NO_BUFFERING)
+                .open(path)
+                .unwrap();
+        }
+        #[cfg(not(windows))]
+        let _ = path;
+    }
+    fn flush(path: &Path) {
+        let file = fs::OpenOptions::new().write(true).open(path).unwrap();
+        file.sync_all().unwrap();
+    }
+
     let source = PathBuf::from(std::env::var_os("QMO_LONG_VIDEO").expect("QMO_LONG_VIDEO"));
-    let folder = tempfile::tempdir_in(source.parent().unwrap()).unwrap();
     let tools = FfmpegTools::locate().unwrap();
     let minutes = |start: u64, end: u64| KeepRange {
         start_ms: start * 60_000 + 3_000,
         end_ms: end * 60_000,
         name: None,
     };
-    // A match without the warm-up, half-time and what comes after.
-    let request = CutRequest {
-        source: source.to_string_lossy().into_owned(),
-        keep: vec![minutes(10, 55), minutes(70, 112)],
-        output: CutOutput::Joined,
-        precision: CutPrecision::Keyframe,
-        destination: CutDestination::Folder {
-            path: folder.path().to_string_lossy().into_owned(),
-        },
-    };
-    let started = std::time::Instant::now();
-    let report = prepare(
-        &request,
-        &CutContext {
-            tools: &tools,
-            video_backends: &|| Ok(Vec::new()),
-            backup_dir: folder.path(),
-            cancel: &AtomicBool::new(false),
-            on_progress: &|_| {},
-        },
-    )
-    .and_then(PreparedCut::publish)
-    .unwrap();
-    let cut = started.elapsed();
+    let mut ratios = Vec::new();
+    for _ in 0..3 {
+        let folder = tempfile::tempdir_in(source.parent().unwrap()).unwrap();
+        // A match without the warm-up, half-time and what comes after.
+        let request = CutRequest {
+            source: source.to_string_lossy().into_owned(),
+            keep: vec![minutes(10, 55), minutes(70, 112)],
+            output: CutOutput::Joined,
+            precision: CutPrecision::Keyframe,
+            destination: CutDestination::Folder {
+                path: folder.path().to_string_lossy().into_owned(),
+            },
+        };
+        forget_cached(&source);
+        let started = Instant::now();
+        let report = prepare(
+            &request,
+            &CutContext {
+                tools: &tools,
+                video_backends: &|| Ok(Vec::new()),
+                backup_dir: folder.path(),
+                cancel: &AtomicBool::new(false),
+                on_progress: &|_| {},
+            },
+        )
+        .and_then(PreparedCut::publish)
+        .unwrap();
+        let answered = started.elapsed();
+        let result = &report.outputs[0];
+        flush(result);
+        let cut = started.elapsed();
 
-    let result = &report.outputs[0];
-    let started = std::time::Instant::now();
-    fs::copy(result, folder.path().join("copy.bin")).unwrap();
-    let copy = started.elapsed();
-    println!(
-        "source {} MB, result {} MB: cut {cut:.1?}, copy {copy:.1?}, ratio {:.2}",
-        fs::metadata(&source).unwrap().len() / 1_000_000,
-        fs::metadata(result).unwrap().len() / 1_000_000,
-        cut.as_secs_f64() / copy.as_secs_f64()
-    );
+        let copy = |cold: bool| -> Duration {
+            let target = folder.path().join("copy.bin");
+            if cold {
+                forget_cached(result);
+            }
+            let started = Instant::now();
+            fs::copy(result, &target).unwrap();
+            if cold {
+                flush(&target);
+            }
+            let elapsed = started.elapsed();
+            fs::remove_file(target).unwrap();
+            elapsed
+        };
+        let (cached, on_disk) = (copy(false), copy(true));
+        let ratio = cut.as_secs_f64() / on_disk.as_secs_f64();
+        println!(
+            "source {} MB, result {} MB: cut {cut:.1?} (answers in {answered:.1?}), \
+             copy {on_disk:.1?}, ratio {ratio:.2}; copy from cache {cached:.1?}",
+            fs::metadata(&source).unwrap().len() / 1_000_000,
+            fs::metadata(result).unwrap().len() / 1_000_000,
+        );
+        ratios.push(ratio);
+    }
+    ratios.sort_by(f64::total_cmp);
+    println!("median ratio {:.2}", ratios[1]);
 }

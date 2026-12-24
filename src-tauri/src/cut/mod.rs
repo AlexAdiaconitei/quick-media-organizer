@@ -31,7 +31,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::fmt;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Mutex, PoisonError};
 use verify::{check_playback, Expected};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -192,13 +193,13 @@ pub struct CutReport {
 pub struct CutContext<'a> {
     pub tools: &'a FfmpegTools,
     /// Only asked for by exact cuts: finding out can take seconds.
-    pub video_backends: &'a dyn Fn() -> Result<Vec<VideoBackendCapability>, String>,
+    pub video_backends: &'a (dyn Fn() -> Result<Vec<VideoBackendCapability>, String> + Sync),
     /// Folder that receives the original when it is replaced. Must be in the
     /// same volume, since the file is renamed and not copied.
     pub backup_dir: &'a Path,
     pub cancel: &'a AtomicBool,
-    /// From 0 to 1.
-    pub on_progress: &'a dyn Fn(f32),
+    /// From 0 to 1, never backwards. Can be called from other threads.
+    pub on_progress: &'a (dyn Fn(f32) + Sync),
 }
 
 /// One file to write: the pieces of the source it is made of.
@@ -468,7 +469,8 @@ impl Work<'_> {
         let whole = expected(0..file.spans.len(), &audio);
 
         if let [span] = file.spans[..] {
-            self.write_span(span, file.seconds(), false, pieces, &output, 0.0, 0.95)?;
+            let report = |fraction| self.report(fraction * 0.95);
+            self.write_span(span, file.seconds(), false, pieces, &output, &report)?;
             let duration = whole.check_structure(self.context.tools, &output)?;
             check_playback(
                 self.context.tools,
@@ -485,21 +487,19 @@ impl Work<'_> {
             Pieces::Copied => 0.5,
             Pieces::Encoded { .. } => 0.9,
         };
-        let mut segments = Vec::with_capacity(file.spans.len());
-        let mut joins = Vec::new();
-        let mut written = 0.0;
+        let segments: Vec<PathBuf> = file
+            .spans
+            .iter()
+            .map(|_| self.space.temporary("mkv"))
+            .collect();
+        self.write_segments(file, pieces, &segments, split_share)?;
+
+        let mut joins = Vec::with_capacity(segments.len());
         let mut length = 0.0;
-        for (index, (&span, piece)) in file.spans.iter().zip(&file.pieces).enumerate() {
-            let segment = self.space.temporary("mkv");
-            let seconds = seconds_of(piece);
-            let from = written / file.seconds() * split_share;
-            written += seconds;
-            let to = written / file.seconds() * split_share;
-            self.write_span(span, seconds, true, pieces, &segment, from, to)?;
+        for (index, segment) in segments.iter().enumerate() {
             length +=
-                expected(index..index + 1, &audio).check_structure(self.context.tools, &segment)?;
+                expected(index..index + 1, &audio).check_structure(self.context.tools, segment)?;
             joins.push(length);
-            segments.push(segment);
         }
         joins.pop();
 
@@ -509,7 +509,7 @@ impl Work<'_> {
             &output,
             self.join_arguments(pieces),
             file.seconds(),
-            (split_share, 0.95),
+            &|fraction| self.report(split_share + (0.95 - split_share) * fraction),
         )?;
         for segment in &segments {
             let _ = std::fs::remove_file(segment);
@@ -525,7 +525,55 @@ impl Work<'_> {
         Ok(output)
     }
 
-    #[allow(clippy::too_many_arguments)]
+    /// Writes every span to its segment. Copies go two at a time, which keeps
+    /// the disk busier; encoders already use the whole machine, and graphics
+    /// cards limit how many can run.
+    fn write_segments(
+        &self,
+        file: &PlannedFile,
+        pieces: &Pieces<'_>,
+        segments: &[PathBuf],
+        share: f64,
+    ) -> Result<(), CutError> {
+        let workers = match pieces {
+            Pieces::Copied => 2,
+            Pieces::Encoded { .. } => 1,
+        };
+        let next = AtomicUsize::new(0);
+        let failed = AtomicBool::new(false);
+        let written = Mutex::new(vec![0.0; segments.len()]);
+        let work = || {
+            while !failed.load(Ordering::Relaxed) {
+                let index = next.fetch_add(1, Ordering::Relaxed);
+                let Some(segment) = segments.get(index) else {
+                    break;
+                };
+                let seconds = seconds_of(&file.pieces[index]);
+                // Reported with the lock held, so it never goes backwards.
+                let report = |fraction: f64| {
+                    let mut written = written.lock().unwrap_or_else(PoisonError::into_inner);
+                    written[index] = fraction * seconds;
+                    self.report(written.iter().sum::<f64>() / file.seconds() * share);
+                };
+                let span = file.spans[index];
+                self.write_span(span, seconds, true, pieces, segment, &report)
+                    .inspect_err(|_| failed.store(true, Ordering::Relaxed))?;
+            }
+            Ok(())
+        };
+        std::thread::scope(|scope| {
+            let handles: Vec<_> = (0..workers).map(|_| scope.spawn(work)).collect();
+            handles
+                .into_iter()
+                .map(|handle| {
+                    handle
+                        .join()
+                        .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+                })
+                .collect()
+        })
+    }
+
     fn write_span(
         &self,
         span: Span,
@@ -533,8 +581,7 @@ impl Work<'_> {
         is_segment: bool,
         pieces: &Pieces<'_>,
         output: &Path,
-        from: f64,
-        to: f64,
+        report: &dyn Fn(f64),
     ) -> Result<(), CutError> {
         let tracks = self.tracks(pieces);
         let target = self.target(&tracks, is_segment);
@@ -545,7 +592,7 @@ impl Work<'_> {
         if !is_segment {
             arguments.output.extend(self.hevc_tag(pieces));
         }
-        self.run(self.path, output, arguments, seconds, (from, to))
+        self.run(self.path, output, arguments, seconds, report)
     }
 
     fn join_arguments(&self, pieces: &Pieces<'_>) -> Arguments {
@@ -609,23 +656,23 @@ impl Work<'_> {
         }
     }
 
-    /// Runs ffmpeg; its progress covers `share` of the current file.
+    /// `fraction` of the current file is done.
+    fn report(&self, fraction: f64) {
+        let written = self.done + self.current * fraction;
+        (self.context.on_progress)((written / self.total) as f32);
+    }
+
     fn run(
         &self,
         input: &Path,
         output: &Path,
         arguments: Arguments,
         seconds: f64,
-        share: (f64, f64),
+        report: &dyn Fn(f64),
     ) -> Result<(), CutError> {
         if self.context.cancel.load(Ordering::Relaxed) {
             return Err(CutError::Cancelled);
         }
-        let on_progress = |fraction: f32| {
-            let of_file = share.0 + (share.1 - share.0) * f64::from(fraction);
-            let written = self.done + self.current * of_file;
-            (self.context.on_progress)((written / self.total) as f32);
-        };
         self.context
             .tools
             .encode(EncodeRequest {
@@ -635,7 +682,7 @@ impl Work<'_> {
                 output_flags: &arguments.output,
                 total_duration: Some(seconds),
                 cancel: self.context.cancel,
-                on_progress: &on_progress,
+                on_progress: &|fraction| report(f64::from(fraction)),
             })
             .map_err(CutError::from_ffmpeg)
     }
