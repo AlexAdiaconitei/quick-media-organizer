@@ -1,10 +1,11 @@
 ---
 title: Keyboard reference
-description: Every shortcut, and the two that behave differently while typing.
+description: Every shortcut, and the ones that behave differently while typing.
 ---
 
 The shortcut bar stays on screen at all times, so you never have to come back
-here. This is the same list, plus the details that do not fit on a chip.
+here. This is the same list, plus the details that do not fit on a chip. The bar
+leaves out the trim keys on photos, and <Key>Esc</Key> while no folder is armed.
 
 ## While reviewing a file
 
@@ -12,10 +13,10 @@ here. This is the same list, plus the details that do not fit on a chip.
 |-----|--------|
 | <Key>Enter</Key> | Rename, or save into the armed folder. Applies a pending video trim too. |
 | <Key>Ctrl+F</Key> / <Key>⌘F</Key> | Choose or create a subfolder |
-| <Key>Ctrl+D</Key> / <Key>⌘D</Key> | Move to `_deleted/` — works while typing |
-| <Key>Delete</Key> | Move to `_deleted/` — only when not typing |
+| <Key>Ctrl+D</Key> / <Key>⌘D</Key>, or <Key>Delete</Key> | Move to `_deleted/` |
 | <Key>Ctrl+Space</Key> / <Key>⌘⇧Space</Key> | Skip without changing anything |
-| <Key>←</Key> <Key>→</Key> | Previous / next file |
+| <Key>←</Key> | Previous file |
+| <Key>→</Key> | Next file |
 | <Key>Ctrl+Z</Key> / <Key>⌘Z</Key> | Undo the last action |
 
 ## Panels and video
@@ -25,12 +26,25 @@ here. This is the same list, plus the details that do not fit on a chip.
 | <Key>Ctrl+M</Key> / <Key>⌘M</Key> | Toggle the metadata panel |
 | <Key>Ctrl+B</Key> / <Key>⌘B</Key> | Batch optimize |
 | <Key>Ctrl+O</Key> / <Key>⌘O</Key> | Options |
-| <Key>[</Key> <Key>]</Key> | Set the video trim start / end |
+| <Key>[</Key>, or <Key>Alt+[</Key> / <Key>⌥[</Key> | Start the video trim here |
+| <Key>]</Key>, or <Key>Alt+]</Key> / <Key>⌥]</Key> | End the video trim here |
 | <Key>?</Key> | Help overlay |
 | <Key>Esc</Key> | Cancel the armed folder, or close a modal |
 
 <Callout>
 <Key>Ctrl+D</Key> keeps working while the cursor is in the name field, because
 deciding a photo is junk usually happens halfway through naming it.
-<Key>Delete</Key> does not, for the obvious reason.
+<Key>Delete</Key> and the arrows edit the name once you have typed something; while
+the field is empty they act on the file. Holding <Key>Delete</Key> never deletes
+more than one file.
 </Callout>
+
+## Brackets and keyboard layouts
+
+In the name field <Key>[</Key> and <Key>]</Key> are just text, so use
+<Key>Alt+[</Key> and <Key>Alt+]</Key> there. They work wherever the focus is.
+
+On layouts that need AltGr for a bracket, such as Spanish, <Key>AltGr</Key> plus the
+key types it as usual, and <Key>Alt</Key> plus the two keys to the right of
+<Key>P</Key> sets the trim. On a Mac layout that types brackets with
+<Key>⌥</Key>, the name field keeps them as text: click the video first.

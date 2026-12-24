@@ -1,129 +1,48 @@
 <script lang="ts">
   import Kbd from "./Kbd.svelte";
   import { format, t, type Locale } from "../i18n";
-  import { modLabel, skipModLabel } from "../shortcuts";
+  import type { ShortcutAction, ShortcutEntry } from "../keyboard/reference";
 
   let {
     locale,
+    shortcuts,
+    actions,
     progressCurrent,
     progressTotal,
-    activeKey = "",
+    activeKey = null,
     disabled = false,
     chromeDisabled = false,
     vertical = false,
-    onSave,
-    onFolder,
-    onDelete,
-    onSkip,
-    onPrev,
-    onNext,
-    onUndo,
-    onInfo,
-    onOptions,
-    onHelp,
     pendingTrim = false,
   }: {
     locale: Locale;
+    shortcuts: ShortcutEntry[];
+    actions: Record<ShortcutAction, () => void>;
     progressCurrent: number;
     progressTotal: number;
-    activeKey?: string;
+    activeKey?: ShortcutAction | null;
     disabled?: boolean;
     chromeDisabled?: boolean;
     vertical?: boolean;
-    onSave: () => void;
-    onFolder: () => void;
-    onDelete: () => void;
-    onSkip: () => void;
-    onPrev: () => void;
-    onNext: () => void;
-    onUndo: () => void;
-    onInfo: () => void;
-    onOptions: () => void;
-    onHelp: () => void;
     pendingTrim?: boolean;
   } = $props();
 
-  const folderKey = modLabel("F");
-  const deleteKey = modLabel("D");
-  const skipKey = skipModLabel();
-  const infoKey = modLabel("M");
-  const optionsKey = modLabel("O");
-  const undoKey = modLabel("Z");
+  /// These do not touch the current file, so a running job does not block them.
+  const CHROME: ShortcutAction[] = ["folder", "batch", "options", "help", "cancel"];
 </script>
 
 <div class="shortcut-bar" class:shortcut-bar-vertical={vertical}>
   <div class="shortcut-row">
-    <Kbd
-      label="Enter"
-      text={pendingTrim ? t(locale, "shortcuts.enterTrimSave") : t(locale, "shortcuts.enter")}
-      active={activeKey === "Enter"}
-      {disabled}
-      onclick={onSave}
-    />
-    <Kbd
-      label={folderKey}
-      text={t(locale, "shortcuts.folder")}
-      active={activeKey === folderKey}
-      disabled={chromeDisabled}
-      onclick={onFolder}
-    />
-    <Kbd
-      label={deleteKey}
-      text={t(locale, "shortcuts.delete")}
-      danger
-      active={activeKey === deleteKey || activeKey === "Delete"}
-      {disabled}
-      onclick={onDelete}
-    />
-    <Kbd
-      label={skipKey}
-      text={t(locale, "shortcuts.space")}
-      active={activeKey === skipKey}
-      {disabled}
-      onclick={onSkip}
-    />
-    <Kbd
-      label="←"
-      text={t(locale, "shortcuts.prev")}
-      active={activeKey === "ArrowLeft"}
-      {disabled}
-      onclick={onPrev}
-    />
-    <Kbd
-      label="→"
-      text={t(locale, "shortcuts.next")}
-      active={activeKey === "ArrowRight"}
-      {disabled}
-      onclick={onNext}
-    />
-    <Kbd
-      label={undoKey}
-      text={t(locale, "shortcuts.undo")}
-      active={activeKey === "Undo" || activeKey === undoKey}
-      {disabled}
-      onclick={onUndo}
-    />
-    <Kbd
-      label={infoKey}
-      text={t(locale, "shortcuts.info")}
-      active={activeKey === infoKey}
-      {disabled}
-      onclick={onInfo}
-    />
-    <Kbd
-      label={optionsKey}
-      text={t(locale, "shortcuts.options")}
-      active={activeKey === optionsKey}
-      disabled={chromeDisabled}
-      onclick={onOptions}
-    />
-    <Kbd
-      label="?"
-      text={t(locale, "shortcuts.help")}
-      active={activeKey === "?"}
-      disabled={chromeDisabled}
-      onclick={onHelp}
-    />
+    {#each shortcuts as { action, keys, text } (action)}
+      <Kbd
+        label={keys}
+        text={action === "save" && pendingTrim ? t(locale, "shortcuts.enterTrimSave") : text}
+        danger={action === "trash"}
+        active={activeKey === action}
+        disabled={CHROME.includes(action) ? chromeDisabled : disabled}
+        onclick={actions[action]}
+      />
+    {/each}
     <span class="shortcut-progress">
       {format(locale, "progress", {
         current: progressTotal === 0 ? 0 : progressCurrent,

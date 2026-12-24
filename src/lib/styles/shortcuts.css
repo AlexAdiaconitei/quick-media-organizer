@@ -87,6 +87,11 @@
   border-color: rgba(255, 107, 107, 0.25);
 }
 
+.kbd-keys {
+  display: inline-flex;
+  gap: 0.25rem;
+}
+
 .kbd-key {
   min-width: 1.35rem;
   padding: 0.12rem 0.35rem;
