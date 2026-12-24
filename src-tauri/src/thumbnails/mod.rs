@@ -6,7 +6,7 @@
 //! where the user stops.
 
 mod cache;
-mod heif;
+pub mod heif;
 mod render;
 
 use cache::ImageCache;

@@ -130,12 +130,6 @@
   opacity: 0.7;
 }
 
-.batch-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
-  gap: 10px;
-}
-
 .batch-tile {
   display: flex;
   flex-direction: column;
@@ -147,9 +141,6 @@
   cursor: pointer;
   text-align: left;
   color: inherit;
-  /* Thousands of tiles: only those near the screen are laid out and painted. */
-  content-visibility: auto;
-  contain-intrinsic-size: auto 140px;
 }
 
 .batch-tile.selected {
@@ -162,7 +153,8 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  height: 88px;
+  flex: 1 1 0;
+  min-height: 0;
   border-radius: 6px;
   overflow: hidden;
   background: rgba(0, 0, 0, 0.35);

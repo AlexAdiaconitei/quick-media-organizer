@@ -3,6 +3,7 @@
   import { formatSize } from "../batch";
   import type { MediaItem } from "../types";
   import MediaThumbnail from "./MediaThumbnail.svelte";
+  import VirtualGrid from "./VirtualGrid.svelte";
 
   let {
     locale,
@@ -93,12 +94,13 @@
   {#if items.length === 0}
     <p class="batch-empty">{t(locale, "batch.select.empty")}</p>
   {:else}
-    <div class="batch-grid">
-      {#each items as item, index (item.id)}
+    <VirtualGrid {items} key={(item) => item.id} minTileWidth={132} tileHeight={146}>
+      {#snippet tile(item, index)}
         <button
           type="button"
           class="batch-tile"
           class:selected={selected.has(item.id)}
+          aria-pressed={selected.has(item.id)}
           disabled={busy}
           onclick={(event) => toggle(item, index, event)}
           title={item.paths[0]}
@@ -115,7 +117,7 @@
           <span class="batch-tile-name">{item.file_name}</span>
           <span class="batch-tile-size">{formatSize(item.size_bytes)}</span>
         </button>
-      {/each}
-    </div>
+      {/snippet}
+    </VirtualGrid>
   {/if}
 </div>
