@@ -54,8 +54,8 @@ apuntas en `docs/DECISIONS.md` y yo lo reviso al final.
   - puerto y `QMO_DATA_DIR` propios (desde que F1 esté integrada; hasta entonces, no abrir la
     app nativa);
   - reproducir primero con un test los hallazgos marcados como "Código";
-  - usar las skills que apliquen: `svelte-core-bestpractices` para Svelte, `tdd` para lógica y
-    `frontend-design` para vistas nuevas;
+  - las skills de esa tarea según la sección 9 del backlog, con la orden de cargarlas antes de
+    programar y las salvedades de esa sección;
   - entregar en `worker_done`: rama, hash, resumen, salida de las comprobaciones, criterio por
     criterio con su prueba, rutas de capturas y lo que no se ha verificado.
 - Di a cada worker que las dudas te las pregunte a ti con `ask`, nunca al usuario, y que
@@ -67,7 +67,8 @@ apuntas en `docs/DECISIONS.md` y yo lo reviso al final.
 
 No aceptes una tarea por su informe. Para cada una:
 
-1. Lee el diff completo contra `main` y compáralo con los criterios de aceptación.
+1. Carga la skill `code-review`, con `main` como punto fijo y la tarea del backlog como spec.
+   Haz tú los dos ejes, sin subagentes. Lee el diff completo contra `main` y compáralo con los criterios de aceptación.
 2. Busca pérdida de datos, bloqueos del hilo principal, textos sin traducir, tests que no
    fallarían con el error original y cambios fuera del alcance.
 3. Mira las capturas. En interfaz, prueba tú el flujo con la e2e o con el binario.
@@ -82,7 +83,8 @@ No aceptes una tarea por su informe. Para cada una:
 
 - Una tarea cada vez. Pide al worker que ponga su rama al día con `main` y repita las
   comprobaciones. Después, en `main`: `git merge --no-ff <rama>`.
-- Los conflictos los resuelve el worker en su rama, no tú en `main`.
+- Los conflictos los resuelve el worker en su rama, con la skill `resolving-merge-conflicts`, no
+  tú en `main`.
 - Tras cada merge, ejecuta las comprobaciones en `main`. Si se rompe, no integres nada más
   hasta que un worker lo arregle, o revierte el merge con `git revert -m 1`.
 - Marca la tarea en `docs/BACKLOG.md` con estado, hash y desviaciones, en un commit

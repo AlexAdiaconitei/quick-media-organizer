@@ -584,3 +584,58 @@ forma de onda (V6), los atajos `1` a `9` (O3) y la unión de clips reordenados (
 
 Transiciones, títulos, varias pistas, música, detección automática de jugadas, sincronización
 en la nube, publicación de versiones y cualquier push.
+
+## 9. Skills
+
+El proyecto no trae skills propias. Todas las de aquí son globales, del plugin de Svelte o de
+Claude Code, salvo las marcadas con †, que hay que instalar. Si una no está disponible, se sigue
+sin ella y se dice en el informe. Cada worker carga solo las de su tarea.
+
+### Por tarea
+
+| Tarea | Skills |
+|---|---|
+| Coordinador | `orchestration`, `orca-cli`, `code-review` |
+| F1 | `playwright-best-practices`, `rust-best-practices`†, `tauri-v2`† |
+| F2 | `svelte-core-bestpractices`, `svelte:svelte-code-writer`, `codebase-design`, `vitest`† |
+| F3 | `codebase-design`, `rust-best-practices`†, `tauri-v2`† |
+| S1 | `tdd`, `codebase-design`, `rust-best-practices`† |
+| S2 | `svelte-core-bestpractices`, `svelte:svelte-code-writer`, `frontend-design`, `playwright-best-practices`, `accessibility`†, `tauri-v2`† |
+| S3 | `tdd`, `rust-best-practices`†, `svelte-core-bestpractices` |
+| V1 | `tdd`, `diagnosing-bugs`, `codebase-design`, `rust-best-practices`† |
+| V2 | `tdd`, `codebase-design`, `rust-best-practices`†, `tauri-v2`† |
+| V3 | `prototype` (solo la interacción), `tdd`, `svelte-core-bestpractices`, `svelte:svelte-code-writer`, `accessibility`†, `vitest`† |
+| V4, V5 | `svelte-core-bestpractices`, `svelte:svelte-code-writer`, `frontend-design`, `playwright-best-practices`, `tdd` |
+| V6 | `diagnosing-bugs`, `rust-best-practices`†, `tauri-v2`† |
+| O1 | `diagnosing-bugs`, `tdd`, `rust-best-practices`† |
+| O2 | `svelte-core-bestpractices`, `svelte:svelte-code-writer`, `frontend-design`, `playwright-best-practices`, `accessibility`† |
+| O3 | `tdd`, `svelte-core-bestpractices`, `playwright-best-practices`, `accessibility`†, `rust-best-practices`† |
+| O4 | `tdd`, `svelte-core-bestpractices` |
+| U1 | `frontend-design`, `svelte-core-bestpractices`, `svelte:svelte-code-writer`, `playwright-best-practices`, `accessibility`† |
+| U2 | `run`, `playwright-best-practices`, `orca-computer-use` |
+
+En cualquier tarea:
+
+- `diagnosing-bugs` ante un fallo que no se entiende o una regresión de rendimiento.
+- `resolving-merge-conflicts` al poner la rama al día.
+- `orca-computer-use` para lo que CDP no alcanza, como el diálogo nativo de elegir carpeta.
+- Todo `.svelte` nuevo o modificado pasa por `svelte-autofixer`, del MCP de Svelte.
+
+### Salvedades
+
+Este backlog manda sobre lo que diga una skill.
+
+- Las que piden consultar o confirmar algo con el usuario se responden con el backlog o con el
+  coordinador. En `tdd`, los puntos de prueba acordados son los criterios de aceptación.
+- `code-review` pide subagentes y un gestor de incidencias: se omiten ambos.
+- `frontend-design` busca una identidad nueva. Aquí se conserva la actual y se usa para
+  jerarquía, estados, textos y detalle.
+- `prototype` es código para tirar: no se integra en `main`.
+- Para ffmpeg manda la sección 4.2. No se usa ninguna skill: la más instalada recomienda
+  `-i … -ss … -c copy`, que es el origen de H13.
+
+### No usar
+
+`release-prep` crea tags. `design-taste-frontend` y `hallmark` son para webs públicas.
+`anti-ui-slop` depende de un servicio externo. `gpui-kit` es otro framework. `hyperframes*` y
+`media-use` generan vídeos, no editores. `windows-desktop-e2e` excluye las apps con WebView2.
