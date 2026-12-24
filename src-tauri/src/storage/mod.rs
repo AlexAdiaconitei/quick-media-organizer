@@ -5,6 +5,7 @@
 //! <data>/workspaces.json               the folders worked on
 //! <data>/workspaces/<id>/session.json  queue position, undo and counters
 //! <data>/workspaces/<id>/imported/     sessions found inside the album
+//! <data>/app.lock                      held while the app runs: see `instance`
 //! ```
 //!
 //! Nothing is written inside the user's albums. See [`json`] for how a file is
@@ -19,14 +20,15 @@ mod sessions;
 mod settings;
 mod writer;
 
-pub use folder::Folder;
+pub use folder::{Folder, Identity};
 pub use notices::{Notice, Notices};
+pub use paths::same_path;
 pub use registry::{Workspace, WorkspaceSummary};
 pub use sessions::{ImportedFiles, SavedSession};
 pub use writer::Snapshot;
 
 use serde::{Deserialize, Deserializer, Serialize};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Mutex;
 
@@ -38,6 +40,11 @@ pub const SAVE_FAILED: &str = "storage.saveFailed";
 pub const UNKNOWN_WORKSPACE: &str = "storage.unknownWorkspace";
 pub const BUSY: &str = "storage.busy";
 pub const ALREADY_REGISTERED: &str = "storage.alreadyRegistered";
+/// These two ask before going on: see `workspaces::relocate` and
+/// `AppState::remove_workspace`.
+pub const DIFFERENT_ALBUM: &str = "storage.differentAlbum";
+pub const UNUSED_SESSION: &str = "storage.unusedSession";
+pub const OTHER_SESSION: &str = "storage.otherSession";
 
 pub struct Storage {
     data_dir: PathBuf,
@@ -57,6 +64,10 @@ impl Storage {
             queue: Mutex::default(),
             settings_out_of_reach: AtomicBool::new(false),
         }
+    }
+
+    pub fn data_dir(&self) -> &Path {
+        &self.data_dir
     }
 
     pub fn new_id(&self) -> WorkspaceId {
@@ -84,6 +95,14 @@ impl Storage {
         };
         self.notices.add(key, &[("detail", error.to_string())]);
     }
+}
+
+/// The language the user chose, for what has to be said before anything else
+/// is loaded. Reads and nothing more.
+pub fn saved_locale(data_dir: &Path) -> Option<String> {
+    let bytes = std::fs::read(data_dir.join(settings::SETTINGS_FILE)).ok()?;
+    let settings: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
+    Some(settings["locale"].as_str()?.to_string())
 }
 
 fn now() -> String {

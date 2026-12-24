@@ -2749,10 +2749,12 @@ name = "quick-media-organizer"
 version = "0.2.0"
 dependencies = [
  "chrono",
+ "dirs",
  "filetime",
  "img-parts",
  "kamadak-exif",
  "rayon",
+ "rfd",
  "serde",
  "serde_json",
  "tauri",
@@ -2764,6 +2766,7 @@ dependencies = [
  "tempfile",
  "walkdir",
  "winapi-util",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

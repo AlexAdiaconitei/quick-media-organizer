@@ -81,6 +81,12 @@ export interface WorkspaceInfo {
   availability: "available" | "unavailable" | "unknown";
 }
 
+/// Answer of `finalize_batch_job`.
+export interface FinalizedBatch {
+  state: FrontendState;
+  notice?: StorageNotice | null;
+}
+
 export interface Bootstrap {
   settings: AppSettings;
   state: FrontendState;
@@ -212,6 +218,8 @@ export interface BatchJobStatus {
   items: BatchItemStatus[];
   replacements: BatchReplacement[];
   finalized: boolean;
+  /// The workspace where the batch can be undone.
+  workspace_id?: string | null;
 }
 
 export interface BatchProgressSummary {

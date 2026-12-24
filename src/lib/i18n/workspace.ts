@@ -35,6 +35,8 @@ export const workspace = {
       trimTooShort: "Trim range is too short. Move the start/end markers apart.",
       trimNothing: "Nothing to trim — the full video is selected.",
       undoUnavailable: "This action can no longer be undone.",
+      undoBlocked:
+        "Not undone, because there is another file called “{name}” in its place. Move or rename that one and try again.",
       trimInterrupted: "The video changed or was moved while it was being trimmed, so it was left as it is.",
       undoHistoryTrimmed: "(Older undo history was trimmed.)",
     },
@@ -99,6 +101,8 @@ export const workspace = {
       trimTooShort: "El recorte es demasiado corto. Separa los marcadores de inicio y fin.",
       trimNothing: "No hay nada que recortar: está seleccionado el vídeo entero.",
       undoUnavailable: "Esta acción ya no se puede deshacer.",
+      undoBlocked:
+        "No se ha deshecho porque hay otro archivo llamado «{name}» en su lugar. Muévelo o cámbiale el nombre y vuelve a intentarlo.",
       trimInterrupted: "El vídeo ha cambiado o se ha movido durante el recorte, así que se ha dejado como estaba.",
       undoHistoryTrimmed: "(Se ha recortado el historial de deshacer más antiguo.)",
     },

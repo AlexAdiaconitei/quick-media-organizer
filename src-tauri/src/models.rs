@@ -1,3 +1,4 @@
+use crate::storage::Identity;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -278,6 +279,10 @@ pub struct SessionData {
     /// The album. Every other path is absolute in memory and relative to this
     /// one on disk: see `storage::paths`.
     pub folder_path: String,
+    /// Tells apart two memory cards with the same path, should the registry
+    /// have to be rebuilt from the sessions.
+    #[serde(default)]
+    pub identity: Identity,
     pub current_index: usize,
     #[serde(default)]
     pub current_item_paths: Vec<String>,

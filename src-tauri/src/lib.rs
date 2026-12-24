@@ -9,8 +9,11 @@ mod armed_folder_tests;
 mod batch;
 mod capabilities;
 mod commands;
+#[cfg(test)]
+mod data_loss_tests;
 mod error_log;
 mod fs_util;
+mod instance;
 #[cfg(test)]
 mod ipc_tests;
 mod media;
@@ -22,6 +25,7 @@ mod shutdown;
 mod state;
 mod storage;
 mod trim;
+mod undo;
 mod video;
 #[cfg(test)]
 mod workspace_tests;
@@ -144,6 +148,26 @@ fn updater_is_configured(config: Option<&serde_json::Value>) -> bool {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     app_paths::isolate_webview().expect("failed to isolate the webview profile");
+    let context = tauri::generate_context!();
+
+    // Before anything is read. It is held until the process ends.
+    #[cfg(desktop)]
+    let _lock = {
+        let data_dir = app_paths::data_dir_for(&context.config().identifier)
+            .expect("failed to find the data folder");
+        match instance::claim(&data_dir, instance::RESTART_WAIT) {
+            Ok(lock) => Some(lock),
+            Err(instance::Refusal::InUse) => {
+                instance::tell_it_is_already_open(storage::saved_locale(&data_dir).as_deref());
+                return;
+            }
+            // Refusing to start would not make the data any safer.
+            Err(instance::Refusal::Unknown(error)) => {
+                eprintln!("[QMO] Could not lock the data folder: {error}");
+                None
+            }
+        }
+    };
 
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -174,7 +198,7 @@ pub fn run() {
             }
         })
         .invoke_handler(command_handler!())
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while building tauri application")
         .run(|app, event| {
             // Ways out that never ask the window, like Cmd+Q or a restart.

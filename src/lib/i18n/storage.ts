@@ -13,6 +13,17 @@ export const storage = {
         "Your progress could not be saved. Check that there is free disk space; the app keeps trying.",
       closeSaveFailed:
         "Your latest progress could not be saved. Free some disk space, or close again to leave without saving it.",
+      closeActionRunning:
+        "Files are still being moved. Wait a moment and close again; closing now could leave that change without undo.",
+      /// These two are questions: asking again with `confirmed` goes ahead.
+      differentAlbum:
+        "This does not look like the same album: none of its files are in that folder. Use it anyway?",
+      unusedSession:
+        "This folder also has progress saved by an older version of the app, which was never used here. Removing it deletes that history too. Remove it anyway?",
+      otherSession:
+        "That folder has its own saved progress from an older version of the app. Open it as a separate folder instead, so nothing is lost.",
+      batchNotUndoable:
+        "This batch does not belong to any folder on your list, so it cannot be undone from the app. Your originals were kept in {path}",
       unknownWorkspace: "This folder is no longer on the list.",
       alreadyRegistered: "That folder is already on the list as another workspace.",
       busy: "This folder is being changed by another window of the app. Try again.",
@@ -42,6 +53,16 @@ export const storage = {
         "No se ha podido guardar tu progreso. Comprueba que haya espacio en el disco; la app lo sigue intentando.",
       closeSaveFailed:
         "No se ha podido guardar tu último progreso. Libera espacio en el disco o cierra otra vez para salir sin guardarlo.",
+      closeActionRunning:
+        "Todavía se están moviendo archivos. Espera un momento y vuelve a cerrar; si cierras ya, ese cambio podría quedarse sin deshacer.",
+      differentAlbum:
+        "No parece el mismo álbum: ninguno de sus archivos está en esa carpeta. ¿Usarla de todos modos?",
+      unusedSession:
+        "Esta carpeta tiene además un progreso guardado por una versión anterior de la app que nunca se ha usado aquí. Al quitarla se borra también ese historial. ¿Quitarla de todos modos?",
+      otherSession:
+        "Esa carpeta tiene su propio progreso guardado por una versión anterior de la app. Ábrela como una carpeta aparte para no perder nada.",
+      batchNotUndoable:
+        "Este lote no pertenece a ninguna carpeta de tu lista, así que no se puede deshacer desde la app. Tus originales se han conservado en {path}",
       unknownWorkspace: "Esta carpeta ya no está en la lista.",
       alreadyRegistered: "Esa carpeta ya está en la lista como otro espacio de trabajo.",
       busy: "Otra ventana de la app está cambiando esta carpeta. Vuelve a intentarlo.",

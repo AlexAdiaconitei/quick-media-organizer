@@ -1,4 +1,4 @@
-use crate::fs_util::{execute_moves, move_file_preserve};
+use crate::fs_util::execute_moves;
 use crate::media::{
     build_media_item_from_paths, count_root_subfolder_media, enrich_item_metadata, list_subfolders,
     prepare_sorted_items, refresh_item_size, scan_folder, sort_items,
@@ -13,7 +13,11 @@ use crate::rename::{
     resolve_group_trash_names, sanitize_with_feedback,
 };
 use crate::storage::json::SCHEMA_VERSION;
-use crate::storage::{Snapshot, Storage, WorkspaceId, WorkspaceSummary, UNAVAILABLE};
+use crate::storage::{
+    same_path, Folder, Identity, Snapshot, Storage, WorkspaceId, WorkspaceSummary, UNAVAILABLE,
+};
+use crate::undo::{restore, RestoreError};
+use crate::workspaces::Request;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -26,6 +30,9 @@ pub struct AppState {
     /// Goes up with every request to open or close, so that a slow one cannot
     /// replace what was asked for later.
     pub(crate) open_requests: u64,
+    /// What the last of those requests asked to open.
+    pub(crate) opening: Option<Request>,
+    folder_identity: Identity,
     pub folder_path: Option<PathBuf>,
     pub items: Vec<MediaItem>,
     pub current_index: usize,
@@ -63,6 +70,8 @@ impl AppState {
             storage,
             workspace_id: None,
             open_requests: 0,
+            opening: None,
+            folder_identity: Identity::default(),
             folder_path: None,
             items: Vec::new(),
             current_index: 0,
@@ -91,12 +100,14 @@ impl AppState {
     /// `session` already has its paths under `folder`.
     pub(crate) fn restore(
         id: WorkspaceId,
-        folder: &Path,
+        folder: &Folder,
         session: Option<SessionData>,
         storage: Arc<Storage>,
     ) -> Result<Self, String> {
         let mut state = Self::closed(storage, AppSettings::default());
         state.workspace_id = Some(id);
+        state.folder_identity = folder.identity.clone();
+        let folder = folder.path.as_path();
         state.folder_path = Some(folder.to_path_buf());
 
         let mut saved_paths: Vec<String> = Vec::new();
@@ -165,6 +176,7 @@ impl AppState {
     pub(crate) fn replace_with(&mut self, mut next: Self) {
         next.app_settings = std::mem::take(&mut self.app_settings);
         next.open_requests = self.open_requests;
+        next.opening = self.opening.take();
         *self = next;
     }
 
@@ -312,8 +324,6 @@ impl AppState {
             .ok_or("No media item selected")?;
 
         let old_index = self.current_index;
-        self.mark_item_processed(&item);
-
         let sources: Vec<PathBuf> = item.paths.iter().map(PathBuf::from).collect();
         let extensions = extensions_for_paths(&sources);
         let dest_names = resolve_group_names(
@@ -326,6 +336,7 @@ impl AppState {
         .ok_or("Invalid name")?;
 
         let completed = execute_moves(&sources, &dest_names, &folder)?;
+        self.mark_item_processed(&item);
         let new_paths: Vec<String> = completed
             .iter()
             .map(|(dest, _)| dest.to_string_lossy().to_string())
@@ -361,14 +372,13 @@ impl AppState {
             .cloned()
             .ok_or("No media item selected")?;
 
-        self.mark_item_processed(&item);
-
         let deleted_dir = folder.join("_deleted");
         std::fs::create_dir_all(&deleted_dir).map_err(|e| e.to_string())?;
 
         let sources: Vec<PathBuf> = item.paths.iter().map(PathBuf::from).collect();
         let dest_names = resolve_group_trash_names(&deleted_dir, &sources);
         let completed = execute_moves(&sources, &dest_names, &deleted_dir)?;
+        self.mark_item_processed(&item);
         let undo_moves = completed
             .into_iter()
             .map(|(dest, source)| PathPair {
@@ -405,8 +415,6 @@ impl AppState {
             .cloned()
             .ok_or("No media item selected")?;
 
-        self.mark_item_processed(&item);
-
         let sources: Vec<PathBuf> = item.paths.iter().map(PathBuf::from).collect();
         let extensions = extensions_for_paths(&sources);
 
@@ -429,6 +437,7 @@ impl AppState {
         };
 
         let completed = execute_moves(&sources, &dest_names, &dest_dir)?;
+        self.mark_item_processed(&item);
         let undo_moves = completed
             .into_iter()
             .map(|(dest, source)| PathPair {
@@ -512,46 +521,24 @@ impl AppState {
             }
         };
 
-        // Move converted files aside before restoring backups. This also
-        // handles same-extension replacements on Windows, where rename does
-        // not overwrite an existing destination. Keeping the converted files
-        // until every backup is restored makes a failed undo reversible.
-        let mut displaced_conversions: Vec<(PathBuf, PathBuf)> = Vec::new();
-        if let UndoAction::ConvertMedia { remove_paths, .. } = &action {
-            for path in remove_paths {
-                let converted = PathBuf::from(path);
-                if !converted.exists() {
-                    continue;
-                }
-                let displaced = undo_displaced_path(&converted);
-                if let Err(error) = std::fs::rename(&converted, &displaced) {
-                    for (original, staged) in displaced_conversions.iter().rev() {
-                        let _ = std::fs::rename(staged, original);
-                    }
-                    return Err(format!("Undo failed: {error}"));
-                }
-                displaced_conversions.push((converted, displaced));
+        let generated: Vec<PathBuf> = match &action {
+            UndoAction::ConvertMedia { remove_paths, .. } => {
+                remove_paths.iter().map(PathBuf::from).collect()
             }
-        }
-
-        let mut reverted: Vec<PathPair> = Vec::new();
-        for pair in &moves {
-            match move_file_preserve(Path::new(&pair.from), Path::new(&pair.to)) {
-                Ok(()) => reverted.push(pair.clone()),
-                Err(err) => {
-                    for done in reverted.iter().rev() {
-                        let _ = move_file_preserve(Path::new(&done.to), Path::new(&done.from));
-                    }
-                    for (original, staged) in displaced_conversions.iter().rev() {
-                        let _ = std::fs::rename(staged, original);
-                    }
-                    return Err(format!("Undo failed: {err}"));
-                }
+            // The trimmed video has the name of the original.
+            UndoAction::TrimVideo { moves, .. } => {
+                moves.iter().map(|pair| PathBuf::from(&pair.to)).collect()
             }
-        }
-
-        for (_, staged) in &displaced_conversions {
-            let _ = std::fs::remove_file(staged);
+            _ => Vec::new(),
+        };
+        match restore(&moves, &generated) {
+            Ok(()) => {}
+            Err(RestoreError::Taken(path)) => {
+                let name = path.file_name().unwrap_or_default().to_string_lossy();
+                let args = vec![("name", name.to_string())];
+                return Ok(self.result(false, "action.undoBlocked", args));
+            }
+            Err(RestoreError::Failed(error)) => return Err(error),
         }
 
         self.undo_stack.pop();
@@ -666,58 +653,54 @@ impl AppState {
             return Ok(0);
         }
 
-        let mut moves: Vec<PathPair> = Vec::new();
-        let mut focus_paths: Vec<String> = Vec::new();
-        let mut remove_paths: Vec<String> = Vec::new();
-
-        for (backup, original, converted) in replacements {
-            moves.push(PathPair {
-                from: backup.clone(),
-                to: original.clone(),
-            });
-            focus_paths.push(original.clone());
-            if !remove_paths.contains(converted) {
-                remove_paths.push(converted.clone());
-            }
-        }
-
-        let count = moves.len();
-        let already_registered = self.undo_stack.iter().any(|action| {
-            let UndoAction::ConvertMedia {
-                moves: existing_moves,
-                remove_paths: existing_remove_paths,
-                ..
-            } = action
-            else {
-                return false;
-            };
-            existing_moves.len() == moves.len()
-                && existing_moves
-                    .iter()
-                    .zip(&moves)
-                    .all(|(left, right)| left.from == right.from && left.to == right.to)
-                && existing_remove_paths == &remove_paths
-        });
-        if already_registered {
-            self.rescan_preserving_position(&focus_paths);
+        if has_conversion(&self.undo_stack, replacements) {
+            let originals: Vec<String> = replacements.iter().map(|(_, to, _)| to.clone()).collect();
+            self.rescan_preserving_position(&originals);
             self.save();
             return Ok(0);
         }
+        self.push_undo(conversion(replacements));
+        self.rescan_where_it_is();
+        self.save();
+        Ok(replacements.len())
+    }
 
-        self.push_undo(UndoAction::ConvertMedia {
-            moves,
-            focus_paths: focus_paths.clone(),
-            stat_kind: UndoStatKind::None,
-            remove_paths,
-        });
+    /// Leaves a finished batch undoable from the workspace it was started in,
+    /// open or not. `false` if there is none to keep it: the user has to be
+    /// told, because only the backups are left. After an error nothing may be
+    /// taken for finished; doing it again is safe.
+    pub fn record_batch(
+        &mut self,
+        workspace: Option<&WorkspaceId>,
+        replacements: &[(String, String, String)],
+    ) -> Result<bool, String> {
+        let is_open = workspace.is_some() && workspace == self.workspace_id.as_ref();
+        if is_open || replacements.is_empty() {
+            self.apply_batch_replacements(replacements)?;
+            // Saving is retried on its own, but here it has to have worked.
+            self.storage.flush()?;
+            return Ok(true);
+        }
+        let mut registered = self.storage.workspaces()?.into_iter();
+        let owner = workspace.filter(|id| registered.any(|entry| entry.id == **id));
+        if let Some(id) = owner {
+            self.storage.change_session(id, |session| {
+                if !has_conversion(&session.undo_stack, replacements) {
+                    push_capped(&mut session.undo_stack, conversion(replacements));
+                }
+            })?;
+        }
+        // The open queue can show some of those files too.
+        self.rescan_where_it_is();
+        Ok(owner.is_some())
+    }
 
+    fn rescan_where_it_is(&mut self) {
         let current_paths = self
             .current_item()
             .map(|item| item.paths.clone())
             .unwrap_or_default();
         self.rescan_preserving_position(&current_paths);
-        self.save();
-        Ok(count)
     }
 
     /// Re-scans the open folder and keeps the queue on `focus_paths` when it
@@ -1044,10 +1027,7 @@ impl AppState {
     }
 
     fn push_undo(&mut self, action: UndoAction) {
-        self.undo_stack.push(action);
-        if self.undo_stack.len() > MAX_UNDO {
-            let overflow = self.undo_stack.len() - MAX_UNDO;
-            self.undo_stack.drain(0..overflow);
+        if push_capped(&mut self.undo_stack, action) {
             self.undo_overflow_notified = true;
         }
     }
@@ -1099,6 +1079,7 @@ impl AppState {
             schema_version: SCHEMA_VERSION,
             saved_at: None,
             folder_path: folder.to_string_lossy().to_string(),
+            identity: self.folder_identity.clone(),
             current_index: self.current_index,
             current_item_paths: self.current_item().map_or_else(
                 || self.position_without_items.clone(),
@@ -1171,14 +1152,46 @@ impl AppState {
     }
 }
 
-fn undo_displaced_path(path: &Path) -> PathBuf {
-    let dir = path.parent().unwrap_or_else(|| Path::new("."));
-    let name = path
-        .file_name()
-        .and_then(|value| value.to_str())
-        .unwrap_or("media");
-    let stamp = chrono::Local::now().format("%Y%m%d_%H%M%S_%f");
-    dir.join(format!(".qmo-undo-{stamp}-{name}"))
+/// Returns whether the oldest actions had to go.
+fn push_capped(stack: &mut Vec<UndoAction>, action: UndoAction) -> bool {
+    stack.push(action);
+    let overflow = stack.len().saturating_sub(MAX_UNDO);
+    stack.drain(0..overflow);
+    overflow > 0
+}
+
+/// The undo entry for files a batch replaced: (backup, original, converted).
+fn conversion(replacements: &[(String, String, String)]) -> UndoAction {
+    let mut remove_paths: Vec<String> = Vec::new();
+    for (_, _, converted) in replacements {
+        if !remove_paths.contains(converted) {
+            remove_paths.push(converted.clone());
+        }
+    }
+    UndoAction::ConvertMedia {
+        moves: replacements
+            .iter()
+            .map(|(backup, original, _)| PathPair {
+                from: backup.clone(),
+                to: original.clone(),
+            })
+            .collect(),
+        focus_paths: replacements.iter().map(|(_, to, _)| to.clone()).collect(),
+        stat_kind: UndoStatKind::None,
+        remove_paths,
+    }
+}
+
+/// Backups have unique names, so they are enough to recognise a batch.
+fn has_conversion(stack: &[UndoAction], replacements: &[(String, String, String)]) -> bool {
+    stack.iter().any(|action| {
+        matches!(action, UndoAction::ConvertMedia { moves, .. }
+        if moves.len() == replacements.len()
+            && moves
+                .iter()
+                .zip(replacements)
+                .all(|(pair, (backup, _, _))| same_path(&pair.from, backup)))
+    })
 }
 
 /// An album whose disk went away looks empty, and must not be taken for one.

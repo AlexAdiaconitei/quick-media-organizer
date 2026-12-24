@@ -13,6 +13,18 @@ pub struct Notice {
     pub args: HashMap<String, String>,
 }
 
+impl Notice {
+    pub fn new(key: &str, args: &[(&str, String)]) -> Self {
+        Self {
+            key: key.to_string(),
+            args: args
+                .iter()
+                .map(|(name, value)| (name.to_string(), value.clone()))
+                .collect(),
+        }
+    }
+}
+
 type Sink = Box<dyn Fn(&Notice) + Send>;
 
 /// Notices wait here until the window asks for them the first time. From then
@@ -33,13 +45,7 @@ impl Notices {
     }
 
     pub fn add(&self, key: &str, args: &[(&str, String)]) {
-        let notice = Notice {
-            key: key.to_string(),
-            args: args
-                .iter()
-                .map(|(name, value)| (name.to_string(), value.clone()))
-                .collect(),
-        };
+        let notice = Notice::new(key, args);
         let mut inbox = self.inbox();
         match &inbox.sink {
             Some(send) if inbox.window_listens => send(&notice),

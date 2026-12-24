@@ -66,29 +66,40 @@ fn identify(path: &Path) -> Identity {
         .canonicalize()
         .ok()
         .map(|path| path.to_string_lossy().to_string());
-    let numbers = volume_and_index(path);
+    let (volume, index) = volume_and_index(path);
+    identity_from(canonical, volume, index)
+}
+
+/// Zero means that the disk does not say. Each number counts on its own: the
+/// root of a memory card (FAT) has a serial number but no index.
+fn identity_from(canonical: Option<String>, volume: u64, index: u64) -> Identity {
+    let volume = Some(volume).filter(|number| *number != 0);
+    let index = Some(index).filter(|number| *number != 0);
     // Servers make up the serial number of a share, and may change it.
     let is_share = canonical
         .as_deref()
         .is_some_and(|path| path.starts_with(r"\\?\UNC\"));
     Identity {
-        volume: numbers.map(|(volume, _)| volume).filter(|_| !is_share),
-        file_id: numbers.map(|(volume, index)| format!("{volume:x}:{index:x}")),
+        volume: volume.filter(|_| !is_share),
+        file_id: volume
+            .zip(index)
+            .map(|(volume, index)| format!("{volume:x}:{index:x}")),
         canonical,
     }
 }
 
 #[cfg(windows)]
-fn volume_and_index(path: &Path) -> Option<(u64, u64)> {
-    let handle = winapi_util::Handle::from_path_any(path).ok()?;
-    let information = winapi_util::file::information(&handle).ok()?;
-    let numbers = (information.volume_serial_number(), information.file_index());
-    (numbers.0 != 0 && numbers.1 != 0).then_some(numbers)
+fn volume_and_index(path: &Path) -> (u64, u64) {
+    winapi_util::Handle::from_path_any(path)
+        .and_then(|handle| winapi_util::file::information(&handle))
+        .map_or((0, 0), |information| {
+            (information.volume_serial_number(), information.file_index())
+        })
 }
 
 #[cfg(not(windows))]
-fn volume_and_index(_path: &Path) -> Option<(u64, u64)> {
-    None
+fn volume_and_index(_path: &Path) -> (u64, u64) {
+    (0, 0)
 }
 
 /// How well a remembered folder fits the one just reached.
@@ -157,6 +168,24 @@ mod tests {
             compare(r"E:\DCIM", &Identity::default(), &second),
             Match::Same
         );
+    }
+
+    /// There is no FAT disk to test with: its root answers with index 0.
+    #[test]
+    fn two_cards_opened_at_their_root_are_told_apart() {
+        let card = |volume| Folder {
+            path: PathBuf::from(r"E:\"),
+            identity: identity_from(Some(r"\\?\E:\".into()), volume, 0),
+        };
+        let first = card(1);
+        assert_eq!(first.identity.volume, Some(1));
+        assert_eq!(first.identity.file_id, None);
+        assert_eq!(
+            compare(r"E:\", &first.identity, &card(2)),
+            Match::OtherVolume
+        );
+        assert_eq!(compare(r"E:\", &first.identity, &card(1)), Match::Same);
+        assert_eq!(identity_from(None, 0, 7), Identity::default());
     }
 
     #[test]

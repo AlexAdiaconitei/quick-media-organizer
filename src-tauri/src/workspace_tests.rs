@@ -2,6 +2,7 @@
 //! `AppState` the way the commands do.
 
 use crate::state::AppState;
+use crate::storage::json::faults::{inject, Fault};
 use crate::storage::{self, WorkspaceId};
 use crate::workspaces::{relocate, Request};
 use std::collections::BTreeMap;
@@ -241,7 +242,7 @@ fn with_both_old_folders_the_newer_format_wins_and_the_other_is_archived() {
     assert!(!album.join(OLD_DIR).exists());
     let imported = files(&session_file(&data, &state).with_file_name("imported"));
     assert_eq!(imported["quick-media-organizer-1.json"], V0_2_0.1);
-    assert_eq!(imported["quick-photo-organizer-1.json"], V0_1_0.1);
+    assert_eq!(imported["quick-photo-organizer-1.unused.json"], V0_1_0.1);
 }
 
 #[test]
@@ -252,21 +253,23 @@ fn an_import_that_cannot_finish_leaves_the_album_as_it_was_and_can_be_repeated()
     let before = files(&album);
 
     // Each of these stops the import one step later than the previous one.
-    let obstacles = ["workspaces", "workspaces.tmp"];
-    for obstacle in obstacles {
+    let fail = |folder: bool| {
         let mut state = AppState::new(data.clone());
-        let obstacle = data.join(obstacle);
-        if obstacle.ends_with("workspaces") {
+        let obstacle = data.join("workspaces");
+        let fault = (!folder).then(|| inject(&data.join("workspaces.json"), Fault::Fails));
+        if folder {
             fs::write(&obstacle, "a file where the folder goes").unwrap();
-        } else {
-            fs::create_dir(&obstacle).unwrap();
         }
         assert!(state.open_folder(album.clone()).is_err());
         assert!(state.folder_path.is_none());
         assert_eq!(files(&album), before);
-        drop(state);
-        let _ = fs::remove_file(&obstacle).or_else(|_| fs::remove_dir(&obstacle));
-    }
+        drop((state, fault));
+        if folder {
+            fs::remove_file(&obstacle).unwrap();
+        }
+    };
+    fail(true);
+    fail(false);
 
     undo_everything(&mut open(&data, &album));
     assert_as_it_was_at_the_beginning(&album);
@@ -324,7 +327,7 @@ fn what_an_older_version_saved_after_the_import_is_kept_and_mentioned() {
     assert_eq!(state.undo_stack.len(), 5);
     assert_eq!(notices(&state), ["storage.legacySessionKept"]);
     let imported = files(&session_file(&data, &state).with_file_name("imported"));
-    assert_eq!(imported["quick-media-organizer-2.json"], V0_1_0.1);
+    assert_eq!(imported["quick-media-organizer-1.unused.json"], V0_1_0.1);
     drop(state);
     assert!(notices(&open(&data, &album)).is_empty(), "said only once");
 }
@@ -390,7 +393,7 @@ fn undo_works_after_the_album_is_moved_and_located() {
         let moved = dir.path().join("somewhere else");
         fs::rename(&album, &moved).unwrap();
         let state = Mutex::new(state);
-        let info = relocate(&state, &id, &moved).unwrap();
+        let info = relocate(&state, &id, &moved, false).unwrap();
         assert_eq!(info.path, moved.to_string_lossy());
         assert_eq!(info.name, "before", "the name is the user's");
 
@@ -417,9 +420,9 @@ fn an_album_cannot_be_located_where_another_one_is() {
     let id = open(&data, &first).workspace_id.clone().unwrap();
     let state = Mutex::new(open(&data, &second));
 
-    let error = relocate(&state, &id, &second).unwrap_err();
+    let error = relocate(&state, &id, &second, false).unwrap_err();
     assert_eq!(error, storage::ALREADY_REGISTERED);
-    let error = relocate(&state, &id, &dir.path().join("none")).unwrap_err();
+    let error = relocate(&state, &id, &dir.path().join("none"), false).unwrap_err();
     assert_eq!(error, storage::UNAVAILABLE);
     let known = state.lock().unwrap().storage.workspace(&id).unwrap();
     assert_eq!(known.path, first.to_string_lossy());
@@ -484,9 +487,9 @@ fn another_memory_card_with_the_same_path_does_not_get_the_history_of_the_first(
 
     // The same disk after all, cloned or replaced: locating it is the way.
     let other = state.workspace_id.clone().unwrap();
-    state.remove_workspace(&other).unwrap();
+    state.remove_workspace(&other, false).unwrap();
     let state = Mutex::new(state);
-    relocate(&state, &id, &card).unwrap();
+    relocate(&state, &id, &card, false).unwrap();
     let mut state = state.into_inner().unwrap();
     state.open_now(&Request::Known(id)).unwrap();
     assert_eq!(state.undo_stack.len(), 1);
@@ -549,8 +552,7 @@ fn a_failed_save_is_shown_once_retried_and_blocks_leaving() {
     let first = album(dir.path(), "first", &["a.jpg", "b.jpg", "c.jpg"]);
     let second = album(dir.path(), "second", &["a.jpg"]);
     let mut state = open(&data, &first);
-    let obstacle = session_file(&data, &state).with_extension("tmp");
-    fs::create_dir(&obstacle).unwrap();
+    let fault = inject(&session_file(&data, &state), Fault::Fails);
 
     assert!(state.trash_current().unwrap().success);
     assert!(state.trash_current().unwrap().success);
@@ -563,7 +565,7 @@ fn a_failed_save_is_shown_once_retried_and_blocks_leaving() {
     assert_eq!(state.undo_stack.len(), 2);
     assert_eq!(state.folder_path.as_deref(), Some(first.as_path()));
 
-    fs::remove_dir(&obstacle).unwrap();
+    drop(fault);
     state.open_folder(second).unwrap();
     drop(state);
     assert_eq!(open(&data, &first).undo_stack.len(), 2);
@@ -645,7 +647,7 @@ fn removing_a_workspace_forgets_it_without_touching_the_album() {
     let before = files(&first);
     let id = state.workspace_id.clone().unwrap();
 
-    state.remove_workspace(&id).unwrap();
+    state.remove_workspace(&id, false).unwrap();
     assert!(state.folder_path.is_none());
     drop(state);
     std::thread::sleep(Duration::from_millis(400));
@@ -655,7 +657,7 @@ fn removing_a_workspace_forgets_it_without_touching_the_album() {
     assert!(state.storage.workspaces().unwrap().is_empty());
     assert_eq!(fs::read_dir(data.join("workspaces")).unwrap().count(), 0);
     assert_eq!(
-        state.remove_workspace(&id).unwrap_err(),
+        state.remove_workspace(&id, false).unwrap_err(),
         storage::UNKNOWN_WORKSPACE
     );
 }

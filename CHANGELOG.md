@@ -42,6 +42,12 @@ entries out of `Unreleased` and into a `## [x.y.z]` section.
 - A folder with nothing left to review opens as finished instead of failing, and
   one that is missing or disconnected says so.
 - Moving an album no longer breaks its position, processed files and undo.
+- Undo no longer replaces a file that has taken the place of the original: it
+  names the file and changes nothing. No other move can replace a file either.
+- Undoing a batch that replaced originals works from the folder it was started
+  in, even if that folder was closed or another one was open when it finished.
+- Opening the app twice no longer lets one window overwrite the history of the
+  other: the second one says that it is already open and closes.
 - Failing to save progress is now shown and retried instead of ignored, and a
   damaged session file is kept as a copy instead of being overwritten.
 - A video preview interrupted halfway is no longer reused as if it were

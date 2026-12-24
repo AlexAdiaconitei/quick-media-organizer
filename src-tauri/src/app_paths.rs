@@ -36,6 +36,17 @@ pub fn data_dir<R: Runtime>(app: &impl Manager<R>) -> Result<PathBuf, String> {
         .map_err(|error| format!("Could not resolve app data folder: {error}"))
 }
 
+/// [`data_dir`] before the app exists, as Tauri works it out.
+#[cfg(desktop)]
+pub fn data_dir_for(identifier: &str) -> Result<PathBuf, String> {
+    if let Some(root) = isolated_root()? {
+        return Ok(root);
+    }
+    dirs::data_dir()
+        .map(|dir| dir.join(identifier))
+        .ok_or_else(|| "Could not resolve app data folder".into())
+}
+
 pub fn cache_dir<R: Runtime>(app: &impl Manager<R>) -> Result<PathBuf, String> {
     if let Some(root) = isolated_root()? {
         return Ok(root.join("cache"));
@@ -87,6 +98,18 @@ fn parse_root(value: Option<OsString>) -> Result<Option<PathBuf>, String> {
 mod tests {
     use super::parse_root;
     use std::path::Path;
+
+    /// The lock would protect nothing on any other folder.
+    #[cfg(desktop)]
+    #[test]
+    fn the_data_folder_is_the_same_before_and_after_the_app_exists() {
+        let app = tauri::test::mock_app();
+        let identifier = &app.config().identifier;
+        assert_eq!(
+            super::data_dir_for(identifier),
+            super::data_dir(&app.handle().clone())
+        );
+    }
 
     #[test]
     fn unset_or_empty_keeps_the_default_folders() {

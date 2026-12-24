@@ -135,27 +135,36 @@ pub async fn update_workspace<R: Runtime>(
 }
 
 /// Forgets the workspace and its history. The files stay where they are.
+/// `storage.unusedSession` means that it needs `confirmed`.
 #[tauri::command]
 pub async fn remove_workspace<R: Runtime>(
     app: AppHandle<R>,
     id: WorkspaceId,
+    confirmed: Option<bool>,
 ) -> Result<FrontendState, String> {
     with_state(&app, "remove_workspace", move |state| {
-        state.remove_workspace(&id)?;
+        state.remove_workspace(&id, confirmed.unwrap_or(false))?;
         Ok(state.to_frontend_state())
     })
     .await
 }
 
 /// For an album that was moved. If it is the open one, ask for `get_state`.
+/// `storage.differentAlbum` means that it needs `confirmed`.
 #[tauri::command]
 pub async fn relocate_workspace<R: Runtime>(
     app: AppHandle<R>,
     id: WorkspaceId,
     path: String,
+    confirmed: Option<bool>,
 ) -> Result<WorkspaceInfo, String> {
     blocking(&app, "relocate_workspace", move |app| {
-        let workspace = workspaces::relocate(&app.state::<SharedState>(), &id, Path::new(&path))?;
+        let workspace = workspaces::relocate(
+            &app.state::<SharedState>(),
+            &id,
+            Path::new(&path),
+            confirmed.unwrap_or(false),
+        )?;
         Ok(WorkspaceInfo::new(workspace, Availability::Available))
     })
     .await

@@ -1,14 +1,15 @@
 //! `workspaces.json`: the folders the user has worked on.
 //!
-//! It is read again before every change. The file is small, and that way a
-//! second window of the app does not undo what the first one added.
+//! It is read again before every change: the file is small, and there is no
+//! second copy in memory to keep in step.
 
 use super::folder::{compare, name_of, Folder, Identity, Match};
 use super::json::{self, Parsed, SCHEMA_VERSION};
-use super::{sessions, Storage, WorkspaceId, NEWER_VERSION, UNKNOWN_WORKSPACE};
-use crate::models::SessionStats;
+use super::{sessions, Storage, WorkspaceId, NEWER_VERSION, UNKNOWN_WORKSPACE, UNREADABLE};
+use crate::models::{SessionData, SessionStats};
 use serde::{Deserialize, Serialize};
 use std::fs;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::PoisonError;
 
@@ -227,7 +228,7 @@ impl Storage {
     fn read_registry(&self) -> Result<Vec<Workspace>, String> {
         let path = self.data_dir.join(REGISTRY_FILE);
         let Some(bytes) = json::read_bytes(&path)? else {
-            return Ok(self.rebuild_registry());
+            return self.rebuild_registry();
         };
         match json::parse::<Registry>(&bytes) {
             Parsed::Ready(registry) => Ok(registry.workspaces),
@@ -235,30 +236,47 @@ impl Storage {
             Parsed::Corrupt => {
                 json::set_aside(&path)?;
                 self.notices.add("storage.registryCorrupt", &[]);
-                Ok(self.rebuild_registry())
+                self.rebuild_registry()
             }
         }
     }
 
     /// Every session knows its folder, so losing the registry costs the names
     /// and pins but never the history.
-    fn rebuild_registry(&self) -> Vec<Workspace> {
-        let Ok(entries) = fs::read_dir(self.data_dir.join(sessions::WORKSPACES_DIR)) else {
-            return Vec::new();
+    ///
+    /// One that cannot be read now is an error: leaving it out would forget it
+    /// for good as soon as the rebuilt registry is saved.
+    fn rebuild_registry(&self) -> Result<Vec<Workspace>, String> {
+        let unreadable = |error: std::io::Error| {
+            eprintln!("[QMO] Could not list the sessions: {error}");
+            UNREADABLE.to_string()
         };
-        entries
-            .filter_map(Result::ok)
-            .filter_map(|entry| WorkspaceId::parse(entry.file_name().to_str()?))
-            .filter_map(|id| {
-                let bytes = json::read_bytes(&self.session_file(&id)).ok()??;
-                let Parsed::Ready(session) = json::parse::<crate::models::SessionData>(&bytes)
-                else {
-                    return None;
-                };
-                let mut workspace = Workspace::new(id, Path::new(&session.folder_path));
-                workspace.last_opened_at = session.saved_at;
-                Some(workspace)
-            })
-            .collect()
+        let entries = match fs::read_dir(self.data_dir.join(sessions::WORKSPACES_DIR)) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(error) => return Err(unreadable(error)),
+        };
+        let mut workspaces = Vec::new();
+        for entry in entries {
+            let name = entry.map_err(unreadable)?.file_name();
+            let Some(id) = name.to_str().and_then(WorkspaceId::parse) else {
+                continue;
+            };
+            let Some(bytes) = json::read_bytes(&self.session_file(&id))? else {
+                continue;
+            };
+            match json::parse::<SessionData>(&bytes) {
+                Parsed::Ready(session) => {
+                    let mut workspace = Workspace::new(id, Path::new(&session.folder_path));
+                    workspace.last_opened_at = session.saved_at;
+                    workspace.identity = session.identity;
+                    workspaces.push(workspace);
+                }
+                Parsed::Newer => return Err(NEWER_VERSION.into()),
+                // Without its folder there is nothing to list. The file stays.
+                Parsed::Corrupt => self.notices.add("storage.sessionCorrupt", &[]),
+            }
+        }
+        Ok(workspaces)
     }
 }

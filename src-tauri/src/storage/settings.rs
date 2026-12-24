@@ -5,7 +5,7 @@ use super::Storage;
 use crate::models::AppSettings;
 use std::sync::atomic::Ordering;
 
-const SETTINGS_FILE: &str = "settings.json";
+pub(super) const SETTINGS_FILE: &str = "settings.json";
 
 impl Storage {
     /// Never fails: the app has to start. Whatever went wrong is a notice, and
@@ -160,6 +160,6 @@ mod tests {
             .unwrap();
 
         assert!(load(dir.path()).0.first_run_completed);
-        assert!(!dir.path().join("settings.tmp").exists());
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
     }
 }

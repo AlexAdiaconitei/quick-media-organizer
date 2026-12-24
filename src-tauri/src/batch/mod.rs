@@ -8,6 +8,7 @@ pub mod report;
 pub mod runner;
 pub mod video_backend;
 
+use crate::storage::WorkspaceId;
 use serde::{Deserialize, Serialize};
 
 pub use runner::{BatchRunner, SharedBatchState};
@@ -324,6 +325,10 @@ pub struct BatchJobStatus {
     pub replacements: Vec<BatchReplacement>,
     #[serde(default)]
     pub finalized: bool,
+    /// The workspace that was open at the start, where it can be undone.
+    /// Missing in checkpoints from 0.2.0.
+    #[serde(default)]
+    pub workspace_id: Option<WorkspaceId>,
 }
 
 impl BatchJobStatus {

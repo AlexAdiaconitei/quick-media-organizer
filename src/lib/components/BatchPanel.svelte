@@ -29,7 +29,7 @@
     startJob,
   } from "../batch";
   import { invokeLogged } from "../errorReporter";
-  import { format, t, type Locale } from "../i18n";
+  import { format, t, translate, type Locale } from "../i18n";
   import { ffmpegInstallCommand } from "../shortcuts";
   import type {
     BatchItemStatus,
@@ -39,6 +39,7 @@
     BatchProgressSummary,
     BatchSettings,
     FfmpegCapabilities,
+    FinalizedBatch,
     FrontendState,
     MediaItem,
   } from "../types";
@@ -354,10 +355,11 @@
     cancelling = false;
     try {
       // Registers the undo entry for replaced originals and rebuilds the queue.
-      const state = await invokeLogged<FrontendState>("finalize_batch_job", {
+      const { state, notice } = await invokeLogged<FinalizedBatch>("finalize_batch_job", {
         jobId: finishedJob.job_id,
       });
       onSessionChanged(state);
+      if (notice) onError(translate(locale, notice.key, notice.args));
     } catch (error) {
       onError(String(error));
     }

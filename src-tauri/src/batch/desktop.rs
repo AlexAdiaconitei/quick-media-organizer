@@ -15,6 +15,8 @@ use crate::app_paths;
 use crate::capabilities::CapabilityStore;
 use crate::models::FrontendState;
 use crate::state::SharedState;
+use crate::storage::Notice;
+use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
@@ -240,12 +242,14 @@ pub fn start_job<R: Runtime>(
         let mut runner = batch.lock().map_err(|e| e.to_string())?;
         runner.next_job_id()
     };
-    let job = Arc::new(Mutex::new(new_job_status(
-        job_id.clone(),
-        statuses,
-        output_dir,
-        replaces_originals,
-    )));
+    let mut status = new_job_status(job_id.clone(), statuses, output_dir, replaces_originals);
+    status.workspace_id = app
+        .state::<SharedState>()
+        .lock()
+        .map_err(|error| error.to_string())?
+        .workspace_id
+        .clone();
+    let job = Arc::new(Mutex::new(status));
     let cancel = Arc::new(AtomicBool::new(false));
 
     if let Ok(mut guard) = app.state::<SharedState>().lock() {
@@ -277,13 +281,21 @@ pub fn start_job<R: Runtime>(
     Ok(snapshot)
 }
 
-/// Applies a finished job to the open session: registers the undo entry for
-/// replaced originals and rebuilds the queue. Safe to call twice.
-pub fn finalize_job<R: Runtime>(app: &AppHandle<R>, job_id: &str) -> Result<FrontendState, String> {
+#[derive(Serialize)]
+pub struct FinalizedJob {
+    pub state: FrontendState,
+    /// Something the user has to know, like where the originals were kept.
+    pub notice: Option<Notice>,
+}
+
+/// Closes a finished job: registers the undo entry for replaced originals in
+/// the workspace it was started in, and rebuilds the queue. If that cannot be
+/// saved the job stays pending, with its checkpoint. Safe to call twice.
+pub fn finalize_job<R: Runtime>(app: &AppHandle<R>, job_id: &str) -> Result<FinalizedJob, String> {
     let gate = app.state::<JobGate>();
     let _turn = gate.enter();
     let batch = app.state::<SharedBatchState>();
-    let (job_handle, replacements) = {
+    let (job_handle, workspace, replacements) = {
         let runner = batch.lock().map_err(|e| e.to_string())?;
         let handle = runner
             .job(job_id)
@@ -307,17 +319,17 @@ pub fn finalize_job<R: Runtime>(app: &AppHandle<R>, job_id: &str) -> Result<Fron
                 })
                 .collect()
         };
+        let workspace = guard.workspace_id.clone();
         drop(guard);
-        (handle, replacements)
+        (handle, workspace, replacements)
     };
 
     let state = app.state::<SharedState>();
     let mut guard = state.lock().map_err(|e| e.to_string())?;
-    guard.apply_batch_replacements(&replacements)?;
+    let undoable = guard.record_batch(workspace.as_ref(), &replacements)?;
     let frontend = guard.to_frontend_state();
+    let store = BatchCheckpointStore::new(guard.storage.data_dir());
     drop(guard);
-    let app_data_dir = app_paths::data_dir(app)?;
-    let store = BatchCheckpointStore::new(&app_data_dir);
     if let Some(mut checkpoint) = store.load()? {
         checkpoint.job.finalized = true;
         store.save(&checkpoint)?;
@@ -332,7 +344,21 @@ pub fn finalize_job<R: Runtime>(app: &AppHandle<R>, job_id: &str) -> Result<Fron
         .map_err(|error| error.to_string())?
         .clear_active(job_id);
     store.clear()?;
-    Ok(frontend)
+    Ok(FinalizedJob {
+        state: frontend,
+        notice: (!undoable).then(|| backups_notice(&replacements)),
+    })
+}
+
+fn backups_notice(replacements: &[(String, String, String)]) -> Notice {
+    let folder = replacements
+        .first()
+        .and_then(|(backup, _, _)| Path::new(backup).parent())
+        .unwrap_or_else(|| Path::new(""));
+    Notice::new(
+        "storage.batchNotUndoable",
+        &[("path", folder.display().to_string())],
+    )
 }
 
 /// The job currently registered, if any.

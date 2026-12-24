@@ -9,8 +9,9 @@ use crate::models::SessionStats;
 use crate::state::AppState;
 use crate::storage::folder::Match;
 use crate::storage::{
-    Folder, ImportedFiles, SavedSession, Storage, Workspace, WorkspaceId, WorkspaceSummary,
-    ALREADY_REGISTERED, UNAVAILABLE,
+    same_path, Folder, ImportedFiles, SavedSession, Storage, Workspace, WorkspaceId,
+    WorkspaceSummary, ALREADY_REGISTERED, DIFFERENT_ALBUM, OTHER_SESSION, UNAVAILABLE,
+    UNUSED_SESSION,
 };
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
@@ -64,6 +65,7 @@ pub fn open(state: &Mutex<AppState>, request: &Request) -> Result<(), String> {
     let ticket = {
         let mut guard = lock(state)?;
         guard.open_requests += 1;
+        guard.opening = Some(request.clone());
         guard.open_requests
     };
     let storage = Arc::clone(&lock(state)?.storage);
@@ -71,10 +73,15 @@ pub fn open(state: &Mutex<AppState>, request: &Request) -> Result<(), String> {
 
     for _ in 0..ATTEMPTS {
         let target = {
-            let guard = lock(state)?;
+            let mut guard = lock(state)?;
+            if guard.open_requests != ticket {
+                return Ok(());
+            }
             // What is open may be the same workspace: read its latest state.
             guard.storage.flush()?;
-            choose(&storage, request, folder.clone())?
+            let target = choose(&storage, request, folder.clone())?;
+            guard.opening = Some(Request::Known(target.id.clone()));
+            target
         };
         let prepared = prepare(&storage, target)?;
         let mut guard = lock(state)?;
@@ -123,7 +130,14 @@ impl AppState {
 
     /// Takes the workspace off the list, with its session. Nothing inside the
     /// album is touched, `_deleted` and the backups included.
-    pub fn remove_workspace(&mut self, id: &WorkspaceId) -> Result<(), String> {
+    ///
+    /// The archive of a history that was never used goes too, and it may be
+    /// the only copy: without `confirmed`, that is an [`UNUSED_SESSION`] error.
+    pub fn remove_workspace(&mut self, id: &WorkspaceId, confirmed: bool) -> Result<(), String> {
+        let workspace = self.storage.workspace(id)?;
+        if !confirmed && self.storage.has_unused_session(id) {
+            return Err(UNUSED_SESSION.into());
+        }
         let is_open = self.workspace_id.as_ref() == Some(id);
         if is_open {
             // Keeps the timer from writing the session again.
@@ -131,7 +145,7 @@ impl AppState {
         }
         let removed = self.storage.remove_workspace(id);
         if removed.is_ok() {
-            self.open_requests += 1;
+            self.cancel_opening(&workspace);
             if is_open {
                 self.clear_workspace();
             }
@@ -140,23 +154,52 @@ impl AppState {
         }
         removed
     }
+
+    /// Stops an opening of that workspace. One of any other goes on.
+    fn cancel_opening(&mut self, workspace: &Workspace) {
+        let affected = match &self.opening {
+            Some(Request::Known(id)) => *id == workspace.id,
+            Some(Request::Path(path)) => same_path(&path.to_string_lossy(), &workspace.path),
+            None => false,
+        };
+        if affected {
+            self.open_requests += 1;
+        }
+    }
 }
 
 /// Points a workspace to where its album is now.
+///
+/// If none of the files it knows are there, that is a [`DIFFERENT_ALBUM`]
+/// error unless `confirmed`.
 pub fn relocate(
     state: &Mutex<AppState>,
     id: &WorkspaceId,
     path: &Path,
+    confirmed: bool,
 ) -> Result<Workspace, String> {
     let folder = Folder::probe(path)?;
-    let mut guard = lock(state)?;
-    let storage = Arc::clone(&guard.storage);
-    let taken = storage
-        .workspace_at(&folder)?
-        .is_some_and(|workspace| workspace.id != *id);
-    if taken {
-        return Err(ALREADY_REGISTERED.into());
+    let storage = Arc::clone(&lock(state)?.storage);
+    let workspace = storage.workspace(id)?;
+    let ensure_free = || match storage.workspace_at(&folder)? {
+        Some(other) if other.id != *id => Err(ALREADY_REGISTERED.to_string()),
+        _ => Ok(()),
+    };
+    ensure_free()?;
+    // Accepting it would archive that history here, away from its album.
+    if storage.has_foreign_session(id, &folder)? {
+        return Err(OTHER_SESSION.into());
     }
+    storage.flush()?;
+    if !confirmed {
+        let known = storage.known_files(id)?;
+        if !known.is_empty() && !known.iter().any(|file| folder.path.join(file).exists()) {
+            return Err(DIFFERENT_ALBUM.into());
+        }
+    }
+
+    let mut guard = lock(state)?;
+    ensure_free()?;
     storage.flush()?;
     if guard.workspace_id.as_ref() == Some(id) {
         let target = Target {
@@ -167,7 +210,7 @@ pub fn relocate(
         open_exclusively(&mut guard, target)?;
     } else {
         // An album being opened from the old place must not finish.
-        guard.open_requests += 1;
+        guard.cancel_opening(&workspace);
         // The registry decides where the album is; the session repeats it only
         // to rebuild the registry. Hence this order.
         storage.change_workspace(id, |workspace| workspace.move_to(&folder))?;
@@ -212,7 +255,7 @@ fn prepare(storage: &Arc<Storage>, target: Target) -> Result<Prepared, String> {
     let mut saved = storage.read_session(&target.id, &target.folder)?;
     let state = AppState::restore(
         target.id.clone(),
-        &target.folder.path,
+        &target.folder,
         saved.session.take(),
         Arc::clone(storage),
     )?;
@@ -269,7 +312,7 @@ fn open_exclusively(state: &mut AppState, target: Target) -> Result<(), String> 
             imported.delete();
             Ok(())
         }
-        // Only another copy of the app can get in the way here.
+        // The state is ours, so only something outside the app gets here.
         Outcome::Stale => Err(crate::storage::BUSY.into()),
     }
 }
@@ -362,14 +405,15 @@ fn check_all(
     wait: Duration,
     is_available: fn(&Workspace) -> bool,
 ) -> HashMap<String, Availability> {
+    // By identifier: two memory cards can share a path.
     static BLOCKED: Mutex<Option<HashSet<String>>> = Mutex::new(None);
     let blocked = || BLOCKED.lock().unwrap_or_else(PoisonError::into_inner);
 
     let (sender, receiver) = channel();
     let mut waiting = 0;
     for workspace in workspaces {
-        let path = workspace.path.clone();
-        if !blocked().get_or_insert_default().insert(path.clone()) {
+        let id = workspace.id.as_str().to_string();
+        if !blocked().get_or_insert_default().insert(id.clone()) {
             continue;
         }
         waiting += 1;
@@ -380,8 +424,8 @@ fn check_all(
             } else {
                 Availability::Unavailable
             };
-            blocked().get_or_insert_default().remove(&path);
-            let _ = sender.send((workspace.id.as_str().to_string(), availability));
+            blocked().get_or_insert_default().remove(&id);
+            let _ = sender.send((id, availability));
         });
     }
 
@@ -452,7 +496,7 @@ mod tests {
         assert!(matches!(put_in_place(&mut state, slow), Ok(Outcome::Stale)));
 
         let slow = read_ahead(&state, &first);
-        state.remove_workspace(&added.id).unwrap();
+        state.remove_workspace(&added.id, false).unwrap();
         assert!(matches!(put_in_place(&mut state, slow), Ok(Outcome::Stale)));
     }
 

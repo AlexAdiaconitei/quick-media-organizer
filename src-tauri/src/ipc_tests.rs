@@ -370,3 +370,67 @@ fn only_the_old_previews_are_deleted_from_the_data_folder() {
     assert!(!dir.path().join("video-previews").exists());
     assert!(dir.path().join("settings.json").is_file());
 }
+
+/// The files are already replaced: finishing the job without its undo entry
+/// would leave backups that nobody knows about.
+#[test]
+fn a_batch_keeps_its_checkpoint_until_its_undo_is_saved() {
+    use crate::batch::checkpoint::{BatchCheckpoint, BatchCheckpointStore};
+    use crate::batch::{runner::new_job_status, BatchReplacement, SharedBatchState};
+    use crate::storage::json::faults::{inject, Fault};
+
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data");
+    let app = TestApp::new(&data, FakeFfmpeg::default());
+    let album = album(dir.path());
+    let opened = app.call("open_folder", json!({ "path": album }));
+    let id = opened.result.unwrap()["workspace_id"].clone();
+    app.call("close_workspace", json!({})).result.unwrap();
+
+    let path = |name: &str| album.join(name).to_string_lossy().to_string();
+    let store = BatchCheckpointStore::new(&data);
+    let finish = |name: &str, workspace: &Value| {
+        let mut job = new_job_status(name.into(), vec![], None, true);
+        job.running = false;
+        job.workspace_id = serde_json::from_value(workspace.clone()).unwrap();
+        job.replacements.push(BatchReplacement {
+            backup_path: path("a.bak"),
+            original_path: path("a.jpg"),
+            converted_path: path("a.jpg"),
+        });
+        let checkpoint = BatchCheckpoint::new(job.clone(), Default::default(), &[]);
+        store.save(&checkpoint).unwrap();
+        app.app
+            .state::<SharedBatchState>()
+            .lock()
+            .unwrap()
+            .register(Arc::new(Mutex::new(job)), Default::default(), name);
+    };
+    let finalize = |name: &str| {
+        app.call("finalize_batch_job", json!({ "jobId": name }))
+            .result
+    };
+
+    finish("first", &id);
+    let session = data.join("workspaces").join(id.as_str().unwrap());
+    let fault = inject(&session.join("session.json"), Fault::Fails);
+    finalize("first").unwrap_err();
+    assert!(!store.load().unwrap().unwrap().job.finalized);
+    let active = app.call("get_active_batch_job", json!({})).result.unwrap();
+    assert_eq!(active["finalized"], false);
+    drop(fault);
+
+    assert_eq!(finalize("first").unwrap()["notice"], Value::Null);
+    assert!(store.load().unwrap().is_none());
+    let opened = app.call("open_workspace", json!({ "id": id }));
+    opened.result.unwrap();
+    let state = app.app.state::<SharedState>();
+    assert_eq!(state.lock().unwrap().undo_stack.len(), 1);
+
+    finish("second", &Value::Null);
+    let notice = finalize("second").unwrap()["notice"].clone();
+    assert_eq!(notice["key"], "storage.batchNotUndoable");
+    assert_eq!(notice["args"]["path"], album.to_string_lossy().as_ref());
+    assert!(store.load().unwrap().is_none());
+    assert_eq!(state.lock().unwrap().undo_stack.len(), 1);
+}

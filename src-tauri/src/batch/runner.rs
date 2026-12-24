@@ -1022,6 +1022,7 @@ pub fn new_job_status(
         items,
         replacements: Vec::new(),
         finalized: false,
+        workspace_id: None,
     }
 }
 

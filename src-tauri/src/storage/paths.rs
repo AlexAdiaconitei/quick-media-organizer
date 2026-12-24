@@ -20,10 +20,18 @@ pub fn path_key(path: &str) -> String {
     }
 }
 
-fn is_windows_path(path: &str) -> bool {
+pub fn same_path(left: &str, right: &str) -> bool {
+    path_key(left) == path_key(right)
+}
+
+/// `B:photo.jpg` is not one: elsewhere that is a plain file name.
+pub fn is_windows_path(path: &str) -> bool {
     let bytes = path.as_bytes();
     path.starts_with(r"\\")
-        || (bytes.len() > 1 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':')
+        || (bytes.len() > 1
+            && bytes[0].is_ascii_alphabetic()
+            && bytes[1] == b':'
+            && matches!(bytes.get(2), None | Some(b'/' | b'\\')))
 }
 
 /// Splits an absolute path from either family of systems: an external drive

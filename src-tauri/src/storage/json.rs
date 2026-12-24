@@ -13,10 +13,13 @@ use serde::{Deserialize, Serialize};
 use std::fs::{self, File};
 use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 /// Shared by `settings.json`, `workspaces.json` and every `session.json`.
 pub const SCHEMA_VERSION: u32 = 1;
+
+const ERROR_SHARING_VIOLATION: i32 = 32;
 
 #[derive(Debug)]
 pub enum Parsed<T> {
@@ -101,8 +104,10 @@ pub fn write_atomically(path: &Path, content: &[u8]) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|error| error.to_string())?;
     }
-    let temporary = path.with_extension("tmp");
-    let written = File::create(&temporary)
+    let temporary = temporary_name(path);
+    #[cfg(test)]
+    let content = &faults::apply(path, content)?;
+    let written = File::create_new(&temporary)
         .and_then(|mut file| {
             file.write_all(content)?;
             // Otherwise the rename can reach the disk before the contents.
@@ -115,12 +120,25 @@ pub fn write_atomically(path: &Path, content: &[u8]) -> Result<(), String> {
     })
 }
 
-/// Antivirus and backup tools hold files open for a moment on Windows.
+/// Never the same twice, so that two writes cannot mix.
+fn temporary_name(path: &Path) -> PathBuf {
+    static COUNTER: AtomicU32 = AtomicU32::new(0);
+    let number = COUNTER.fetch_add(1, Ordering::Relaxed);
+    path.with_extension(format!("{}-{number}.tmp", std::process::id()))
+}
+
+/// Antivirus and backup tools hold files open for a moment on Windows. It
+/// answers "access denied" if that is the destination, and "in use" if it is
+/// the file being renamed.
 fn replace(from: &Path, to: &Path) -> std::io::Result<()> {
+    let held = |error: &std::io::Error| {
+        error.kind() == ErrorKind::PermissionDenied
+            || (cfg!(windows) && error.raw_os_error() == Some(ERROR_SHARING_VIOLATION))
+    };
     let mut attempts = 0;
     loop {
         match fs::rename(from, to) {
-            Err(error) if error.kind() == ErrorKind::PermissionDenied && attempts < 4 => {
+            Err(error) if held(&error) && attempts < 10 => {
                 attempts += 1;
                 std::thread::sleep(Duration::from_millis(25));
             }
@@ -129,8 +147,49 @@ fn replace(from: &Path, to: &Path) -> std::io::Result<()> {
     }
 }
 
+/// Disks that fail, for tests: one write at a chosen path, on any system.
+#[cfg(test)]
+pub mod faults {
+    use std::path::{Path, PathBuf};
+    use std::sync::Mutex;
+
+    #[derive(Clone, Copy, PartialEq)]
+    pub enum Fault {
+        /// Nothing can be written.
+        Fails,
+        /// Says it was written, but part of it is missing.
+        Truncates,
+    }
+
+    static ACTIVE: Mutex<Vec<(PathBuf, Fault)>> = Mutex::new(Vec::new());
+
+    /// Lasts until it is dropped.
+    pub struct Guard(PathBuf);
+
+    pub fn inject(path: &Path, fault: Fault) -> Guard {
+        ACTIVE.lock().unwrap().push((path.to_path_buf(), fault));
+        Guard(path.to_path_buf())
+    }
+
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            ACTIVE.lock().unwrap().retain(|(path, _)| *path != self.0);
+        }
+    }
+
+    pub(super) fn apply(path: &Path, content: &[u8]) -> Result<Vec<u8>, String> {
+        let active = ACTIVE.lock().unwrap();
+        match active.iter().find(|(faulty, _)| faulty == path) {
+            Some((_, Fault::Fails)) => Err("the disk is full".into()),
+            Some((_, Fault::Truncates)) => Ok(content[..content.len() / 2].to_vec()),
+            None => Ok(content.to_vec()),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use super::faults::{inject, Fault};
     use super::*;
     use serde_json::{json, Value};
 
@@ -171,9 +230,54 @@ mod tests {
         write_versioned(&path, &json!({ "schema_version": 1 })).unwrap();
         let before = fs::read(&path).unwrap();
 
-        // A folder in the temporary file's place makes the write fail.
-        fs::create_dir(path.with_extension("tmp")).unwrap();
+        let _fault = inject(&path, Fault::Fails);
         assert!(write_versioned(&path, &json!({ "schema_version": 1, "x": 1 })).is_err());
         assert_eq!(fs::read(&path).unwrap(), before);
+    }
+
+    #[test]
+    fn two_writes_at_once_do_not_mix() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("session.json");
+        std::thread::scope(|scope| {
+            for letter in ["a", "b", "c"] {
+                let path = &path;
+                scope.spawn(move || {
+                    for _ in 0..10 {
+                        write_atomically(path, letter.repeat(50_000).as_bytes()).unwrap();
+                    }
+                });
+            }
+        });
+        let content = fs::read_to_string(&path).unwrap();
+        assert_eq!(content, content[..1].repeat(50_000));
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    /// r10 of the review: this one is error 32, not "access denied".
+    #[cfg(windows)]
+    #[test]
+    fn a_file_being_scanned_is_waited_for() {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_SHARE_READ: u32 = 1;
+
+        let dir = tempfile::tempdir().unwrap();
+        for held in ["from", "to"] {
+            let (from, to) = (dir.path().join("from"), dir.path().join("to"));
+            fs::write(&from, "new").unwrap();
+            fs::write(&to, "old").unwrap();
+            let scanner = fs::OpenOptions::new()
+                .read(true)
+                .share_mode(FILE_SHARE_READ)
+                .open(dir.path().join(held))
+                .unwrap();
+            let scan = std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(60));
+                drop(scanner);
+            });
+            replace(&from, &to).unwrap();
+            assert_eq!(fs::read_to_string(&to).unwrap(), "new");
+            scan.join().unwrap();
+        }
     }
 }
