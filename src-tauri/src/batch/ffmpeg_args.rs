@@ -209,7 +209,10 @@ pub fn temp_output_path(final_path: &Path, index: usize) -> PathBuf {
         .and_then(|e| e.to_str())
         .unwrap_or("tmp");
     let dir = final_path.parent().unwrap_or_else(|| Path::new("."));
-    dir.join(format!(".qmo-tmp-{index}.{ext}"))
+    dir.join(format!(
+        "{}{index}.{ext}",
+        crate::path_util::BATCH_TEMP_PREFIX
+    ))
 }
 
 #[cfg(test)]

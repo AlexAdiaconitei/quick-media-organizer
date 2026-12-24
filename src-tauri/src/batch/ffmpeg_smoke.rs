@@ -500,7 +500,7 @@ fn capabilities_report_this_build() {
     }
 
     let tools = crate::video::FfmpegTools::locate().unwrap();
-    let capabilities = tools.capabilities();
+    let capabilities = tools.detect_capabilities().capabilities;
     assert!(capabilities.available);
     assert!(capabilities.version.is_some());
     // Every mainstream build ships x264; if this fails the parsing is broken.
@@ -527,8 +527,9 @@ fn trimming_replaces_the_file_and_undo_restores_it() {
 
     let mut state = crate::state::AppState::new(dir.path().join("appdata"));
     state.open_folder(dir.path().to_path_buf()).unwrap();
+    let state = Mutex::new(state);
 
-    let result = state.trim_current_video(0.5, 1.5).unwrap();
+    let result = crate::trim::trim_current_video(&state, 0.5, 1.5).unwrap();
     assert!(result.success, "{}", result.message_key);
 
     let after = encoder
@@ -555,7 +556,7 @@ fn trimming_replaces_the_file_and_undo_restores_it() {
     .collect();
     assert_eq!(backups.len(), 1, "the original is kept once");
 
-    let undone = state.undo_last().unwrap();
+    let undone = state.lock().unwrap().undo_last().unwrap();
     assert!(undone.success, "{}", undone.message_key);
     let restored = encoder.probe_duration(&clip).unwrap();
     assert!(
