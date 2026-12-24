@@ -9,6 +9,7 @@ mod armed_folder_tests;
 mod batch;
 mod capabilities;
 mod commands;
+mod cut;
 mod details;
 mod error_log;
 mod fs_util;
@@ -62,6 +63,8 @@ macro_rules! command_handler {
             $crate::commands::video::diagnose_media_file,
             $crate::commands::video::trim_current_video,
             $crate::commands::video::probe_video_duration,
+            $crate::commands::video::probe_media,
+            $crate::commands::video::keyframe_before,
             // Thumbnails
             $crate::commands::thumbnails::request_thumbnails,
             $crate::commands::thumbnails::resolve_photo_preview,

@@ -58,6 +58,8 @@ export interface ActionResult {
   message_key: string;
   message_args: Record<string, string>;
   undo_history_trimmed: boolean;
+  /// Messages that go after the main one.
+  notes: string[];
   state: FrontendState;
 }
 

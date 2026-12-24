@@ -128,7 +128,7 @@ avisa antes de empezar.
 Sí. Los vídeos se previsualizan y recortan sin re-codificar. Los pares Live Photo van juntos.
 
 **¿HEIC en Windows?**  
-Organizar funciona. La preview puede mostrar solo metadata en algunos casos.
+Funciona, también la vista previa. Para mostrar la foto hace falta FFmpeg, que el instalador Standard incluye.
 
 **¿Qué pasa si cierro la app durante un lote?**
 

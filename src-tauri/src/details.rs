@@ -2,6 +2,7 @@
 //! and how long it lasts. Reading it takes from a moment to seconds per file,
 //! so an album is shown before this is done and the answers are remembered.
 
+use crate::cut;
 use crate::media::is_video_extension;
 use crate::models::MediaItem;
 use crate::thumbnails::heif;
@@ -98,7 +99,7 @@ fn is_real_date(date: &str) -> bool {
 }
 
 fn read_video(path: &Path) -> Option<MediaDetails> {
-    let probe = probe::probe_media(path).ok()?;
+    let probe = cut::probe_media(path).ok()?;
     let on_its_side = probe.rotation.rem_euclid(180) == 90;
     let (width, height) = if on_its_side {
         (probe.height, probe.width)
@@ -283,64 +284,6 @@ impl DetailsCache {
         let mut hasher = DefaultHasher::new();
         album.hash(&mut hasher);
         self.dir.join(format!("{:016x}.json", hasher.finish()))
-    }
-}
-
-/// Stands in for `cut::probe_media` until that module is in `main`.
-mod probe {
-    use crate::video::{find_binary, no_window_command};
-    use serde_json::Value;
-    use std::path::Path;
-
-    pub struct MediaProbe {
-        pub duration_ms: u64,
-        pub width: u32,
-        pub height: u32,
-        pub rotation: i32,
-        pub captured_at: Option<String>,
-    }
-
-    pub fn probe_media(path: &Path) -> Result<MediaProbe, String> {
-        let output = no_window_command(&find_binary("ffprobe")?)
-            .args([
-                "-v",
-                "error",
-                "-show_format",
-                "-show_streams",
-                "-of",
-                "json",
-            ])
-            .arg(path)
-            .output()
-            .map_err(|error| error.to_string())?;
-        let json: Value =
-            serde_json::from_slice(&output.stdout).map_err(|error| error.to_string())?;
-        let video = json["streams"]
-            .as_array()
-            .and_then(|streams| {
-                streams
-                    .iter()
-                    .find(|stream| stream["codec_type"] == "video")
-            })
-            .ok_or("The file has no video track.")?;
-        let tags = &json["format"]["tags"];
-        let duration = json["format"]["duration"]
-            .as_str()
-            .and_then(|duration| duration.parse::<f64>().ok())
-            .ok_or("Could not read the video duration.")?;
-        Ok(MediaProbe {
-            duration_ms: (duration * 1000.0).round() as u64,
-            width: video["width"].as_u64().unwrap_or(0) as u32,
-            height: video["height"].as_u64().unwrap_or(0) as u32,
-            rotation: video["side_data_list"]
-                .as_array()
-                .and_then(|list| list.iter().find_map(|data| data["rotation"].as_i64()))
-                .unwrap_or(0) as i32,
-            captured_at: tags["com.apple.quicktime.creationdate"]
-                .as_str()
-                .or(tags["creation_time"].as_str())
-                .map(str::to_string),
-        })
     }
 }
 

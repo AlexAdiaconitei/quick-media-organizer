@@ -13,22 +13,49 @@ entries out of `Unreleased` and into a `## [x.y.z]` section.
   profile in a folder of your choice, separate from the installed app.
 - Added a "Detect again" button to the batch video settings, for when the
   graphics driver or FFmpeg has changed.
+- Added support for `.mts`, `.m2ts`, `.ts`, `.webm` and `.mpg` videos. Trimming a
+  camera stream saves it as `.mp4`, or as `.mkv` when MP4 cannot hold it.
 - Added `Alt+[` and `Alt+]` to set the video trim points from any focus,
   including the name field.
+- HEIC and TIFF photos are now shown on Windows, through a JPEG copy in the cache
+  folder. It needs FFmpeg; the original is not touched.
+- Videos now show their capture date, dimensions and length, and are sorted by
+  that date instead of the one they were modified.
 
 ### Changed
 
+- The batch grid shows thumbnails of photos, HEIC files and videos, made in the
+  background, instead of loading every original. Albums with thousands of files
+  scroll smoothly.
+- Opening a folder goes through it once, without entering `_deleted/` or the
+  app's own folders.
 - The window no longer freezes while a folder is scanned, a video is trimmed or
   previewed, or FFmpeg is checked.
 - Starting the app no longer runs test encodes. Video encoders are checked the
   first time batch optimization is opened, all vendors at once, and the result
   is remembered until FFmpeg changes.
 - An interrupted batch job is restored after the window appears.
+- Trimming no longer copies the whole original first: it is moved to the backup
+  folder once the trimmed video has been checked.
+- A trimmed video starts at the keyframe before the marker, and the app says so
+  when that is noticeably earlier.
+- Trimming says when some extra track of the video, such as sensor data, was left
+  out.
 - The help and the shortcut bar now list every shortcut, including `Delete`, the
   trim keys and `Esc`.
 
 ### Fixed
 
+- Trimming a video no longer leaves seconds of sound without a picture at the
+  start.
+- A trimmed video that is too long, out of sync or does not play is discarded
+  instead of replacing the original.
+- A trimmed video keeps its capture date, the tags that Android phones write and,
+  on Windows, the creation date of the file.
+- Undoing a trim never deletes a trimmed video that was edited afterwards, nor
+  another file that took the name of the original: it stays under a free name.
+- Trimming a video that another program has open is refused right away, with an
+  explanation.
 - A video preview interrupted halfway is no longer reused as if it were
   complete.
 - The destination folder stays active until `Esc` or another folder is chosen,

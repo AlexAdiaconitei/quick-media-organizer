@@ -10,10 +10,12 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 use walkdir::WalkDir;
 
-const IMAGE_EXTENSIONS: &[&str] = &[
+pub const IMAGE_EXTENSIONS: &[&str] = &[
     "jpg", "jpeg", "png", "webp", "gif", "heic", "heif", "bmp", "tiff", "tif",
 ];
-const VIDEO_EXTENSIONS: &[&str] = &["mp4", "mov", "m4v", "avi", "mkv", "3gp"];
+pub const VIDEO_EXTENSIONS: &[&str] = &[
+    "mp4", "mov", "m4v", "avi", "mkv", "3gp", "webm", "mts", "m2ts", "ts", "mpg",
+];
 
 pub fn is_media_extension(ext: &str) -> bool {
     let ext = ext.to_ascii_lowercase();
@@ -332,6 +334,20 @@ fn is_supported_file(path: &Path) -> bool {
             .extension()
             .and_then(|e| e.to_str())
             .is_some_and(is_media_extension)
+        && !is_typescript(path)
+}
+
+/// `.ts` is also the extension of TypeScript code. Video packets start with a
+/// fixed byte, after four more in some recorders.
+fn is_typescript(path: &Path) -> bool {
+    let is_ts = path
+        .extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("ts"));
+    let mut header = [0u8; 5];
+    is_ts
+        && File::open(path)
+            .and_then(|mut file| file.read_exact(&mut header))
+            .map_or(true, |()| header[0] != 0x47 && header[4] != 0x47)
 }
 
 /// A photo and a video with the same name in the same folder are one item.
@@ -465,7 +481,6 @@ pub fn sort_items(items: &mut [MediaItem], mode: SortMode) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::PathBuf;
 
     /// Writes each file, with its folders.
     fn album(files: &[&str]) -> tempfile::TempDir {
@@ -554,5 +569,22 @@ mod tests {
         let items = scan_folder(dir.path(), false).unwrap();
         assert_eq!(items.iter().map(|item| item.paths.len()).sum::<usize>(), 4);
         assert_eq!(items.len(), 3);
+    }
+
+    #[test]
+    fn camera_videos_are_found_and_code_is_not() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in ["a.mts", "b.M2TS", "c.webm", "d.mpg"] {
+            fs::write(dir.path().join(name), b"video").unwrap();
+        }
+        fs::write(dir.path().join("e.ts"), b"G@\x11\x10\0\0").unwrap();
+        fs::write(dir.path().join("main.ts"), b"import x from 'y';").unwrap();
+
+        let items = scan_folder(dir.path(), false).unwrap();
+
+        let mut names: Vec<_> = items.iter().map(|item| item.file_name.as_str()).collect();
+        names.sort_unstable();
+        assert_eq!(names, ["a.mts", "b.M2TS", "c.webm", "d.mpg", "e.ts"]);
+        assert!(items.iter().all(|item| item.is_video));
     }
 }
