@@ -1,58 +1,103 @@
-use super::log_rust_error;
+use super::{blocking, log_rust_error};
 use crate::batch::FfmpegCapabilities;
-use crate::error_log::{ErrorEntry, SharedErrorLog};
-use tauri::{AppHandle, State};
+use crate::capabilities::CapabilityStore;
+use crate::error_log::{ErrorEntry, ErrorLog, SharedErrorLog};
+use tauri::{AppHandle, Manager, Runtime};
+
+async fn with_error_log<R: Runtime, T: Send + 'static>(
+    app: &AppHandle<R>,
+    command: &'static str,
+    work: impl FnOnce(&ErrorLog) -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    blocking(app, command, move |app| {
+        let log = app.state::<SharedErrorLog>();
+        let guard = log.lock().map_err(|error| error.to_string())?;
+        work(&guard)
+    })
+    .await
+}
 
 #[tauri::command]
-pub fn report_error(
-    log: State<'_, SharedErrorLog>,
+pub async fn report_error<R: Runtime>(
+    app: AppHandle<R>,
     source: String,
     message: String,
     context: Option<serde_json::Value>,
     stack: Option<String>,
 ) -> Result<ErrorEntry, String> {
-    log.lock()
-        .map_err(|e| e.to_string())?
-        .report(&source, "error", &message, context, stack)
+    with_error_log(&app, "report_error", move |log| {
+        log.report(&source, "error", &message, context, stack)
+    })
+    .await
 }
 
 #[tauri::command]
-pub fn get_error_log(log: State<'_, SharedErrorLog>) -> Result<Vec<ErrorEntry>, String> {
-    log.lock().map_err(|e| e.to_string())?.list()
+pub async fn get_error_log<R: Runtime>(app: AppHandle<R>) -> Result<Vec<ErrorEntry>, String> {
+    with_error_log(&app, "get_error_log", |log| log.list()).await
 }
 
 #[tauri::command]
-pub fn get_error_log_path(log: State<'_, SharedErrorLog>) -> Result<String, String> {
-    Ok(log.lock().map_err(|e| e.to_string())?.log_path())
+pub async fn get_error_log_path<R: Runtime>(app: AppHandle<R>) -> Result<String, String> {
+    with_error_log(&app, "get_error_log_path", |log| Ok(log.log_path())).await
 }
 
 #[tauri::command]
-pub fn clear_error_log(log: State<'_, SharedErrorLog>) -> Result<(), String> {
-    log.lock().map_err(|e| e.to_string())?.clear()
+pub async fn clear_error_log<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
+    with_error_log(&app, "clear_error_log", |log| log.clear()).await
 }
 
 #[tauri::command]
-pub fn check_ffmpeg(log: State<'_, SharedErrorLog>) -> Result<bool, String> {
-    match crate::video::FfmpegTools::locate() {
-        Ok(_) => Ok(true),
-        Err(error) => {
-            log_rust_error(&log, "check_ffmpeg", &error);
-            Ok(false)
-        }
-    }
+pub async fn check_ffmpeg<R: Runtime>(app: AppHandle<R>) -> Result<bool, String> {
+    blocking(
+        &app,
+        "check_ffmpeg",
+        |app| match crate::video::FfmpegTools::locate() {
+            Ok(_) => Ok(true),
+            Err(error) => {
+                log_rust_error(app, "check_ffmpeg", &error);
+                Ok(false)
+            }
+        },
+    )
+    .await
 }
 
+/// What this ffmpeg can do. Slow only the first time for a given build: the
+/// answer is remembered between runs.
 #[tauri::command]
-pub fn get_ffmpeg_capabilities(
-    log: State<'_, SharedErrorLog>,
+pub async fn get_ffmpeg_capabilities<R: Runtime>(
+    app: AppHandle<R>,
 ) -> Result<FfmpegCapabilities, String> {
-    match crate::video::FfmpegTools::locate() {
-        Ok(tools) => Ok(tools.capabilities()),
-        Err(error) => {
-            log_rust_error(&log, "get_ffmpeg_capabilities", &error);
-            Ok(FfmpegCapabilities::default())
-        }
-    }
+    read_capabilities(&app, "get_ffmpeg_capabilities", CapabilityStore::get).await
+}
+
+/// Ignores the remembered answer, e.g. after installing a GPU driver.
+#[tauri::command]
+pub async fn redetect_ffmpeg_capabilities<R: Runtime>(
+    app: AppHandle<R>,
+) -> Result<FfmpegCapabilities, String> {
+    read_capabilities(
+        &app,
+        "redetect_ffmpeg_capabilities",
+        CapabilityStore::redetect,
+    )
+    .await
+}
+
+async fn read_capabilities<R: Runtime>(
+    app: &AppHandle<R>,
+    command: &'static str,
+    read: fn(&CapabilityStore) -> Result<FfmpegCapabilities, String>,
+) -> Result<FfmpegCapabilities, String> {
+    blocking(app, command, move |app| {
+        Ok(
+            read(&app.state::<CapabilityStore>()).unwrap_or_else(|error| {
+                log_rust_error(app, command, &error);
+                FfmpegCapabilities::default()
+            }),
+        )
+    })
+    .await
 }
 
 /// What the UI needs to talk about updates without hardcoding a repository.
@@ -76,7 +121,7 @@ fn releases_url_from_endpoint(endpoint: &str) -> Option<String> {
 }
 
 #[tauri::command]
-pub fn get_update_context(app: AppHandle) -> Result<UpdateContext, String> {
+pub fn get_update_context<R: Runtime>(app: AppHandle<R>) -> Result<UpdateContext, String> {
     let updater = app
         .config()
         .plugins

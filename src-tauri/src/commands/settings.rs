@@ -1,47 +1,37 @@
-use super::wrap;
-use crate::error_log::SharedErrorLog;
+use super::with_state;
 use crate::models::{AppSettings, LayoutMode};
-use crate::state::SharedState;
-use tauri::State;
+use tauri::{AppHandle, Runtime};
 
 #[tauri::command]
-pub fn get_app_settings(
-    state: State<'_, SharedState>,
-    log: State<'_, SharedErrorLog>,
-) -> Result<AppSettings, String> {
-    wrap(
-        &log,
-        "get_app_settings",
-        state
-            .lock()
-            .map_err(|e| e.to_string())
-            .map(|g| g.app_settings.clone()),
-    )
+pub async fn get_app_settings<R: Runtime>(app: AppHandle<R>) -> Result<AppSettings, String> {
+    with_state(&app, "get_app_settings", |state| {
+        Ok(state.app_settings.clone())
+    })
+    .await
 }
 
 #[tauri::command]
-pub fn complete_first_run(state: State<'_, SharedState>) -> Result<(), String> {
-    state
-        .lock()
-        .map_err(|e| e.to_string())?
-        .complete_first_run()
+pub async fn complete_first_run<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
+    with_state(&app, "complete_first_run", |state| {
+        state.complete_first_run()
+    })
+    .await
 }
 
 #[tauri::command]
-pub fn set_locale(state: State<'_, SharedState>, locale: String) -> Result<(), String> {
-    state.lock().map_err(|e| e.to_string())?.set_locale(locale)
+pub async fn set_locale<R: Runtime>(app: AppHandle<R>, locale: String) -> Result<(), String> {
+    with_state(&app, "set_locale", |state| state.set_locale(locale)).await
 }
 
 #[tauri::command]
-pub fn set_ui_preferences(
-    state: State<'_, SharedState>,
+pub async fn set_ui_preferences<R: Runtime>(
+    app: AppHandle<R>,
     layout_mode: LayoutMode,
     show_metadata: bool,
     video_with_sound: bool,
 ) -> Result<AppSettings, String> {
-    state.lock().map_err(|e| e.to_string())?.set_ui_preferences(
-        layout_mode,
-        show_metadata,
-        video_with_sound,
-    )
+    with_state(&app, "set_ui_preferences", move |state| {
+        state.set_ui_preferences(layout_mode, show_metadata, video_with_sound)
+    })
+    .await
 }

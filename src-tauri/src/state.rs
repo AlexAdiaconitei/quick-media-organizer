@@ -1,4 +1,4 @@
-use crate::fs_util::{apply_timestamps, execute_moves, move_file_preserve, read_timestamps};
+use crate::fs_util::{execute_moves, move_file_preserve};
 use crate::media::{
     build_media_item_from_paths, count_root_subfolder_media, enrich_item_metadata, list_subfolders,
     prepare_sorted_items, refresh_item_size, scan_folder, sort_items,
@@ -13,7 +13,6 @@ use crate::rename::{
     resolve_group_trash_names, sanitize_with_feedback,
 };
 use crate::session::{load_app_settings, load_session, save_app_settings, save_session};
-use crate::video::{trim_backup_path, FfmpegTools};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -428,94 +427,27 @@ impl AppState {
         Ok(self.ok("action.savedToFolder"))
     }
 
-    pub fn trim_current_video(
+    /// Registers a finished trim so it can be undone. The files are already in
+    /// place: see [`crate::trim`].
+    pub(crate) fn record_trim(
         &mut self,
-        trim_start: f64,
-        trim_end: f64,
-    ) -> Result<ActionResult, String> {
-        let folder = self.folder_path.clone().ok_or("No folder open")?;
-        let item = self
-            .current_item()
-            .cloned()
-            .ok_or("No media item selected")?;
-
-        if !item.is_video {
-            return Ok(self.fail("action.notAVideo"));
+        backup: &Path,
+        video: &Path,
+        focus_paths: Vec<String>,
+    ) -> ActionResult {
+        if let Some(item) = self.items.iter_mut().find(|item| item.paths == focus_paths) {
+            refresh_item_size(item);
         }
-
-        let video_path = PathBuf::from(&item.paths[0]);
-        let tools = FfmpegTools::locate()?;
-        let duration = tools.probe_duration(&video_path)?;
-
-        let trim_start = trim_start.max(0.0);
-        let trim_end = trim_end.min(duration);
-
-        if trim_end <= trim_start + 0.05 {
-            return Ok(self.fail("action.trimTooShort"));
-        }
-
-        if trim_start < 0.05 && (duration - trim_end) < 0.05 {
-            return Ok(self.fail("action.trimNothing"));
-        }
-
-        let focus_paths = item.paths.clone();
-        let snap = read_timestamps(&video_path).map_err(|e| e.to_string())?;
-
-        let backup_path = trim_backup_path(&folder, &video_path);
-        if let Some(parent) = backup_path.parent() {
-            std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-        }
-        std::fs::copy(&video_path, &backup_path).map_err(|e| e.to_string())?;
-
-        let ext = video_path
-            .extension()
-            .and_then(|e| e.to_str())
-            .unwrap_or("mp4");
-        let temp_path = video_path.with_file_name(format!(
-            ".trim-tmp-{}",
-            video_path
-                .file_name()
-                .and_then(|n| n.to_str())
-                .unwrap_or("video")
-        ));
-        let temp_path = temp_path.with_extension(ext);
-
-        if let Err(err) = tools.trim_lossless(&video_path, &temp_path, trim_start, trim_end) {
-            let _ = std::fs::remove_file(&backup_path);
-            let _ = std::fs::remove_file(&temp_path);
-            return Err(err);
-        }
-
-        if let Err(err) = std::fs::remove_file(&video_path) {
-            let _ = std::fs::remove_file(&temp_path);
-            let _ = std::fs::remove_file(&backup_path);
-            return Err(err.to_string());
-        }
-
-        if let Err(err) = std::fs::rename(&temp_path, &video_path) {
-            let _ = std::fs::copy(&backup_path, &video_path);
-            let _ = std::fs::remove_file(&temp_path);
-            return Err(format!("Failed to replace video file: {err}"));
-        }
-
-        // Best effort: the trim already succeeded and the backup is on disk, so
-        // failing here would leave a trimmed file with no way to undo it.
-        let _ = apply_timestamps(&video_path, &snap);
-
         self.push_undo(UndoAction::TrimVideo {
             moves: vec![PathPair {
-                from: backup_path.to_string_lossy().to_string(),
-                to: video_path.to_string_lossy().to_string(),
+                from: backup.to_string_lossy().to_string(),
+                to: video.to_string_lossy().to_string(),
             }],
             focus_paths,
             stat_kind: UndoStatKind::None,
         });
-
-        if let Some(item) = self.items.get_mut(self.current_index) {
-            refresh_item_size(item);
-        }
         self.persist_session_best_effort();
-        Ok(self.ok("action.trimmed"))
+        self.ok("action.trimmed")
     }
 
     pub fn undo_last(&mut self) -> Result<ActionResult, String> {
@@ -1170,7 +1102,7 @@ impl AppState {
         self.result(true, key, args)
     }
 
-    fn fail(&mut self, key: &str) -> ActionResult {
+    pub(crate) fn fail(&mut self, key: &str) -> ActionResult {
         self.result(false, key, Vec::new())
     }
 

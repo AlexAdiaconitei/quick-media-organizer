@@ -1,89 +1,72 @@
-use super::wrap;
-use crate::error_log::SharedErrorLog;
+use super::with_state;
 use crate::models::{ActionResult, FrontendState};
-use crate::state::SharedState;
-use tauri::State;
+use tauri::{AppHandle, Runtime};
 
 #[tauri::command]
-pub fn rename_current(
-    state: State<'_, SharedState>,
-    log: State<'_, SharedErrorLog>,
+pub async fn rename_current<R: Runtime>(
+    app: AppHandle<R>,
     name: String,
 ) -> Result<ActionResult, String> {
-    wrap(
-        &log,
-        "rename_current",
-        state
-            .lock()
-            .map_err(|e| e.to_string())?
-            .rename_current(&name),
-    )
+    with_state(&app, "rename_current", move |state| {
+        state.rename_current(&name)
+    })
+    .await
 }
 
 #[tauri::command]
-pub fn trash_current(
-    state: State<'_, SharedState>,
-    log: State<'_, SharedErrorLog>,
-) -> Result<ActionResult, String> {
-    wrap(
-        &log,
-        "trash_current",
-        state.lock().map_err(|e| e.to_string())?.trash_current(),
-    )
+pub async fn trash_current<R: Runtime>(app: AppHandle<R>) -> Result<ActionResult, String> {
+    with_state(&app, "trash_current", |state| state.trash_current()).await
 }
 
 #[tauri::command]
-pub fn move_current_to_folder(
-    state: State<'_, SharedState>,
-    log: State<'_, SharedErrorLog>,
+pub async fn move_current_to_folder<R: Runtime>(
+    app: AppHandle<R>,
     folder: String,
     name: Option<String>,
 ) -> Result<ActionResult, String> {
-    wrap(
-        &log,
-        "move_current_to_folder",
-        state
-            .lock()
-            .map_err(|e| e.to_string())?
-            .move_current_to_folder(Some(folder), name),
-    )
+    with_state(&app, "move_current_to_folder", move |state| {
+        state.move_current_to_folder(Some(folder), name)
+    })
+    .await
 }
 
 #[tauri::command]
-pub fn skip_current(state: State<'_, SharedState>, delta: i32) -> Result<FrontendState, String> {
-    let mut guard = state.lock().map_err(|e| e.to_string())?;
-    guard.skip(delta)?;
-    Ok(guard.to_frontend_state())
+pub async fn skip_current<R: Runtime>(
+    app: AppHandle<R>,
+    delta: i32,
+) -> Result<FrontendState, String> {
+    with_state(&app, "skip_current", move |state| {
+        state.skip(delta)?;
+        Ok(state.to_frontend_state())
+    })
+    .await
 }
 
 #[tauri::command]
-pub fn undo_last(
-    state: State<'_, SharedState>,
-    log: State<'_, SharedErrorLog>,
-) -> Result<ActionResult, String> {
-    wrap(
-        &log,
-        "undo_last",
-        state.lock().map_err(|e| e.to_string())?.undo_last(),
-    )
+pub async fn undo_last<R: Runtime>(app: AppHandle<R>) -> Result<ActionResult, String> {
+    with_state(&app, "undo_last", |state| state.undo_last()).await
 }
 
 #[tauri::command]
-pub fn set_armed_folder(
-    state: State<'_, SharedState>,
+pub async fn set_armed_folder<R: Runtime>(
+    app: AppHandle<R>,
     folder: Option<String>,
 ) -> Result<FrontendState, String> {
-    let mut guard = state.lock().map_err(|e| e.to_string())?;
-    guard.set_armed_folder(folder)?;
-    Ok(guard.to_frontend_state())
+    with_state(&app, "set_armed_folder", move |state| {
+        state.set_armed_folder(folder)?;
+        Ok(state.to_frontend_state())
+    })
+    .await
 }
 
 #[tauri::command]
-pub fn toggle_favorite_folder(
-    state: State<'_, SharedState>,
+pub async fn toggle_favorite_folder<R: Runtime>(
+    app: AppHandle<R>,
     folder: String,
 ) -> Result<FrontendState, String> {
-    let mut guard = state.lock().map_err(|e| e.to_string())?;
-    guard.toggle_favorite(&folder)?;
-    Ok(guard.to_frontend_state())
+    with_state(&app, "toggle_favorite_folder", move |state| {
+        state.toggle_favorite(&folder)?;
+        Ok(state.to_frontend_state())
+    })
+    .await
 }
