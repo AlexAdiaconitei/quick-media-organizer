@@ -4,7 +4,6 @@ import { createContext } from "svelte";
 import { initErrorReporting, invokeLogged, reportError } from "../errorReporter";
 import { t, translate } from "../i18n";
 import { getScreenshotMode } from "../screenshotDemo";
-import { modLabel } from "../shortcuts";
 import type { Bootstrap, StorageNotice } from "../types";
 import { applyScreenshotDemo } from "./demo";
 import { FolderPickerState } from "./folderPicker.svelte";
@@ -89,10 +88,9 @@ export class App {
     this.workspace.focusRename();
   }
 
-  toggleMetadata() {
+  toggleMetadata = () => {
     this.preferences.showMetadata = !this.preferences.showMetadata;
-    this.notices.flashKey(modLabel("M"));
-  }
+  };
 
   openOptions = () => {
     this.showOptions = true;

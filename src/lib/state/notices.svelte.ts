@@ -1,4 +1,5 @@
 import { getErrorLog, getErrorLogPath } from "../errorReporter";
+import type { ShortcutAction } from "../keyboard/reference";
 
 export interface ConfirmPrompt {
   message: string;
@@ -13,8 +14,8 @@ export class Notices {
   /// Pending yes/no question, rendered by `ConfirmDialog`.
   confirm = $state<ConfirmPrompt | null>(null);
   trim = $state("");
-  /// Label of the shortcut that was just used, so the bar can light it up.
-  activeKey = $state("");
+  /// The shortcut that was just used, so the bar can light it up.
+  activeKey = $state<ShortcutAction | null>(null);
   errorLogCount = $state(0);
   errorLogPath = $state("logs/app-errors.jsonl");
 
@@ -42,10 +43,10 @@ export class Notices {
     }, 12000);
   }
 
-  flashKey(key: string) {
+  flashKey(key: ShortcutAction) {
     this.activeKey = key;
     setTimeout(() => {
-      if (this.activeKey === key) this.activeKey = "";
+      if (this.activeKey === key) this.activeKey = null;
     }, 200);
   }
 

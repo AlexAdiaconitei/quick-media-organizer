@@ -1,6 +1,6 @@
 <script lang="ts">
   import { format, t, type Locale } from "../i18n";
-  import { ffmpegInstallCommand, modLabel } from "../shortcuts";
+  import { altLabel, ffmpegInstallCommand, modLabel } from "../shortcuts";
 
   let {
     locale,
@@ -243,7 +243,14 @@
     </button>
   </div>
 
-  <p class="trim-hint">{format(locale, "trim.hint", { startKey: "[", endKey: "]" })}</p>
+  <p class="trim-hint">
+    {format(locale, "trim.hint", {
+      startKey: "[",
+      endKey: "]",
+      startAlt: altLabel("["),
+      endAlt: altLabel("]"),
+    })}
+  </p>
   {#if pendingTrim}
     <p class="trim-enter-note">{t(locale, "trim.enterSavesToo")}</p>
   {/if}

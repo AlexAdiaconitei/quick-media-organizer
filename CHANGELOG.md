@@ -16,6 +16,8 @@ entries out of `Unreleased` and into a `## [x.y.z]` section.
   to its new place without losing any of it.
 - Added a "Detect again" button to the batch video settings, for when the
   graphics driver or FFmpeg has changed.
+- Added `Alt+[` and `Alt+]` to set the video trim points from any focus,
+  including the name field.
 
 ### Changed
 
@@ -30,6 +32,8 @@ entries out of `Unreleased` and into a `## [x.y.z]` section.
   first time batch optimization is opened, all vendors at once, and the result
   is remembered until FFmpeg changes.
 - An interrupted batch job is restored after the window appears.
+- The help and the shortcut bar now list every shortcut, including `Delete`, the
+  trim keys and `Esc`.
 
 ### Fixed
 
@@ -42,6 +46,14 @@ entries out of `Unreleased` and into a `## [x.y.z]` section.
   damaged session file is kept as a copy instead of being overwritten.
 - A video preview interrupted halfway is no longer reused as if it were
   complete.
+- The destination folder stays active until `Esc` or another folder is chosen,
+  instead of being cancelled after every file and every skip.
+- Closing a dialog with `Esc` no longer cancels the destination folder too.
+- The documented `Delete` key now moves the file to `_deleted/` when no name is
+  being typed.
+- `[`, `]` and `Esc` work after clicking the video or a button.
+- Pressing the arrows quickly can no longer leave a different file on screen
+  from the one the next action applies to.
 
 ## [0.2.0] - 2026-08-29
 

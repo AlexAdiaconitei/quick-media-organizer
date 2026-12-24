@@ -4,6 +4,8 @@
 #![allow(linker_messages)]
 
 mod app_paths;
+#[cfg(test)]
+mod armed_folder_tests;
 mod batch;
 mod capabilities;
 mod commands;

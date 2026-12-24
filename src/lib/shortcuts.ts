@@ -10,6 +10,10 @@ export function modLabel(letter: string): string {
   return isMacPlatform() ? `⌘${key}` : `Ctrl+${key}`;
 }
 
+export function altLabel(key: string): string {
+  return isMacPlatform() ? `⌥${key}` : `Alt+${key}`;
+}
+
 export function hasModifier(event: KeyboardEvent): boolean {
   return event.metaKey || event.ctrlKey;
 }
