@@ -328,3 +328,45 @@ fn changes_made_while_the_state_is_busy_keep_their_order() {
 
     assert_eq!(state.lock().unwrap().app_settings.locale, "19");
 }
+
+/// H12: previews used to live next to the settings, in the roaming profile.
+#[test]
+fn previews_are_built_in_the_cache_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data");
+    let app = TestApp::new(&data, FakeFfmpeg::default());
+    let clip = dir.path().join("clip.mkv");
+    let generated = std::process::Command::new("ffmpeg")
+        .args(["-v", "error", "-f", "lavfi", "-i"])
+        .args([
+            "testsrc=size=64x64:rate=5:duration=1",
+            "-pix_fmt",
+            "yuv420p",
+        ])
+        .arg(&clip)
+        .status();
+    if !generated.is_ok_and(|status| status.success()) {
+        eprintln!("skipping: ffmpeg not installed");
+        return;
+    }
+
+    let answer = app.call("resolve_video_preview", json!({ "path": clip }));
+    let preview = answer.result.unwrap();
+    assert_eq!(preview["mode"], "proxy");
+    let built = Path::new(preview["playback_path"].as_str().unwrap());
+    assert!(built.starts_with(data.join("cache").join("previews")));
+    assert!(built.is_file());
+}
+
+#[test]
+fn only_the_old_previews_are_deleted_from_the_data_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(dir.path().join("video-previews")).unwrap();
+    std::fs::write(dir.path().join("video-previews/old.mp4"), b"x").unwrap();
+    std::fs::write(dir.path().join("settings.json"), b"{}").unwrap();
+
+    crate::app_paths::delete_old_previews(dir.path());
+
+    assert!(!dir.path().join("video-previews").exists());
+    assert!(dir.path().join("settings.json").is_file());
+}
