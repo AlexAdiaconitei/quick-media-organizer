@@ -1,5 +1,6 @@
 use crate::models::{MediaItem, MediaKind, SortMode};
 use crate::path_util::{is_path_in_ignored_dir, IGNORED_FOLDER_NAMES};
+use crate::path_util::{BATCH_TEMP_PREFIX, TRIM_TEMP_PREFIX};
 use chrono::{DateTime, Utc};
 use rayon::prelude::*;
 use std::collections::HashMap;
@@ -234,9 +235,17 @@ fn looks_like_heif(header: &[u8]) -> bool {
 }
 
 fn is_supported_file(path: &Path) -> bool {
-    path.extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(is_media_extension)
+    let unfinished = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| {
+            name.starts_with(TRIM_TEMP_PREFIX) || name.starts_with(BATCH_TEMP_PREFIX)
+        });
+    !unfinished
+        && path
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(is_media_extension)
 }
 
 fn group_key(path: &Path) -> String {
@@ -444,6 +453,14 @@ mod tests {
         assert!(items.iter().any(|item| {
             item.kind == MediaKind::Single && item.paths[0].ends_with("/album/b/photo.jpg")
         }));
+    }
+
+    /// A folder can be scanned while a trim or a batch writes into it.
+    #[test]
+    fn unfinished_results_are_not_media() {
+        assert!(is_supported_file(Path::new("/album/clip.mp4")));
+        assert!(!is_supported_file(Path::new("/album/.trim-tmp-clip.mp4")));
+        assert!(!is_supported_file(Path::new("/album/.qmo-tmp-3.mp4")));
     }
 
     #[test]
