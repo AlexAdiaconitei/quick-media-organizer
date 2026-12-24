@@ -70,9 +70,12 @@ pub fn thumbnail(source: &Path, cancel: &AtomicBool) -> Result<Vec<u8>, Failure>
         return video_frame(source, cancel);
     }
     let image = if is_heif(&extension) {
-        decode(&heif_as_jpeg(source, Priority::Background, cancel)?)?
+        decode(&photo_as_jpeg(source, Priority::Background, cancel)?)?
     } else {
-        open(source)?
+        match open(source) {
+            Ok(image) => image,
+            Err(failure) => decode(&with_ffmpeg(source, Priority::Background, cancel, failure)?)?,
+        }
     };
     image.encode(Some(THUMBNAIL_EDGE), THUMBNAIL_QUALITY)
 }
@@ -80,9 +83,26 @@ pub fn thumbnail(source: &Path, cancel: &AtomicBool) -> Result<Vec<u8>, Failure>
 /// The whole photo, for the large view.
 pub fn full_size(source: &Path, cancel: &AtomicBool) -> Result<Vec<u8>, Failure> {
     if is_heif(&extension(source)) {
-        heif_as_jpeg(source, Priority::Normal, cancel)
-    } else {
-        open(source)?.encode(None, FULL_QUALITY)
+        return photo_as_jpeg(source, Priority::Normal, cancel);
+    }
+    match open(source) {
+        Ok(image) => image.encode(None, FULL_QUALITY),
+        Err(failure) => with_ffmpeg(source, Priority::Normal, cancel, failure),
+    }
+}
+
+/// Second chance for a photo of a variant, or with an extension, that the
+/// decoder in Rust does not know.
+fn with_ffmpeg(
+    source: &Path,
+    priority: Priority,
+    cancel: &AtomicBool,
+    failure: Failure,
+) -> Result<Vec<u8>, Failure> {
+    match photo_as_jpeg(source, priority, cancel) {
+        // Installing it might not help, so that is not the advice to give.
+        Err(Failure::NoFfmpeg) => Err(failure),
+        result => result,
     }
 }
 
@@ -198,7 +218,7 @@ fn video_frame(source: &Path, cancel: &AtomicBool) -> Result<Vec<u8>, Failure> {
     }
 }
 
-fn heif_as_jpeg(
+fn photo_as_jpeg(
     source: &Path,
     priority: Priority,
     cancel: &AtomicBool,
@@ -457,6 +477,34 @@ mod tests {
             }
             Err(failure) => eprintln!("not decoded: {failure:?}"),
         }
+    }
+
+    /// TIFF has more variants than the decoder in Rust knows, and phones and
+    /// chats rename HEIC files to `.jpg`.
+    #[test]
+    fn what_the_quick_decoder_cannot_open_goes_through_ffmpeg() {
+        let dir = tempfile::tempdir().unwrap();
+        let tiff = dir.path().join("a.tif");
+        let input = "color=red:size=800x600";
+        let args = [
+            "-f",
+            "lavfi",
+            "-i",
+            input,
+            "-frames:v",
+            "1",
+            "-pix_fmt",
+            "yuv420p",
+        ];
+        if !ffmpeg(&args, &tiff) {
+            return;
+        }
+        assert!(open(&tiff).is_err(), "no longer a case for ffmpeg");
+        let small = pixels(&thumbnail(&tiff, &WANTED).unwrap());
+        assert_eq!(small.dimensions(), (400, 300));
+        assert_color(&small, 200, 150, RED);
+        let full = pixels(&full_size(&tiff, &WANTED).unwrap());
+        assert_eq!(full.dimensions(), (800, 600));
     }
 
     #[test]
