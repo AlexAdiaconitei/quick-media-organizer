@@ -247,7 +247,9 @@ fn photo_as_jpeg(
 enum Priority {
     /// Somebody is waiting for this one image.
     Normal,
-    /// Must not slow down the video being played or a running job.
+    /// Must not slow down the video being played or a running job, so one
+    /// thread. Not a lower priority: during a job, which takes every processor,
+    /// it would hardly run at all.
     Background,
 }
 
@@ -262,7 +264,6 @@ fn run_ffmpeg(
     command.args(["-v", "error", "-nostdin"]);
     if priority == Priority::Background {
         command.args(["-threads", "1", "-filter_threads", "1"]);
-        lower_priority(&mut command);
     }
     configure(&mut command);
     command
@@ -321,19 +322,6 @@ fn read_in_background(
         }
         content
     })
-}
-
-fn lower_priority(command: &mut Command) {
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        const BELOW_NORMAL_PRIORITY_CLASS: u32 = 0x0000_4000;
-        // Replaces the flags set before, so the first one is repeated.
-        command.creation_flags(CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS);
-    }
-    #[cfg(not(windows))]
-    let _ = command;
 }
 
 #[cfg(test)]
