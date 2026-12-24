@@ -1,6 +1,6 @@
 //! Decides whether a finished cut can be trusted.
 
-use super::probe::{SourceInfo, TrackKind};
+use super::probe::{SourceInfo, Track, TrackKind};
 use super::CutError;
 use crate::video::FfmpegTools;
 use std::path::Path;
@@ -9,15 +9,23 @@ use std::sync::atomic::AtomicBool;
 /// Picture and sound further apart than this are noticeable.
 const MAX_OFFSET: f64 = 0.1;
 
+/// Less sound than this may leave nothing at all in the result.
+const SLIVER: f64 = 0.25;
+
 /// What a file made from one or more pieces of `source` should look like.
 pub struct Expected<'a> {
     pub source: &'a SourceInfo,
-    /// Where the first piece starts in the source.
-    pub first_start: f64,
+    /// Start and end of each piece, in seconds of the source.
+    pub pieces: Vec<(f64, f64)>,
     /// Source audio tracks that should be there.
     pub audio: &'a [usize],
-    pub duration: f64,
-    pub pieces: usize,
+}
+
+/// When a track should be heard or seen in the result.
+struct Presence {
+    start: f64,
+    /// `None` when the source does not say how long the track is.
+    end: Option<f64>,
 }
 
 impl Expected<'_> {
@@ -28,63 +36,111 @@ impl Expected<'_> {
     fn tolerance(&self) -> f64 {
         let fps = self.source.media.fps;
         let frame = if fps > 0.0 { 1.0 / fps } else { 0.04 };
-        self.pieces as f64 * (0.4 + 4.0 * frame)
+        self.pieces.len() as f64 * (0.4 + 4.0 * frame)
     }
 
-    /// Duration, tracks and a common start, without decoding anything.
-    /// Returns the real duration.
+    fn duration(&self) -> f64 {
+        self.pieces.iter().map(|(start, end)| end - start).sum()
+    }
+
+    /// Duration, tracks, a common start and how far each one reaches, without
+    /// decoding anything. Returns the real duration.
     pub fn check_structure(&self, tools: &FfmpegTools, file: &Path) -> Result<f64, CutError> {
+        let unreliable = |why: String| Err(CutError::Unreliable(why));
         let found = SourceInfo::read(tools, file).map_err(CutError::Unreliable)?;
-        let difference = (found.duration - self.duration).abs();
-        if difference > self.tolerance() {
-            return Err(CutError::Unreliable(format!(
-                "It lasts {:.3} s instead of {:.3} s.",
-                found.duration, self.duration
-            )));
+        let duration = self.duration();
+        if (found.duration - duration).abs() > self.tolerance() {
+            return unreliable(format!(
+                "It lasts {:.3} s instead of {duration:.3} s.",
+                found.duration
+            ));
         }
-        let audio: Vec<_> = found
+        let Some(video_start) = found.video.start else {
+            return unreliable("There is no picture.".into());
+        };
+        let Some(video) = self.presence(&self.source.video) else {
+            return unreliable("There is no picture in those parts.".into());
+        };
+        // The longest track decides the duration of the file, so another one
+        // that ends early would go unnoticed.
+        let reach = |track: &Track, wanted: Option<f64>| match (track.end, wanted) {
+            (Some(end), Some(wanted)) => {
+                let missing = (wanted - video.start) - (end - video_start);
+                if missing > self.tolerance() {
+                    Err(CutError::Unreliable(format!(
+                        "The {:?} track ends {missing:.3} s early.",
+                        track.kind
+                    )))
+                } else {
+                    Ok(())
+                }
+            }
+            _ => Ok(()),
+        };
+        reach(&found.video, video.end.or(Some(duration)))?;
+
+        let wanted: Vec<Option<Presence>> = self
+            .audio
+            .iter()
+            .map(|index| {
+                let track = self.source.tracks.iter().find(|t| t.index == *index)?;
+                self.presence(track)
+            })
+            .collect();
+        let audio: Vec<&Track> = found
             .tracks
             .iter()
             .filter(|track| track.kind == TrackKind::Audio)
             .collect();
-        if audio.len() != self.audio.len() {
-            return Err(CutError::Unreliable("An audio track is missing.".into()));
-        }
-        let Some(video_start) = found.video.start else {
-            return Err(CutError::Unreliable("There is no picture.".into()));
+        // Some containers leave out a track that has no sound in the pieces.
+        let audible: Vec<&Presence> = wanted.iter().flatten().collect();
+        let pairs: Vec<(&Track, &Presence)> = if audio.len() == wanted.len() {
+            let pairs = audio.into_iter().zip(&wanted);
+            pairs
+                .filter_map(|(track, wanted)| Some((track, wanted.as_ref()?)))
+                .collect()
+        } else if audio.len() == audible.len() {
+            audio.into_iter().zip(audible).collect()
+        } else {
+            return unreliable("An audio track is missing.".into());
         };
-        for (track, &source_index) in audio.iter().zip(self.audio) {
-            let original = self.source.tracks.iter().find(|t| t.index == source_index);
-            let wanted = original.map_or(0.0, |track| self.expected_offset(track.start));
-            let silent = original
-                .and_then(|track| Some(track.start? + track.duration? - self.source.start))
-                .is_some_and(|end| end <= self.first_start + MAX_OFFSET);
-            match track.start {
-                Some(start) if (start - video_start - wanted).abs() < MAX_OFFSET => {}
-                _ if silent => {}
-                Some(start) => {
-                    return Err(CutError::Unreliable(format!(
-                        "Sound and picture start {:.3} s apart.",
-                        (start - video_start).abs()
-                    )))
-                }
-                None => return Err(CutError::Unreliable("An audio track is empty.".into())),
+        for (track, wanted) in pairs {
+            let Some(start) = track.start else {
+                return unreliable("An audio track is empty.".into());
+            };
+            // Only differs from zero when the source already was like that.
+            let apart = (start - video_start) - (wanted.start - video.start);
+            if apart.abs() >= MAX_OFFSET {
+                return unreliable(format!("Sound and picture start {apart:.3} s apart."));
             }
+            reach(track, wanted.end)?;
         }
         Ok(found.duration)
     }
 
-    /// Seconds from the first picture to the first sound. Only differs from
-    /// zero when the source already was like that.
-    fn expected_offset(&self, audio_start: Option<f64>) -> f64 {
-        let Some(audio_start) = audio_start else {
-            return 0.0;
-        };
-        if self.first_start > 0.0 {
-            (audio_start - self.source.start - self.first_start).max(0.0)
-        } else {
-            audio_start - self.source.video.start.unwrap_or(self.source.start)
+    /// Where a track of the source ends up. `None` if it is not in the pieces,
+    /// or so briefly that it may not show.
+    fn presence(&self, track: &Track) -> Option<Presence> {
+        let first = track.start.unwrap_or(self.source.start) - self.source.start;
+        let last = track.end.map(|end| end - self.source.start);
+        let mut start = None;
+        let mut end = 0.0;
+        let mut length = 0.0;
+        let mut before = 0.0;
+        for &(from, to) in &self.pieces {
+            let enters = first.max(from);
+            let leaves = last.map_or(to, |last| last.min(to));
+            if leaves > enters {
+                start.get_or_insert(before + enters - from);
+                end = before + leaves - from;
+                length += leaves - enters;
+            }
+            before += to - from;
         }
+        (length >= SLIVER).then_some(Presence {
+            start: start?,
+            end: last.map(|_| end),
+        })
     }
 }
 

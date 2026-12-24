@@ -65,6 +65,10 @@ describe("message tables", () => {
       "action.trimmedEarlier",
       "action.trimUnreliable",
       "action.trimNoSpace",
+      "action.trimInUse",
+      "action.trimTracksDropped",
+      "action.trimGapKept",
+      "action.undoneKept",
       "action.undoUnavailable",
       "action.undoHistoryTrimmed",
     ];

@@ -30,6 +30,8 @@ entries out of `Unreleased` and into a `## [x.y.z]` section.
   folder once the trimmed video has been checked.
 - A trimmed video starts at the keyframe before the marker, and the app says so
   when that is noticeably earlier.
+- Trimming says when some extra track of the video, such as sensor data, was left
+  out.
 - The help and the shortcut bar now list every shortcut, including `Delete`, the
   trim keys and `Esc`.
 
@@ -39,6 +41,12 @@ entries out of `Unreleased` and into a `## [x.y.z]` section.
   start.
 - A trimmed video that is too long, out of sync or does not play is discarded
   instead of replacing the original.
+- A trimmed video keeps its capture date, the tags that Android phones write and,
+  on Windows, the creation date of the file.
+- Undoing a trim never deletes a trimmed video that was edited afterwards, nor
+  another file that took the name of the original: it stays under a free name.
+- Trimming a video that another program has open is refused right away, with an
+  explanation.
 - A video preview interrupted halfway is no longer reused as if it were
   complete.
 - The destination folder stays active until `Esc` or another folder is chosen,

@@ -10,13 +10,19 @@ mod args;
 mod container;
 #[cfg(test)]
 mod ffmpeg_tests;
+mod files;
+mod note;
 mod probe;
 mod publish;
 mod ranges;
 mod space;
 mod verify;
 
-pub use publish::{Fingerprint, PreparedCut};
+pub use files::{move_without_replacing, set_aside, Fingerprint};
+// Written here; reading it back belongs to the recovery when an album opens.
+#[allow(unused_imports)]
+pub use note::{TrimNote, TrimStage};
+pub use publish::PreparedCut;
 
 use crate::batch::video_backend::{next_attempt_index, resolve_video_encoding, VideoEncodeAttempt};
 use crate::batch::{VideoBackendCapability, VideoCodec, VideoSettings};
@@ -126,6 +132,8 @@ pub enum CutError {
     },
     /// The original is not the file that was read.
     SourceChanged,
+    /// Another program does not let the original be replaced.
+    InUse,
     Cancelled,
     /// The streams could not be copied or the result failed its checks. An
     /// exact cut may still work.
@@ -155,6 +163,7 @@ impl fmt::Display for CutError {
                 "Not enough disk space: {needed} bytes needed, {available} available."
             ),
             Self::SourceChanged => f.write_str("The video changed while it was being cut."),
+            Self::InUse => f.write_str("Another program is using the video."),
             Self::Cancelled => f.write_str(CANCELLED),
             Self::Unreliable(why) => write!(f, "The cut is not reliable: {why}"),
             Self::Failed(why) => f.write_str(why),
@@ -184,6 +193,10 @@ pub struct CutReport {
     pub outputs: Vec<PathBuf>,
     /// Where the original is now, if it was replaced.
     pub backup: Option<PathBuf>,
+    /// Lets a later start finish or revert the replacement. Whoever publishes
+    /// it deletes this file once the change can be undone.
+    #[serde(skip)]
+    pub note: Option<PathBuf>,
     pub warnings: Vec<CutWarning>,
     /// What was really kept. A fast cut starts pieces earlier than asked.
     pub pieces: Vec<KeepRange>,
@@ -245,6 +258,16 @@ pub fn prepare(request: &CutRequest, context: &CutContext<'_>) -> Result<Prepare
     }
     let path = Path::new(&request.source);
     let original = Fingerprint::of(path)?;
+    if matches!(request.destination, CutDestination::ReplaceOriginal { .. }) {
+        // Better now than after minutes of work.
+        files::check_can_be_renamed(path).map_err(|error| {
+            if files::is_in_use(&error) {
+                CutError::InUse
+            } else {
+                error.into()
+            }
+        })?;
+    }
     let source = SourceInfo::read(context.tools, path).map_err(CutError::Failed)?;
 
     let (files, gap_kept) = plan_files(request, context.tools, &source)?;
@@ -270,6 +293,16 @@ pub fn prepare(request: &CutRequest, context: &CutContext<'_>) -> Result<Prepare
         return Err(CutError::NoSpace { needed, available });
     }
 
+    let from_the_start = files
+        .iter()
+        .any(|file| file.spans.iter().any(|span| span.start <= 0.0));
+    let starts_hidden = matches!(method, Method::Copy)
+        && container.is_mov_family()
+        && from_the_start
+        && source
+            .starts_hidden(context.tools, path)
+            .map_err(CutError::Failed)?;
+
     let mut work = Work {
         path,
         source: &source,
@@ -277,6 +310,8 @@ pub fn prepare(request: &CutRequest, context: &CutContext<'_>) -> Result<Prepare
         selection: select_tracks(&source, container),
         space: Workspace::new(folder),
         context,
+        starts_hidden,
+        needed,
         total: kept,
         done: 0.0,
         current: 0.0,
@@ -348,6 +383,23 @@ fn plan_files(
             .collect()
     };
     Ok((files, gap_kept))
+}
+
+/// A disk that filled up halfway makes ffmpeg fail, or leaves a broken file,
+/// and neither says anything about the video.
+fn explain_full_disk(error: CutError, needed: u64, available: Option<u64>) -> CutError {
+    /// With less than this left, another program used up the margin.
+    const FULL: u64 = 4 * 1024 * 1024;
+    let (CutError::Failed(why) | CutError::Unreliable(why)) = &error else {
+        return error;
+    };
+    if why.contains("No space left on device") || available.is_some_and(|free| free < FULL) {
+        return CutError::NoSpace {
+            needed,
+            available: available.unwrap_or(0),
+        };
+    }
+    error
 }
 
 enum Method {
@@ -431,6 +483,10 @@ struct Work<'a> {
     selection: TrackSelection,
     space: Workspace,
     context: &'a CutContext<'a>,
+    /// See [`Target::starts_hidden`].
+    starts_hidden: bool,
+    /// Bytes this cut was expected to write.
+    needed: u64,
     /// Seconds of video to write, and those already written.
     total: f64,
     done: f64,
@@ -449,7 +505,11 @@ impl Work<'_> {
         let mut results = Vec::with_capacity(files.len());
         for file in files {
             self.current = file.seconds();
-            results.push(self.write(file, pieces)?);
+            let written = self.write(file, pieces);
+            results.push(written.map_err(|error| {
+                // Asked while the temporary files still take their space.
+                explain_full_disk(error, self.needed, space::available(self.space.folder()))
+            })?);
             self.done += file.seconds();
         }
         (self.context.on_progress)(1.0);
@@ -460,10 +520,11 @@ impl Work<'_> {
         let output = self.space.temporary(self.container.extension());
         let expected = |spans: std::ops::Range<usize>, audio| Expected {
             source: self.source,
-            first_start: file.spans[spans.start].start,
+            pieces: file.pieces[spans]
+                .iter()
+                .map(|piece| (piece.start_ms as f64 / 1000.0, piece.end_ms as f64 / 1000.0))
+                .collect(),
             audio,
-            duration: file.pieces[spans.clone()].iter().map(seconds_of).sum(),
-            pieces: spans.len(),
         };
         let audio = self.audio_tracks(pieces);
         let whole = expected(0..file.spans.len(), &audio);
@@ -490,7 +551,10 @@ impl Work<'_> {
         let segments: Vec<PathBuf> = file
             .spans
             .iter()
-            .map(|_| self.space.temporary("mkv"))
+            .map(|_| {
+                self.space
+                    .temporary(if self.starts_hidden { "mov" } else { "mkv" })
+            })
             .collect();
         self.write_segments(file, pieces, &segments, split_share)?;
 
@@ -649,6 +713,7 @@ impl Work<'_> {
             container: self.container,
             tracks,
             is_segment,
+            starts_hidden: self.starts_hidden,
             source: self.source,
         }
     }
@@ -682,5 +747,29 @@ impl Work<'_> {
                 on_progress: &|fraction| report(f64::from(fraction)),
             })
             .map_err(CutError::from_ffmpeg)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_disk_that_fills_up_is_not_blamed_on_the_video() {
+        let full = CutError::NoSpace {
+            needed: 9,
+            available: 0,
+        };
+        let failed = "ffmpeg failed: av_interleaved_write_frame(): No space left on device";
+        let error = CutError::Failed(failed.into());
+        assert_eq!(explain_full_disk(error, 9, Some(0)), full);
+        // Written without complaint, but cut short.
+        let error = CutError::Unreliable("It lasts 3 s instead of 9 s.".into());
+        assert_eq!(explain_full_disk(error.clone(), 9, Some(0)), full);
+
+        assert_eq!(explain_full_disk(error.clone(), 9, Some(1 << 30)), error);
+        assert_eq!(explain_full_disk(error.clone(), 9, None), error);
+        let cancelled = explain_full_disk(CutError::Cancelled, 9, Some(0));
+        assert_eq!(cancelled, CutError::Cancelled);
     }
 }

@@ -23,7 +23,8 @@ pub struct Track {
     pub codec: String,
     /// Seconds in the file's own clock.
     pub start: Option<f64>,
-    pub duration: Option<f64>,
+    /// When its last frame ends, in that same clock.
+    pub end: Option<f64>,
     pub has_b_frames: bool,
 }
 
@@ -37,8 +38,11 @@ pub struct SourceInfo {
     pub duration: f64,
     pub video: Track,
     pub tracks: Vec<Track>,
-    /// Apple keeps the place, camera and capture date in its own tags.
-    pub has_apple_tags: bool,
+    /// Phones keep the place, camera and capture date in tags of their own.
+    pub has_phone_tags: bool,
+    /// The creation date when the file has it twice, as ffmpeg leaves it next
+    /// to those tags. It reads `one;other` and then cannot write that.
+    pub repeated_creation: Option<String>,
     pub media: MediaProbe,
 }
 
@@ -65,8 +69,9 @@ impl SourceInfo {
             .iter()
             .find(|stream| stream["index"].as_u64() == Some(video.index as u64))
             .unwrap_or(&Value::Null);
+        let start = seconds(&format["start_time"]).unwrap_or(0.0);
         let duration = seconds(&format["duration"])
-            .or(video.duration)
+            .or(video.end.map(|end| end - start))
             .ok_or("Could not read the video duration.")?;
 
         let tag = |name: &str| {
@@ -75,6 +80,9 @@ impl SourceInfo {
                 .find_map(|tags| tags[name].as_str())
                 .map(str::to_string)
         };
+        let written = tag("creation_time").unwrap_or_default();
+        let creation = written.split(';').next().filter(|date| !date.is_empty());
+        let creation = creation.map(str::to_string);
         let media = MediaProbe {
             duration_ms: to_ms(duration),
             width: raw["width"].as_u64().unwrap_or(0) as u32,
@@ -89,16 +97,18 @@ impl SourceInfo {
                 .map(|track| track.codec.clone()),
             rotation: rotation(raw),
             size_bytes,
-            captured_at: tag("com.apple.quicktime.creationdate").or_else(|| tag("creation_time")),
+            captured_at: tag("com.apple.quicktime.creationdate").or_else(|| creation.clone()),
         };
         Ok(Self {
             extension,
-            start: seconds(&format["start_time"]).unwrap_or(0.0),
+            start,
             duration,
             video,
-            has_apple_tags: format["tags"]
-                .as_object()
-                .is_some_and(|tags| tags.keys().any(|key| key.starts_with("com.apple."))),
+            has_phone_tags: format["tags"].as_object().is_some_and(|tags| {
+                tags.keys()
+                    .any(|key| key.starts_with("com.apple.") || key.starts_with("com.android."))
+            }),
+            repeated_creation: creation.filter(|date| *date != written),
             tracks,
             media,
         })
@@ -162,6 +172,29 @@ impl SourceInfo {
         Ok(0.0)
     }
 
+    /// True when the file has frames before its first instant. Phones and some
+    /// programs trim that way, without deleting anything.
+    pub fn starts_hidden(&self, tools: &FfmpegTools, path: &Path) -> Result<bool, String> {
+        /// More than what reordering or rounding can cause.
+        const NOTICEABLE: f64 = 0.02;
+        let args = [
+            "-select_streams",
+            &self.video.index.to_string(),
+            "-show_entries",
+            "packet=pts_time",
+            "-read_intervals",
+            "%+#1",
+            "-of",
+            "csv=p=0",
+        ]
+        .map(String::from);
+        let packets = tools.ffprobe(&args, path)?;
+        let first = packets.split([',', '\r', '\n']).next().unwrap_or_default();
+        Ok(first
+            .parse::<f64>()
+            .is_ok_and(|first| first < self.start - NOTICEABLE))
+    }
+
     #[cfg(test)]
     pub fn for_test(extension: &str, tracks: Vec<Track>) -> Self {
         Self {
@@ -170,7 +203,8 @@ impl SourceInfo {
             duration: 60.0,
             video: tracks[0].clone(),
             tracks,
-            has_apple_tags: false,
+            has_phone_tags: false,
+            repeated_creation: None,
             media: MediaProbe {
                 duration_ms: 60_000,
                 width: 1920,
@@ -194,7 +228,7 @@ impl Track {
             kind,
             codec: codec.into(),
             start: Some(0.0),
-            duration: None,
+            end: None,
             has_b_frames: false,
         }
     }
@@ -222,6 +256,10 @@ fn parse_track(stream: &Value) -> Track {
         Some("subtitle") => TrackKind::Subtitle,
         _ => TrackKind::Other,
     };
+    let start = seconds(&stream["start_time"]);
+    let end = seconds(&stream["duration"])
+        .map(|duration| start.unwrap_or(0.0) + duration)
+        .or_else(|| clock(&stream["tags"]["DURATION"]));
     Track {
         index: stream["index"].as_u64().unwrap_or(0) as usize,
         kind,
@@ -230,14 +268,21 @@ fn parse_track(stream: &Value) -> Track {
             .filter(|name| !matches!(*name, "none" | "unknown"))
             .unwrap_or_default()
             .to_string(),
-        start: seconds(&stream["start_time"]),
-        duration: seconds(&stream["duration"]),
+        start,
+        end,
         has_b_frames: stream["has_b_frames"].as_u64().unwrap_or(0) > 0,
     }
 }
 
 fn seconds(value: &Value) -> Option<f64> {
     value.as_str()?.parse().ok()
+}
+
+/// `00:00:16.233000000`, where Matroska says when a track ends.
+fn clock(value: &Value) -> Option<f64> {
+    value.as_str()?.split(':').try_fold(0.0, |total, part| {
+        Some(total * 60.0 + part.trim().parse::<f64>().ok()?)
+    })
 }
 
 fn ratio(value: &Value) -> Option<f64> {
@@ -298,6 +343,13 @@ mod tests {
             ]
         });
         assert!(SourceInfo::parse(&json, "mp4".into(), 1).is_err());
+    }
+
+    #[test]
+    fn matroska_says_when_a_track_ends_in_a_tag() {
+        let tag = json!("00:01:16.233000000");
+        assert!((clock(&tag).unwrap() - 76.233).abs() < 1e-6);
+        assert_eq!(clock(&json!("soon")), None);
     }
 
     #[test]

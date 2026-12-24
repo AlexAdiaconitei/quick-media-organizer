@@ -92,11 +92,10 @@ fn trim_with(
             return explain(state, error);
         }
     };
-    let backup = report.backup.ok_or("The original was not kept.")?;
     let early_ms = request.keep[0]
         .start_ms
         .saturating_sub(report.pieces[0].start_ms);
-    Ok(guard.record_trim(&backup, &report.outputs[0], item.paths, early_ms))
+    guard.record_trim(&report, item.paths, early_ms)
 }
 
 /// Problems the user can act on become a message; the rest are errors.
@@ -105,6 +104,7 @@ fn explain(state: &Mutex<AppState>, error: CutError) -> Result<ActionResult, Str
         CutError::TooShort | CutError::InvalidRanges => "action.trimTooShort",
         CutError::NothingToCut => "action.trimNothing",
         CutError::SourceChanged => "action.trimInterrupted",
+        CutError::InUse => "action.trimInUse",
         CutError::NoSpace { .. } => "action.trimNoSpace",
         CutError::Unreliable(_) => "action.trimUnreliable",
         CutError::InvalidRequest(_) | CutError::Cancelled | CutError::Failed(_) => {
@@ -126,6 +126,7 @@ fn lock(state: &Mutex<AppState>) -> Result<std::sync::MutexGuard<'_, AppState>, 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::cut::{TrimNote, TrimStage};
     use std::fs;
     use std::path::PathBuf;
 
@@ -207,6 +208,145 @@ mod tests {
         assert_eq!(fs::read(&video).unwrap(), b"the original video");
         assert_eq!(fs::read(&taken).unwrap(), b"another video");
         assert!(!trimmed.exists());
+    }
+
+    fn trimmed_album(dir: &Path, name: &str) -> (Mutex<AppState>, PathBuf) {
+        let (state, video) = open_album_with(dir, name);
+        let result = trim_with(&state, 0.0, 5.0, |_, backups| {
+            Ok(PreparedCut::replacing(&video, b"trimmed", "mp4", backups))
+        })
+        .unwrap();
+        assert!(result.success);
+        (state, video)
+    }
+
+    /// Edited in another program after trimming it here.
+    #[test]
+    fn undo_keeps_a_trimmed_video_that_was_changed_later() {
+        let dir = tempfile::tempdir().unwrap();
+        let (state, video) = trimmed_album(dir.path(), "clip.mp4");
+        fs::write(&video, b"trimmed and then edited").unwrap();
+
+        let undone = state.lock().unwrap().undo_last().unwrap();
+
+        assert!(undone.success);
+        assert_eq!(fs::read(&video).unwrap(), b"the original video");
+        let kept = video.with_file_name("clip (2).mp4");
+        assert_eq!(fs::read(kept).unwrap(), b"trimmed and then edited");
+        assert_eq!(state.lock().unwrap().items.len(), 2);
+    }
+
+    /// Trimming a camera stream frees its name, and the same clip can be
+    /// copied from the camera again.
+    #[test]
+    fn undo_keeps_a_new_file_that_took_the_name_of_the_original() {
+        let dir = tempfile::tempdir().unwrap();
+        let (state, video) = trimmed_album(dir.path(), "clip.mts");
+        fs::write(&video, b"copied from the camera").unwrap();
+        fs::write(video.with_extension("mp4"), b"another edit").unwrap();
+
+        assert!(state.lock().unwrap().undo_last().unwrap().success);
+
+        assert_eq!(fs::read(&video).unwrap(), b"the original video");
+        let copied = video.with_file_name("clip (2).mts");
+        assert_eq!(fs::read(copied).unwrap(), b"copied from the camera");
+        let edited = video.with_extension("mp4");
+        assert_eq!(fs::read(edited).unwrap(), b"another edit");
+    }
+
+    /// Sessions saved before trims remembered their result.
+    #[test]
+    fn an_old_undo_entry_still_works_and_deletes_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let (state, video) = trimmed_album(dir.path(), "clip.mp4");
+        let mut state = state.into_inner().unwrap();
+        let mut entry = serde_json::to_value(&state.undo_stack[0]).unwrap();
+        entry.as_object_mut().unwrap().remove("trimmed").unwrap();
+        state.undo_stack[0] = serde_json::from_value(entry).unwrap();
+
+        let undone = state.undo_last().unwrap();
+
+        assert_eq!(undone.message_key, "action.undoneKept");
+        assert_eq!(undone.message_args["name"], "clip (2).mp4");
+        assert_eq!(fs::read(&video).unwrap(), b"the original video");
+        let kept = video.with_file_name("clip (2).mp4");
+        assert_eq!(fs::read(kept).unwrap(), b"trimmed");
+    }
+
+    #[test]
+    fn the_note_stays_until_the_undo_entry_is_saved() {
+        for can_save in [true, false] {
+            let dir = tempfile::tempdir().unwrap();
+            let (state, video) = open_album(dir.path());
+            let app_folder = video.with_file_name(APP_FOLDER_NAME);
+            if !can_save {
+                // In the place of the draft of the session.
+                fs::create_dir_all(app_folder.join("session.tmp")).unwrap();
+            }
+            trim_with(&state, 0.0, 5.0, |_, backups| {
+                Ok(PreparedCut::replacing(&video, b"trimmed", "mp4", backups))
+            })
+            .unwrap();
+
+            let backups = app_folder.join("trim-backups");
+            let notes: Vec<PathBuf> = fs::read_dir(&backups)
+                .unwrap()
+                .map(|entry| entry.unwrap().path())
+                .filter(|path| TrimNote::is_note(path))
+                .collect();
+            assert_eq!(notes.is_empty(), can_save, "{notes:?}");
+            if let [note] = &notes[..] {
+                let stage = TrimNote::read(note).unwrap().stage_on_disk(&backups);
+                assert_eq!(stage, TrimStage::Replaced);
+            }
+        }
+    }
+
+    #[test]
+    fn a_track_that_is_left_behind_is_mentioned() {
+        let Ok(ffmpeg) = crate::video::find_binary("ffmpeg") else {
+            return;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let (state, video) = open_album_with(dir.path(), "clip.mov");
+        let rendered = crate::video::no_window_command(&ffmpeg)
+            .args(["-v", "error", "-y", "-f", "lavfi", "-i"])
+            .arg("testsrc=size=320x180:rate=30:duration=6")
+            .args(["-c:v", "libx264", "-g", "30", "-pix_fmt", "yuv420p"])
+            .args(["-timecode", "01:00:00:00"])
+            .arg(&video)
+            .status()
+            .unwrap();
+        assert!(rendered.success());
+
+        let result = trim_current_video(&state, 0.0, 3.0).unwrap();
+
+        assert_eq!(result.message_key, "action.trimmed");
+        assert_eq!(result.notes, ["action.trimTracksDropped"]);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_video_open_in_another_program_is_refused_before_working() {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_SHARE_READ: u32 = 1;
+        if crate::video::find_binary("ffmpeg").is_err() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let (state, video) = open_album(dir.path());
+        let _busy = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(FILE_SHARE_READ)
+            .open(&video)
+            .unwrap();
+
+        let result = trim_current_video(&state, 1.0, 5.0).unwrap();
+
+        assert_eq!(result.message_key, "action.trimInUse");
+        assert_eq!(leftovers(&video), Vec::<String>::new());
+        let app_folder = video.with_file_name(APP_FOLDER_NAME);
+        assert!(!app_folder.join("trim-backups").exists());
     }
 
     #[test]

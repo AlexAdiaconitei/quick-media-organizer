@@ -1,37 +1,19 @@
 //! Temporary files of a cut and the moment they get their final names.
 
 use super::container::Container;
+use super::files::{
+    is_in_use, move_to_free_name, move_without_replacing, numbered_names, Fingerprint,
+};
+use super::note::TrimNote;
 use super::{CutDestination, CutError, CutOutput, CutReport, CutRequest, CutWarning, KeepRange};
-use crate::fs_util::{apply_timestamps, read_timestamps};
+use crate::fs_util::{apply_timestamps, read_timestamps, TimestampSnapshot};
 use crate::path_util::{APP_FOLDER_NAME, TRIM_TEMP_PREFIX};
 use crate::rename::sanitize_with_feedback;
 use crate::video::backup_file_name;
-use std::fs::{self, OpenOptions};
+use std::fs;
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::SystemTime;
-
-/// Enough to notice that a file was replaced while it was being read.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Fingerprint {
-    size: u64,
-    modified: SystemTime,
-}
-
-impl Fingerprint {
-    pub fn of(path: &Path) -> io::Result<Self> {
-        let metadata = fs::metadata(path)?;
-        Ok(Self {
-            size: metadata.len(),
-            modified: metadata.modified()?,
-        })
-    }
-
-    pub fn matches(&self, path: &Path) -> bool {
-        Self::of(path).is_ok_and(|current| current == *self)
-    }
-}
 
 /// Hidden files next to the destination, so giving them a name is a rename.
 /// Whatever is left when it goes away is deleted.
@@ -69,15 +51,20 @@ impl Workspace {
         path
     }
 
-    /// A list for ffmpeg's `concat` demuxer. Names are relative to the list
-    /// and ours, so there is nothing to escape.
+    pub fn folder(&self) -> &Path {
+        &self.folder
+    }
+
+    /// A list for ffmpeg's `concat` demuxer. Paths are absolute: it takes the
+    /// others for web addresses, where `#` and `%` mean something.
     pub fn list_of(&mut self, segments: &[PathBuf]) -> io::Result<PathBuf> {
         let list = self.temporary("txt");
-        let lines: String = segments
-            .iter()
-            .filter_map(|segment| segment.file_name())
-            .map(|name| format!("file '{}'\n", name.to_string_lossy()))
-            .collect();
+        let mut lines = String::new();
+        for segment in segments {
+            let path = std::path::absolute(segment)?;
+            let path = path.to_string_lossy().replace('\'', r"'\''");
+            lines += &format!("file '{path}'\n");
+        }
         fs::write(&list, lines)?;
         Ok(list)
     }
@@ -171,21 +158,27 @@ impl PreparedCut {
         if !self.original.matches(&self.source) {
             return Err(CutError::SourceChanged);
         }
-        let timestamps = read_timestamps(&self.source)?;
-        let (outputs, backup) = match self.destination {
-            CutDestination::ReplaceOriginal { .. } => {
-                let (output, backup) = self.replace_original()?;
-                (vec![output], Some(backup))
-            }
-            _ => (self.name_results()?, None),
-        };
-        for output in &outputs {
-            // Best effort: the files are good and already in place.
-            let _ = apply_timestamps(output, &timestamps);
+        let dates = Dates::of(&self.source)?;
+        for result in &self.results {
+            // Best effort: the files are good. Done before they get their
+            // names, so that they do not change any more afterwards.
+            let _ = dates.apply(result);
         }
+        let (outputs, backup, note) = match self.destination {
+            CutDestination::ReplaceOriginal { .. } => {
+                let replaced = self.replace_original()?;
+                (
+                    vec![replaced.output],
+                    Some(replaced.aside.backup),
+                    Some(replaced.aside.note),
+                )
+            }
+            _ => (self.name_results()?, None, None),
+        };
         Ok(CutReport {
             outputs,
             backup,
+            note,
             warnings: self.warnings,
             pieces: self.pieces.into_iter().flatten().collect(),
         })
@@ -194,9 +187,8 @@ impl PreparedCut {
     fn name_results(&self) -> Result<Vec<PathBuf>, CutError> {
         let mut published: Vec<PathBuf> = Vec::new();
         for (index, result) in self.results.iter().enumerate() {
-            let named = reserve_free_name(&self.space.folder, &self.stem(index), self.extension())
-                .and_then(|output| move_onto(result, &output).map(|()| output));
-            match named {
+            let names = numbered_names(self.space.folder(), &self.stem(index), self.extension());
+            match move_to_free_name(result, names) {
                 Ok(output) => published.push(output),
                 Err(error) => {
                     for output in &published {
@@ -228,107 +220,166 @@ impl PreparedCut {
         self.container.extension()
     }
 
-    fn replace_original(&self) -> Result<(PathBuf, PathBuf), CutError> {
-        let result = &self.results[0];
+    /// Names for the file that replaces the original: its own, or a free one
+    /// if the container is another.
+    fn names_in_place(&self) -> Box<dyn Iterator<Item = PathBuf>> {
         let keeps_name = self
             .source
             .extension()
             .is_some_and(|extension| extension.eq_ignore_ascii_case(self.extension()));
-        let output = if keeps_name {
-            self.source.clone()
-        } else {
-            let stem = self.source.file_stem().unwrap_or_default();
-            reserve_free_name(
-                &self.space.folder,
-                &stem.to_string_lossy(),
-                self.extension(),
-            )?
-        };
-        let give_up = |error: io::Error| {
-            if !keeps_name {
-                let _ = fs::remove_file(&output);
-            }
-            CutError::from(error)
-        };
+        if keeps_name {
+            return Box::new(std::iter::once(self.source.clone()));
+        }
+        let stem = self.source.file_stem().unwrap_or_default();
+        let names = numbered_names(
+            self.space.folder(),
+            &stem.to_string_lossy(),
+            self.extension(),
+        );
+        Box::new(names.filter(|name| !name.exists()))
+    }
 
-        let backup = self.set_original_aside().map_err(give_up)?;
-        if let Err(error) = fs::rename(result, &output) {
-            // Between both renames the backup is the only original.
-            fs::rename(&backup, &self.source).map_err(|undo| {
+    fn replace_original(&self) -> Result<Replaced, CutError> {
+        let mut names = self.names_in_place();
+        let no_name = || io::Error::new(ErrorKind::AlreadyExists, "There is no free name.");
+        let mut output = names.next().ok_or_else(no_name)?;
+        let aside = self.set_original_aside(&output)?;
+        let placed = loop {
+            match move_without_replacing(&self.results[0], &output) {
+                Err(error) if error.kind() == ErrorKind::AlreadyExists => {
+                    // Taken a moment ago. The note must always say the truth.
+                    let Some(next) = names.next() else {
+                        break Err(error);
+                    };
+                    output = next;
+                    if let Err(error) = self.write_note(&aside.backup, &output) {
+                        break Err(error);
+                    }
+                }
+                other => break other,
+            }
+        };
+        if let Err(error) = placed {
+            // Between both renames the backup is the only original. If it
+            // cannot return, the note stays to tell where it is.
+            move_without_replacing(&aside.backup, &self.source).map_err(|undo| {
                 CutError::Failed(format!(
                     "Could not replace the video ({error}) nor put it back ({undo}). It is in {}.",
-                    backup.display()
+                    aside.backup.display()
                 ))
             })?;
-            return Err(give_up(error));
+            let _ = fs::remove_file(&aside.note);
+            return Err(error.into());
         }
-        Ok((output, backup))
+        Ok(Replaced { output, aside })
     }
 
     /// Renames the original into the backup folder. An album can contain
     /// folders of another volume, where that rename is impossible: then the
     /// backup stays beside the video.
-    fn set_original_aside(&self) -> io::Result<PathBuf> {
+    fn set_original_aside(&self, output: &Path) -> Result<Aside, CutError> {
         let name = backup_file_name(&self.source);
-        let beside = self.space.folder.join(APP_FOLDER_NAME).join("trim-backups");
+        let beside = self
+            .space
+            .folder()
+            .join(APP_FOLDER_NAME)
+            .join("trim-backups");
         let into = |folder: &Path| {
+            let is_new = !folder.exists();
             fs::create_dir_all(folder)?;
             let backup = folder.join(&name);
-            fs::rename(&self.source, &backup).map(|()| backup)
+            let moved = self.write_note(&backup, output).and_then(|note| {
+                move_without_replacing(&self.source, &backup).inspect_err(|_| {
+                    let _ = fs::remove_file(&note);
+                })?;
+                Ok(Aside { backup, note })
+            });
+            if moved.is_err() && is_new {
+                // Only succeeds if it is empty.
+                let _ = fs::remove_dir(folder);
+            }
+            moved
         };
-        into(&self.backup_dir).or_else(|error| {
-            if beside == self.backup_dir {
+        let aside = into(&self.backup_dir).or_else(|error| {
+            if beside == self.backup_dir || is_in_use(&error) {
                 Err(error)
             } else {
                 into(&beside)
             }
+        });
+        aside.map_err(|error| {
+            if is_in_use(&error) {
+                CutError::InUse
+            } else {
+                error.into()
+            }
         })
     }
-}
 
-/// Creates an empty file under the first free name, so nobody else can take it
-/// before the result arrives.
-fn reserve_free_name(folder: &Path, stem: &str, extension: &str) -> io::Result<PathBuf> {
-    for attempt in 1..10_000 {
-        let name = if attempt == 1 {
-            format!("{stem}.{extension}")
-        } else {
-            format!("{stem} ({attempt}).{extension}")
-        };
-        let path = folder.join(name);
-        match OpenOptions::new().write(true).create_new(true).open(&path) {
-            Ok(_) => return Ok(path),
-            Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
-            // Windows reports a folder with that name this way.
-            Err(_) if path.exists() => {}
-            Err(error) => return Err(error),
-        }
+    fn write_note(&self, backup: &Path, output: &Path) -> io::Result<PathBuf> {
+        let result = &self.results[0];
+        let path = TrimNote::path_for(backup);
+        TrimNote::new(
+            backup.parent().unwrap_or(Path::new(".")),
+            [&self.source, backup, result, output],
+            self.original,
+            Fingerprint::of(result)?,
+        )
+        .ok_or_else(|| {
+            io::Error::new(
+                ErrorKind::CrossesDevices,
+                "The backup folder is in another volume.",
+            )
+        })?
+        .write(&path)?;
+        Ok(path)
     }
-    Err(io::Error::new(
-        ErrorKind::AlreadyExists,
-        format!("There is no free name for {stem}.{extension}."),
-    ))
 }
 
-/// Moves a result over the empty file that was keeping its name.
-fn move_onto(result: &Path, reserved: &Path) -> io::Result<()> {
-    fs::rename(result, reserved).inspect_err(|_| {
-        let _ = fs::remove_file(reserved);
-    })
+/// The original once it is out of the way.
+struct Aside {
+    backup: PathBuf,
+    note: PathBuf,
+}
+
+struct Replaced {
+    output: PathBuf,
+    aside: Aside,
+}
+
+/// Those of a file, which its cuts inherit.
+struct Dates {
+    used: TimestampSnapshot,
+    #[cfg(windows)]
+    created: std::time::SystemTime,
+}
+
+impl Dates {
+    fn of(path: &Path) -> io::Result<Self> {
+        Ok(Self {
+            used: read_timestamps(path)?,
+            #[cfg(windows)]
+            created: fs::metadata(path)?.created()?,
+        })
+    }
+
+    fn apply(&self, path: &Path) -> io::Result<()> {
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::FileTimesExt;
+            fs::File::options()
+                .write(true)
+                .open(path)?
+                .set_times(fs::FileTimes::new().set_created(self.created))?;
+        }
+        apply_timestamps(path, &self.used)
+    }
 }
 
 #[cfg(test)]
 mod tests {
+    use super::super::note::TrimStage;
     use super::*;
-
-    #[test]
-    fn a_taken_name_is_never_overwritten() {
-        let dir = tempfile::tempdir().unwrap();
-        fs::write(dir.path().join("match_cut.mp4"), b"mine").unwrap();
-        let free = reserve_free_name(dir.path(), "match_cut", "mp4").unwrap();
-        assert_eq!(free, dir.path().join("match_cut (2).mp4"));
-        assert_eq!(fs::read(dir.path().join("match_cut.mp4")).unwrap(), b"mine");
-    }
 
     #[test]
     fn dropping_a_prepared_cut_leaves_only_the_original() {
@@ -353,5 +404,53 @@ mod tests {
 
         assert_eq!(fs::read(&video).unwrap(), b"cut");
         assert_eq!(fs::read(report.backup.unwrap()).unwrap(), b"original");
+        assert!(report.note.unwrap().exists());
+    }
+
+    fn only_note(folder: &Path) -> TrimNote {
+        let notes: Vec<PathBuf> = fs::read_dir(folder)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .filter(|path| TrimNote::is_note(path))
+            .collect();
+        assert_eq!(notes.len(), 1, "{notes:?}");
+        TrimNote::read(&notes[0]).unwrap()
+    }
+
+    /// Stops where the app could be killed and looks at what a new start
+    /// would find.
+    #[test]
+    fn an_interrupted_replacement_can_be_understood_later() {
+        for (name, output) in [("clip.mp4", "clip.mp4"), ("clip.mts", "clip.mp4")] {
+            let dir = tempfile::tempdir().unwrap();
+            let video = dir.path().join(name);
+            let backups = dir.path().join(APP_FOLDER_NAME).join("trim-backups");
+            fs::write(&video, b"original").unwrap();
+            fs::create_dir_all(&backups).unwrap();
+            let prepared = PreparedCut::replacing(&video, b"cut", "mp4", &backups);
+            let output = dir.path().join(output);
+
+            prepared
+                .write_note(&backups.join("clip_1.mp4"), &output)
+                .unwrap();
+            let note = only_note(&backups);
+            assert_eq!(note.stage_on_disk(&backups), TrimStage::Untouched);
+            fs::remove_file(backups.join("clip_1.mp4.trim.json")).unwrap();
+
+            let aside = prepared.set_original_aside(&output).unwrap();
+            let note = only_note(&backups);
+            assert_eq!(
+                note.stage_on_disk(&backups),
+                TrimStage::OriginalAside { result_ready: true }
+            );
+            // No empty file that could be taken for a video.
+            let visible = fs::read_dir(dir.path()).unwrap().count();
+            assert_eq!(visible, 2, "the app folder and the temporary file");
+            assert_eq!(note.original, format!("../../{name}"));
+
+            move_without_replacing(&prepared.results[0], &output).unwrap();
+            assert_eq!(note.stage_on_disk(&backups), TrimStage::Replaced);
+            assert_eq!(fs::read(aside.backup).unwrap(), b"original");
+        }
     }
 }

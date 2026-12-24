@@ -25,6 +25,15 @@ const H264: &[&str] = &[
     "yuv420p",
 ];
 
+/// What the joined `pieces` of `source` should look like.
+fn expected<'a>(source: &'a SourceInfo, pieces: &[(f64, f64)]) -> Expected<'a> {
+    Expected {
+        source,
+        pieces: pieces.to_vec(),
+        audio: &[1],
+    }
+}
+
 struct Fixture {
     dir: tempfile::TempDir,
     video: PathBuf,
@@ -722,6 +731,179 @@ fn keyframes_are_found_around_a_point_in_any_container() {
         }
     }
     assert_eq!(probe_media(&fixture.video).unwrap().duration_ms / 100, 300);
+}
+
+/// The usual trim is one piece, which takes another path than joining.
+#[test]
+fn one_piece_keeps_the_capture_date_and_the_phone_tags() {
+    let Some(mut fixture) = two_audios("a.mp4") else {
+        return;
+    };
+    for name in ["b.mov", "c.mkv", "d.mp4"] {
+        fixture = fixture.derive(
+            name,
+            &[],
+            &[
+                "-map_metadata",
+                "0",
+                "-movflags",
+                "+use_metadata_tags",
+                "-metadata",
+                "creation_time=2024-05-01T10:00:00Z",
+                "-metadata",
+                "com.android.version=14",
+                "-metadata",
+                "location=+40.0000-003.0000/",
+            ],
+        );
+        let (output, info) = fixture.check(&[(14.0, 25.0)], 15.0);
+        assert_eq!(
+            info.media.captured_at.as_deref(),
+            Some("2024-05-01T10:00:00.000000Z"),
+            "{name}"
+        );
+        let args = ["-show_entries", "format_tags:stream_tags=language"].map(String::from);
+        let tags = fixture
+            .tools
+            .ffprobe(&args, &output)
+            .unwrap()
+            .to_lowercase();
+        for wanted in ["com.android.version=14", "+40.0", "language=spa"] {
+            assert!(tags.contains(wanted), "{name} lost {wanted}: {tags}");
+        }
+        fs::remove_file(output).unwrap();
+    }
+}
+
+#[test]
+fn pieces_are_joined_in_folders_with_any_name() {
+    let Some(fixture) = Fixture::plain("match.mp4") else {
+        return;
+    };
+    for name in ["a#b", "l'été d'or", "100%20 %03d", "ñandú"] {
+        let folder = fixture.dir.path().join(name);
+        fs::create_dir(&folder).unwrap();
+        let video = folder.join("match.mp4");
+        fs::copy(&fixture.video, &video).unwrap();
+        let mut request = fixture.request(TWO);
+        request.source = video.to_string_lossy().into_owned();
+        let report = fixture
+            .cut_with(&request, &|_| {})
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        let info = SourceInfo::read(&fixture.tools, &report.outputs[0]).unwrap();
+        assert!((info.duration - TWO_SECONDS).abs() < 0.5, "{name}");
+    }
+}
+
+/// As long as it should be, thanks to the sound alone.
+#[test]
+fn a_picture_that_ends_early_is_noticed() {
+    let Some(fixture) = Fixture::plain("match.mp4") else {
+        return;
+    };
+    let source = SourceInfo::read(&fixture.tools, &fixture.video).unwrap();
+    let path = fixture.video.to_string_lossy().into_owned();
+    for name in ["short.mp4", "short.mkv"] {
+        let broken = fixture.dir.path().join(name);
+        let args = [
+            "-t", "3", "-i", &path, "-i", &path, "-map", "0:v", "-map", "1:a", "-c", "copy",
+        ];
+        ffmpeg(&args, &broken);
+        let error = expected(&source, &[(0.0, 30.0)])
+            .check_structure(&fixture.tools, &broken)
+            .unwrap_err();
+        assert!(matches!(error, CutError::Unreliable(_)), "{name}");
+    }
+    expected(&source, &[(0.0, 30.0)])
+        .check_structure(&fixture.tools, &fixture.video)
+        .unwrap();
+}
+
+/// Other programs trim by hiding the frames before the marker, which stay in
+/// the file. They must not come back.
+#[test]
+fn a_video_that_was_already_trimmed_can_be_cut() {
+    let Some(fixture) = Fixture::plain("a.mp4") else {
+        return;
+    };
+    // Keyframes at 10 and 20 s: the first 4 s are hidden and 16 are seen.
+    let fixture = fixture.derive("phone.mov", &["-ss", "14"], &[]);
+    let source = SourceInfo::read(&fixture.tools, &fixture.video).unwrap();
+    assert!((source.duration - 16.0).abs() < 0.2, "{}", source.duration);
+
+    for (pieces, seconds) in [
+        (&[(0.0, 5.0)][..], 5.0),
+        (&[(3.0, 12.0)], 12.0),
+        (&[(8.0, 12.0)], 6.0),
+        (&[(0.0, 3.0), (8.0, 12.0)], 9.0),
+    ] {
+        let (output, _) = fixture.check(pieces, seconds);
+        // Same first picture as the source shows.
+        let first = |path: &Path| {
+            let result = no_window_command(&find_binary("ffmpeg").unwrap())
+                .args(["-v", "error", "-i"])
+                .arg(path)
+                .args(["-map", "0:v", "-frames:v", "1", "-f", "framemd5", "-"])
+                .output()
+                .unwrap();
+            let text = String::from_utf8_lossy(&result.stdout).into_owned();
+            let line = text.lines().last().unwrap();
+            line.rsplit(',').next().unwrap().trim().to_string()
+        };
+        assert_eq!(
+            first(&output) == first(&fixture.video),
+            pieces[0].0 < 6.0,
+            "{pieces:?}"
+        );
+        fs::remove_file(output).unwrap();
+    }
+}
+
+#[test]
+fn a_piece_after_the_sound_ends_is_accepted() {
+    let args = [
+        &["-f", "lavfi", "-i", TESTSRC][..],
+        &["-f", "lavfi", "-i", "sine=duration=8", "-c:a", "aac"],
+        H264,
+    ]
+    .concat();
+    let Some(mut fixture) = Fixture::new("a.mp4", &args) else {
+        return;
+    };
+    for name in ["b.mov", "c.mts", "d.mkv", "e.mp4"] {
+        fixture = fixture.derive(name, &[], &[]);
+        for (pieces, seconds) in [
+            (&[(21.0, 26.0)][..], 6.0),
+            (&[(0.0, 4.0), (21.0, 26.0)], 10.0),
+        ] {
+            let report = fixture
+                .cut_with(&fixture.request(pieces), &|_| {})
+                .unwrap_or_else(|error| panic!("{name} {pieces:?}: {error}"));
+            let output = &report.outputs[0];
+            let info = SourceInfo::read(&fixture.tools, output).unwrap();
+            let slack = 0.25 * pieces.len() as f64;
+            assert!((info.duration - seconds).abs() < slack, "{name}");
+            fs::remove_file(output).unwrap();
+        }
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn the_creation_date_of_the_file_survives() {
+    use std::os::windows::fs::FileTimesExt;
+    let Some(fixture) = Fixture::plain("match.mp4") else {
+        return;
+    };
+    let created = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_600_000_000);
+    fs::File::options()
+        .write(true)
+        .open(&fixture.video)
+        .unwrap()
+        .set_times(fs::FileTimes::new().set_created(created))
+        .unwrap();
+    let output = &fixture.cut(&fixture.request(TWO)).outputs[0];
+    assert_eq!(fs::metadata(output).unwrap().created().unwrap(), created);
 }
 
 /// Removes three parts of a long video and compares the time with copying the

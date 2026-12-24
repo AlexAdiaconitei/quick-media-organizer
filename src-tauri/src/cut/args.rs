@@ -28,8 +28,11 @@ pub struct Span {
 pub struct Target<'a> {
     pub container: Container,
     pub tracks: &'a [MappedTrack],
-    /// True for a temporary Matroska piece that will be joined later.
+    /// True for a temporary piece that will be joined later.
     pub is_segment: bool,
+    /// The source has frames before its first instant, which must stay hidden.
+    /// Only MP4 and its relatives can say so, also in the segments.
+    pub starts_hidden: bool,
     pub source: &'a SourceInfo,
 }
 
@@ -65,7 +68,12 @@ pub fn copy_span(span: Span, target: &Target<'_>) -> Arguments {
     if target.has(TrackKind::Subtitle) {
         push_subtitle_filters(&mut output, early_subtitles, shorten_to_end(span, seek));
     }
-    output.extend(target.container_flags());
+    if !target.is_segment {
+        // Without this ffmpeg leaves the capture date out.
+        output.extend(strings(&["-map_metadata", "0"]));
+        output.extend(target.creation_date());
+    }
+    output.extend(target.container_flags(span.start <= 0.0));
     Arguments { input, output }
 }
 
@@ -92,10 +100,14 @@ pub fn encode_span(span: Span, attempt: &VideoEncodeAttempt, target: &Target<'_>
     if span.start > 0.0 && attempt.audio == AudioMode::Copy {
         output.extend(strings(&["-copypriorss:a", "0"]));
     }
+    let keeps_metadata = |flags: &[String]| flags == ["-map_metadata", "0"];
+    if !target.is_segment && attempt.output_flags.windows(2).any(keeps_metadata) {
+        output.extend(target.creation_date());
+    }
     if !target.is_segment && wants_faststart(attempt) {
         output.extend(strings(&["-movflags", "+faststart"]));
     }
-    output.extend(target.container_flags());
+    output.extend(target.container_flags(false));
     Arguments { input, output }
 }
 
@@ -111,6 +123,7 @@ pub fn join(
     output.extend(target.codecs());
     if keep_metadata {
         output.extend(strings(&["-map_metadata", "1"]));
+        output.extend(target.creation_date());
         for (position, track) in target.tracks.iter().enumerate() {
             output.extend([
                 format!("-map_metadata:s:{position}"),
@@ -123,8 +136,14 @@ pub fn join(
     if faststart {
         output.extend(strings(&["-movflags", "+faststart"]));
     }
-    output.extend(target.container_flags());
-    let mut input = strings(&["-f", "concat", "-safe", "0"]);
+    output.extend(target.container_flags(true));
+    let mut input = Vec::new();
+    if target.starts_hidden {
+        // Otherwise the hidden sound, shorter than the hidden picture, would
+        // count as the beginning.
+        input.extend(strings(&["-copyts"]));
+    }
+    input.extend(strings(&["-f", "concat", "-safe", "0"]));
     // By default every frame is converted to another layout and back, a
     // quarter of the time. It only serves pieces with different codec headers,
     // which happens when each one takes them from the stream.
@@ -151,7 +170,7 @@ impl Target<'_> {
     }
 
     fn codec_of(&self, track: &MappedTrack) -> &'static str {
-        if self.is_segment {
+        if self.is_segment && !self.starts_hidden {
             track.in_segment
         } else {
             track.in_output
@@ -168,17 +187,32 @@ impl Target<'_> {
             .collect()
     }
 
-    fn container_flags(&self) -> Vec<String> {
+    fn creation_date(&self) -> Vec<String> {
+        let date = self.source.repeated_creation.iter();
+        date.flat_map(|date| ["-metadata".into(), format!("creation_time={date}")])
+            .collect()
+    }
+
+    fn container_flags(&self, from_the_start: bool) -> Vec<String> {
+        let negative_times = if self.starts_hidden && from_the_start {
+            "disabled"
+        } else {
+            "make_zero"
+        };
         // Chapters would point at the times of the uncut video.
-        let mut flags = strings(&["-map_chapters", "-1", "-avoid_negative_ts", "make_zero"]);
+        let mut flags = strings(&["-map_chapters", "-1", "-avoid_negative_ts", negative_times]);
         // Writing packet by packet makes a long copy a fifth slower.
         flags.extend(strings(&["-flush_packets", "0"]));
+        if self.is_segment && self.starts_hidden {
+            flags.extend(strings(&["-f", "mov"]));
+            return flags;
+        }
         if self.is_segment {
             // Checksums are of no use in a file that lives for seconds.
             flags.extend(strings(&["-write_crc32", "0", "-f", "matroska"]));
             return flags;
         }
-        if self.container.is_mov_family() && self.source.has_apple_tags {
+        if self.container.is_mov_family() && self.source.has_phone_tags {
             flags.extend(strings(&["-movflags", "+use_metadata_tags"]));
         }
         flags.extend(strings(&["-f", self.container.muxer()]));
@@ -277,6 +311,7 @@ mod tests {
                 container: Container::Mp4,
                 tracks: &selection.tracks,
                 is_segment: false,
+                starts_hidden: false,
                 source: &source,
             },
         );
