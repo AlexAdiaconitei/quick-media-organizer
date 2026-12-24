@@ -19,6 +19,7 @@
     "capture-screenshots": "node scripts/capture-screenshots.mjs",
     "sync:readme": "node scripts/sync-readme.mjs",
     "test": "vitest run && node --test scripts/*.node-test.mjs",
+    "test:timeline": "node --test scripts/timeline.e2e.mjs",
     "test:watch": "vitest",
     "smoke:startup": "node scripts/smoke-app-startup.mjs",
     "verify:release": "node scripts/verify-release-version.mjs",
