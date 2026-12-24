@@ -1,8 +1,8 @@
 <script lang="ts">
-  import { convertFileSrc } from "@tauri-apps/api/core";
   import { format, t, type Locale } from "../i18n";
   import { formatSize } from "../batch";
   import type { MediaItem } from "../types";
+  import MediaThumbnail from "./MediaThumbnail.svelte";
 
   let {
     locale,
@@ -66,11 +66,6 @@
   function selectImages() {
     apply(new Set(items.filter((item) => !item.is_video).map((item) => item.id)));
   }
-
-  function thumbnail(item: MediaItem): string | null {
-    if (item.is_video) return null;
-    return demoMode ? item.paths[0] : convertFileSrc(item.paths[0]);
-  }
 </script>
 
 <div class="batch-select">
@@ -109,11 +104,7 @@
           title={item.paths[0]}
         >
           <span class="batch-tile-thumb">
-            {#if thumbnail(item)}
-              <img src={thumbnail(item)} alt="" loading="lazy" />
-            {:else}
-              <span class="batch-tile-ext">{item.extension.toUpperCase()}</span>
-            {/if}
+            <MediaThumbnail {locale} {item} {demoMode} />
             {#if item.is_video}
               <span class="batch-tile-badge">{t(locale, "batch.select.videoBadge")}</span>
             {/if}

@@ -73,6 +73,11 @@ export interface VideoPreviewInfo {
   hint?: string | null;
 }
 
+export interface PhotoPreviewInfo {
+  file: string | null;
+  error: "unreadable" | "noFfmpeg" | "cancelled" | null;
+}
+
 export interface MediaFileDiagnosis {
   issue: "empty" | "too_small" | "content_mismatch" | "unknown";
   size_bytes: number;

@@ -46,8 +46,11 @@ pub struct MediaItem {
     pub size_bytes: u64,
     pub is_video: bool,
     pub kind: MediaKind,
+    /// As shown, after any rotation stored in the file.
     pub width: Option<u32>,
     pub height: Option<u32>,
+    #[serde(default)]
+    pub duration_ms: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

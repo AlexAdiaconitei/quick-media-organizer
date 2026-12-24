@@ -20,6 +20,7 @@ mod path_util;
 mod rename;
 mod session;
 mod state;
+mod thumbnails;
 mod trim;
 mod video;
 
@@ -29,8 +30,9 @@ use capabilities::{CapabilityStore, InstalledFfmpeg};
 use commands::StateQueue;
 use error_log::{ErrorLog, SharedErrorLog};
 use state::{AppState, SharedState};
-use std::path::PathBuf;
-use tauri::{AppHandle, Manager, Runtime};
+use std::path::{Path, PathBuf};
+use tauri::{AppHandle, Emitter, Manager, Runtime};
+use thumbnails::{FullSizePhotos, Thumbnails};
 
 /// Every command the window can call. A macro so the tests drive the same list
 /// on the mock runtime.
@@ -58,6 +60,9 @@ macro_rules! command_handler {
             $crate::commands::video::diagnose_media_file,
             $crate::commands::video::trim_current_video,
             $crate::commands::video::probe_video_duration,
+            // Thumbnails
+            $crate::commands::thumbnails::request_thumbnails,
+            $crate::commands::thumbnails::resolve_photo_preview,
             // Batch
             $crate::commands::batch::describe_media_paths,
             $crate::commands::batch::pick_media_files,
@@ -107,6 +112,14 @@ fn manage_state<R: Runtime>(
     app.manage(capabilities);
 }
 
+fn manage_thumbnails<R: Runtime>(app: &AppHandle<R>, cache_dir: &Path) {
+    let window = app.clone();
+    app.manage(Thumbnails::new(cache_dir, move |result| {
+        let _ = window.emit(thumbnails::READY_EVENT, result);
+    }));
+    app.manage(FullSizePhotos::new(cache_dir));
+}
+
 #[cfg(desktop)]
 fn updater_is_configured(config: Option<&serde_json::Value>) -> bool {
     config.is_some_and(|value| !value.is_null())
@@ -133,6 +146,7 @@ pub fn run() {
                 Box::new(InstalledFfmpeg),
             );
             manage_state(app.handle(), app_data_dir, capabilities);
+            manage_thumbnails(app.handle(), &app_paths::cache_dir(app)?);
             batch::desktop::resume_in_background(app.handle());
             Ok(())
         })

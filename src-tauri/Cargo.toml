@@ -30,7 +30,24 @@ kamadak-exif = "0.6"
 rayon = "1"
 walkdir = "2"
 img-parts = "0.4.0"
+# Thumbnails. Only the formats the app opens; HEIC goes through ffmpeg.
+image = { version = "0.25", default-features = false, features = [
+  "bmp",
+  "gif",
+  "jpeg",
+  "png",
+  "tiff",
+  "webp",
+] }
 
 # Updating is desktop-only; mobile stores handle their own updates.
 [target.'cfg(any(target_os = "macos", windows, target_os = "linux"))'.dependencies]
 tauri-plugin-updater = "2"
+
+# Decoding a photo without optimisations takes seconds.
+[profile.dev.package.image]
+opt-level = 3
+[profile.dev.package.zune-jpeg]
+opt-level = 3
+[profile.dev.package.zune-core]
+opt-level = 3
