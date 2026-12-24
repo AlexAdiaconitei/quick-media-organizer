@@ -209,6 +209,11 @@ Tamaño: S (un componente), M (varios archivos), L (varias capas).
 ### Fase F: cimientos
 
 #### F1. Entorno aislado y pruebas de la app real (M)
+**Estado: integrada en `a2f0431`.** CDP es viable y `WEBVIEW2_USER_DATA_FOLDER` surte efecto. Uso:
+`pnpm test:e2e [filtro]`, `QMO_CDP_PORT`, `QMO_E2E_EXE`, `pnpm fixtures [--long]`; ayudas en
+`e2e/app.mjs`. La caché aislada va en `QMO_DATA_DIR/cache`. En macOS y Linux la variable no
+aísla el perfil del webview. La e2e no está en CI.
+
 Depende de: nada. Resuelve: H30.
 
 - `QMO_DATA_DIR` redirige datos y caché. Todo el código obtiene esas rutas de un único
@@ -224,11 +229,15 @@ Depende de: nada. Resuelve: H30.
   Si CDP no es viable, documentar la alternativa probada.
 
 Aceptación:
-- [ ] Dos instancias a la vez, con puertos y datos distintos, no se afectan.
-- [ ] Tras la e2e, el `settings.json` real no ha cambiado (comparar hash).
-- [ ] `pnpm test:e2e` abre un álbum de prueba y renombra un archivo.
+- [x] Dos instancias a la vez, con puertos y datos distintos, no se afectan.
+- [x] Tras la e2e, el `settings.json` real no ha cambiado (comparar hash).
+- [x] `pnpm test:e2e` abre un álbum de prueba y renombra un archivo.
 
 #### F2. Dividir el frontend (L)
+**Estado: integrada en `2a78914`.** Estado en `src/lib/state`, vistas en `src/lib/views`, atajos en
+`src/lib/keyboard`, estilos en `src/lib/styles` (el orden de importación importa). La vista
+`editor` está declarada y sin montar (V4). Sin verificar en la app nativa (F1).
+
 Depende de: nada. Resuelve: H29. Sin cambios visibles.
 
 - `+page.svelte` queda como contenedor: decide la vista (`home`, `workspace`, `editor`) y
@@ -242,8 +251,8 @@ Depende de: nada. Resuelve: H29. Sin cambios visibles.
   `en` y `es` tienen las mismas claves.
 
 Aceptación:
-- [ ] Las capturas de `pnpm capture-screenshots` antes y después son equivalentes.
-- [ ] Ningún archivo nuevo supera 400 líneas y `+page.svelte` baja de 300.
+- [x] Las capturas de `pnpm capture-screenshots` antes y después son equivalentes.
+- [x] Ningún archivo nuevo supera 400 líneas y `+page.svelte` baja de 300.
 
 #### F3. Dividir el backend y sacar trabajo del hilo principal (L)
 **Estado: integrada en `35f7b4e`.** `capabilities.json` y su clave en `capabilities.rs`; el recorte vive
