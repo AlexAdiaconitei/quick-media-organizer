@@ -428,26 +428,48 @@ impl AppState {
     }
 
     /// Registers a finished trim so it can be undone. The files are already in
-    /// place: see [`crate::trim`].
+    /// place: see [`crate::trim`]. `trimmed` has another name than the video
+    /// in `focus_paths` when its container changed. `early_ms` is how long
+    /// before the marker it starts.
     pub(crate) fn record_trim(
         &mut self,
         backup: &Path,
-        video: &Path,
+        trimmed: &Path,
         focus_paths: Vec<String>,
+        early_ms: u64,
     ) -> ActionResult {
-        if let Some(item) = self.items.iter_mut().find(|item| item.paths == focus_paths) {
-            refresh_item_size(item);
+        /// Less than this passes for the marker itself.
+        const NOTICEABLE_MS: u64 = 500;
+
+        let trimmed = trimmed.to_string_lossy().to_string();
+        let moves = vec![PathPair {
+            from: backup.to_string_lossy().to_string(),
+            to: focus_paths[0].clone(),
+        }];
+        if let Some(index) = self.items.iter().position(|item| item.paths == focus_paths) {
+            // Only fails for an index outside the queue.
+            let _ = self.update_item_after_rename(index, std::slice::from_ref(&trimmed));
         }
-        self.push_undo(UndoAction::TrimVideo {
-            moves: vec![PathPair {
-                from: backup.to_string_lossy().to_string(),
-                to: video.to_string_lossy().to_string(),
-            }],
-            focus_paths,
-            stat_kind: UndoStatKind::None,
+        self.push_undo(if trimmed == focus_paths[0] {
+            UndoAction::TrimVideo {
+                moves,
+                focus_paths,
+                stat_kind: UndoStatKind::None,
+            }
+        } else {
+            UndoAction::ConvertMedia {
+                moves,
+                focus_paths,
+                stat_kind: UndoStatKind::None,
+                remove_paths: vec![trimmed],
+            }
         });
         self.persist_session_best_effort();
-        self.ok("action.trimmed")
+        if early_ms < NOTICEABLE_MS {
+            return self.ok("action.trimmed");
+        }
+        let seconds = format!("{:.1}", early_ms as f64 / 1000.0);
+        self.ok_with("action.trimmedEarlier", vec![("seconds", seconds)])
     }
 
     pub fn undo_last(&mut self) -> Result<ActionResult, String> {

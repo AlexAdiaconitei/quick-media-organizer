@@ -13,7 +13,7 @@ use crate::batch::FfmpegCapabilities;
 use crate::capabilities::{Detection, FfmpegIdentity};
 use crate::models::{VideoPreviewInfo, VideoPreviewMode};
 
-const WEB_NATIVE_EXTENSIONS: &[&str] = &["mp4", "mov", "m4v"];
+const WEB_NATIVE_EXTENSIONS: &[&str] = &["mp4", "mov", "m4v", "webm"];
 
 pub struct EncodeRequest<'a> {
     pub input: &'a Path,
@@ -64,43 +64,75 @@ impl FfmpegTools {
             .map_err(|_| "Could not parse video duration.".into())
     }
 
-    pub fn trim_lossless(
-        &self,
-        input: &Path,
-        output: &Path,
-        start_secs: f64,
-        end_secs: f64,
-    ) -> Result<(), String> {
-        if end_secs <= start_secs + 0.05 {
-            return Err("Trim range is too short.".into());
-        }
-
-        let output = no_window_command(&self.ffmpeg)
-            .arg("-y")
-            .arg("-i")
-            .arg(input)
-            .arg("-ss")
-            .arg(format!("{start_secs:.3}"))
-            .arg("-to")
-            .arg(format!("{end_secs:.3}"))
-            .arg("-c")
-            .arg("copy")
-            .arg("-map")
-            .arg("0")
-            .arg("-avoid_negative_ts")
-            .arg("make_zero")
-            .arg(output)
+    /// Runs ffprobe quietly and returns what it prints.
+    pub fn ffprobe(&self, args: &[String], path: &Path) -> Result<String, String> {
+        let output = no_window_command(&self.ffprobe)
+            .args(["-v", "error"])
+            .args(args)
+            .arg(path)
+            .stdin(Stdio::null())
             .output()
-            .map_err(|e| format!("Failed to run ffmpeg: {e}"))?;
-
-        if output.status.success() {
-            return Ok(());
+            .map_err(|error| format!("Failed to run ffprobe: {error}"))?;
+        if !output.status.success() {
+            return Err(format!(
+                "ffprobe failed: {}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            ));
         }
+        Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+    }
 
-        Err(format!(
-            "ffmpeg trim failed: {}",
-            String::from_utf8_lossy(&output.stderr)
-        ))
+    /// Decodes a stretch of a file without writing anything and returns the
+    /// errors ffmpeg printed. Ends with [`CANCELLED`] when `cancel` is raised.
+    pub fn decode(
+        &self,
+        path: &Path,
+        from: f64,
+        seconds: f64,
+        cancel: &AtomicBool,
+    ) -> Result<String, String> {
+        let mut child = no_window_command(&self.ffmpeg)
+            .args(["-v", "error", "-nostdin", "-ss"])
+            .arg(format!("{from:.3}"))
+            .args(["-t", &format!("{seconds:.3}"), "-i"])
+            .arg(path)
+            .args(["-map", "0:v:0", "-map", "0:a?", "-f", "null", "-"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|error| format!("Failed to run ffmpeg: {error}"))?;
+        // Drained on its own thread: a full pipe would stop ffmpeg.
+        let stderr = child.stderr.take();
+        let errors = std::thread::spawn(move || {
+            let mut bytes = Vec::new();
+            if let Some(mut stderr) = stderr {
+                let _ = stderr.read_to_end(&mut bytes);
+            }
+            String::from_utf8_lossy(&bytes).into_owned()
+        });
+        let status = loop {
+            if cancel.load(Ordering::Relaxed) {
+                let _ = child.kill();
+                let _ = child.wait();
+                let _ = errors.join();
+                return Err(CANCELLED.to_string());
+            }
+            match child.try_wait() {
+                Ok(Some(status)) => break status,
+                Ok(None) => std::thread::sleep(Duration::from_millis(20)),
+                Err(error) => {
+                    let _ = child.kill();
+                    return Err(format!("Failed to poll ffmpeg: {error}"));
+                }
+            }
+        };
+        let errors = errors.join().unwrap_or_default();
+        if status.success() {
+            Ok(errors)
+        } else {
+            Err(format!("ffmpeg failed: {}", errors.trim()))
+        }
     }
 
     pub fn remux_for_web_preview(&self, input: &Path, output: &Path) -> Result<(), String> {
@@ -672,10 +704,8 @@ fn missing_ffmpeg_message(name: &str) -> String {
     format!("FFmpeg not found ({name}). To trim and convert videos, {hint}.")
 }
 
-pub fn trim_backup_path(folder: &Path, video_path: &Path) -> PathBuf {
-    let session = folder
-        .join(crate::path_util::APP_FOLDER_NAME)
-        .join("trim-backups");
+/// Unique name for the original of a video that is being replaced.
+pub fn backup_file_name(video_path: &Path) -> String {
     let stem = video_path
         .file_stem()
         .and_then(|s| s.to_str())
@@ -685,7 +715,7 @@ pub fn trim_backup_path(folder: &Path, video_path: &Path) -> PathBuf {
         .and_then(|e| e.to_str())
         .unwrap_or("mp4");
     let stamp = chrono::Local::now().format("%Y%m%d_%H%M%S_%f");
-    session.join(format!("{stem}_{stamp}.{ext}"))
+    format!("{stem}_{stamp}.{ext}")
 }
 
 pub fn resolve_video_preview(source: &Path, cache_dir: &Path) -> VideoPreviewInfo {

@@ -1,0 +1,736 @@
+//! The cut engine against a real ffmpeg. Skipped when it is not installed.
+
+use super::*;
+use crate::batch::{AudioMode, HardwareAcceleration};
+use crate::video::{find_binary, no_window_command};
+use std::cell::RefCell;
+use std::fs;
+use std::hash::{DefaultHasher, Hash, Hasher};
+
+const TESTSRC: &str = "testsrc=size=320x180:rate=30:duration=30";
+/// A keyframe every 10 s, with reordered frames.
+const H264: &[&str] = &[
+    "-c:v",
+    "libx264",
+    "-preset",
+    "veryfast",
+    "-bf",
+    "3",
+    "-g",
+    "300",
+    "-keyint_min",
+    "300",
+    "-sc_threshold",
+    "0",
+    "-pix_fmt",
+    "yuv420p",
+];
+
+struct Fixture {
+    dir: tempfile::TempDir,
+    video: PathBuf,
+    tools: FfmpegTools,
+    cancel: AtomicBool,
+}
+
+fn ffmpeg(args: &[&str], output: &Path) {
+    let result = no_window_command(&find_binary("ffmpeg").unwrap())
+        .args(["-v", "error", "-y"])
+        .args(args)
+        .arg(output)
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+}
+
+impl Fixture {
+    /// `None` without ffmpeg.
+    fn new(name: &str, args: &[&str]) -> Option<Self> {
+        let Ok(tools) = FfmpegTools::locate() else {
+            eprintln!("skipping: ffmpeg not installed");
+            return None;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let video = dir.path().join(name);
+        ffmpeg(args, &video);
+        filetime::set_file_mtime(&video, filetime::FileTime::from_unix_time(1_700_000_000, 0))
+            .unwrap();
+        Some(Self {
+            dir,
+            video,
+            tools,
+            cancel: AtomicBool::new(false),
+        })
+    }
+
+    /// H.264 with one audio track.
+    fn plain(name: &str) -> Option<Self> {
+        let sine = ["-f", "lavfi", "-i", "sine=duration=30", "-c:a", "aac"];
+        Self::new(
+            name,
+            &[&["-f", "lavfi", "-i", TESTSRC], &sine[..], H264].concat(),
+        )
+    }
+
+    /// The same streams in another container or with other flags.
+    fn derive(mut self, name: &str, before: &[&str], after: &[&str]) -> Self {
+        let source = self.video.to_string_lossy().into_owned();
+        self.video = self.dir.path().join(name);
+        ffmpeg(
+            &[before, &["-i", &source, "-map", "0", "-c", "copy"], after].concat(),
+            &self.video,
+        );
+        fs::remove_file(source).unwrap();
+        self
+    }
+
+    fn request(&self, seconds: &[(f64, f64)]) -> CutRequest {
+        CutRequest {
+            source: self.video.to_string_lossy().into_owned(),
+            keep: seconds
+                .iter()
+                .map(|&(start, end)| KeepRange {
+                    start_ms: to_ms(start),
+                    end_ms: to_ms(end),
+                    name: None,
+                })
+                .collect(),
+            output: CutOutput::Joined,
+            precision: CutPrecision::Keyframe,
+            destination: CutDestination::Sibling,
+        }
+    }
+
+    fn cut_with(
+        &self,
+        request: &CutRequest,
+        on_progress: &dyn Fn(f32),
+    ) -> Result<CutReport, CutError> {
+        prepare(
+            request,
+            &CutContext {
+                tools: &self.tools,
+                video_backends: &|| Ok(Vec::new()),
+                backup_dir: &self.dir.path().join("backups"),
+                cancel: &self.cancel,
+                on_progress,
+            },
+        )?
+        .publish()
+    }
+
+    fn cut(&self, request: &CutRequest) -> CutReport {
+        self.cut_with(request, &|_| {}).unwrap()
+    }
+
+    fn hash(&self) -> u64 {
+        let mut hasher = DefaultHasher::new();
+        fs::read(&self.video).unwrap().hash(&mut hasher);
+        hasher.finish()
+    }
+
+    fn files(&self) -> Vec<String> {
+        let mut names: Vec<String> = fs::read_dir(self.dir.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    }
+
+    /// Cuts, and checks what every fast cut must satisfy with independent
+    /// measurements: length, common start, playback and an intact original.
+    fn check(&self, seconds: &[(f64, f64)], expected_seconds: f64) -> (PathBuf, SourceInfo) {
+        let before = self.hash();
+        let report = self.cut(&self.request(seconds));
+        assert_eq!(self.hash(), before, "the original changed");
+
+        let output = report.outputs[0].clone();
+        let info = SourceInfo::read(&self.tools, &output).unwrap();
+        let slack = 0.25 * seconds.len() as f64;
+        assert!(
+            (info.duration - expected_seconds).abs() < slack,
+            "lasts {} instead of {expected_seconds}",
+            info.duration
+        );
+        for track in info.tracks.iter().filter(|t| t.kind == TrackKind::Audio) {
+            let offset = (track.start.unwrap() - info.video.start.unwrap()).abs();
+            assert!(offset < 0.1, "sound and picture start {offset} s apart");
+        }
+        let errors = self
+            .tools
+            .decode(&output, 0.0, 600.0, &self.cancel)
+            .unwrap();
+        let errors: Vec<_> = errors
+            .lines()
+            .filter(|line| !line.contains("dts to muxer"))
+            .collect();
+        assert!(errors.is_empty(), "{errors:?}");
+        assert_eq!(
+            self.files().len(),
+            2,
+            "temporaries left: {:?}",
+            self.files()
+        );
+        assert_eq!(
+            fs::metadata(&output).unwrap().modified().unwrap(),
+            fs::metadata(&self.video).unwrap().modified().unwrap()
+        );
+        (output, info)
+    }
+
+    fn audio_tracks(info: &SourceInfo) -> usize {
+        let is_audio = |track: &&probe::Track| track.kind == TrackKind::Audio;
+        info.tracks.iter().filter(is_audio).count()
+    }
+}
+
+/// Two pieces far from a keyframe: they start at 0 and 20 s.
+const TWO: &[(f64, f64)] = &[(4.0, 6.0), (24.0, 28.0)];
+const TWO_SECONDS: f64 = 6.0 + 8.0;
+
+#[test]
+fn two_pieces_of_h264_with_reordered_frames() {
+    let Some(fixture) = Fixture::plain("match.mp4") else {
+        return;
+    };
+    let (output, info) = fixture.check(TWO, TWO_SECONDS);
+    assert_eq!(output.file_name().unwrap(), "match_cut.mp4");
+    assert!(info.video.has_b_frames);
+}
+
+#[test]
+fn five_pieces() {
+    let args: Vec<&str> = [
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            TESTSRC,
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=duration=30",
+        ][..],
+        &[
+            "-c:v", "libx264", "-preset", "veryfast", "-bf", "2", "-g", "60",
+        ],
+        &[
+            "-keyint_min",
+            "60",
+            "-sc_threshold",
+            "0",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+        ],
+    ]
+    .concat();
+    let Some(fixture) = Fixture::new("match.mp4", &args) else {
+        return;
+    };
+    // Keyframes every 2 s: the pieces start at 0, 4, 10, 16 and 24.
+    let pieces = [
+        (0.5, 2.0),
+        (5.0, 7.0),
+        (10.0, 12.0),
+        (17.5, 20.0),
+        (24.1, 27.0),
+    ];
+    fixture.check(&pieces, 2.0 + 3.0 + 2.0 + 4.0 + 3.0);
+}
+
+/// x265 writes open groups of pictures: frames right after a keyframe need the
+/// ones before it, which the cut removed.
+#[test]
+fn hevc_keeps_the_tag_apple_players_need() {
+    let args: Vec<&str> = [
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            TESTSRC,
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=duration=30",
+        ][..],
+        &["-c:v", "libx265", "-preset", "ultrafast", "-x265-params"],
+        &["log-level=error:keyint=300:min-keyint=300:scenecut=0"],
+        &["-pix_fmt", "yuv420p", "-tag:v", "hvc1", "-c:a", "aac"],
+    ]
+    .concat();
+    let Some(fixture) = Fixture::new("phone.mp4", &args) else {
+        return;
+    };
+    let (output, info) = fixture.check(TWO, TWO_SECONDS);
+    assert_eq!(info.video.codec, "hevc");
+    let bytes = fs::read(output).unwrap();
+    assert!(bytes.windows(4).any(|word| word == b"hvc1"));
+}
+
+#[test]
+fn a_video_without_sound() {
+    let args = [&["-f", "lavfi", "-i", TESTSRC][..], H264].concat();
+    let Some(fixture) = Fixture::new("drone.mp4", &args) else {
+        return;
+    };
+    let (_, info) = fixture.check(TWO, TWO_SECONDS);
+    assert_eq!(Fixture::audio_tracks(&info), 0);
+}
+
+fn two_audios(name: &str) -> Option<Fixture> {
+    let inputs = [
+        "-f",
+        "lavfi",
+        "-i",
+        TESTSRC,
+        "-f",
+        "lavfi",
+        "-i",
+        "sine=duration=30",
+        "-f",
+        "lavfi",
+        "-i",
+        "sine=frequency=880:duration=30",
+        "-map",
+        "0",
+        "-map",
+        "1",
+        "-map",
+        "2",
+        "-c:a",
+        "aac",
+        "-metadata",
+        "creation_time=2024-05-01T10:00:00Z",
+        "-metadata:s:a:0",
+        "language=spa",
+        "-metadata:s:a:1",
+        "language=eng",
+    ];
+    Fixture::new(name, &[&inputs[..], H264].concat())
+}
+
+#[test]
+fn both_audio_tracks_and_the_metadata_survive() {
+    let Some(fixture) = two_audios("talk.mp4") else {
+        return;
+    };
+    let (output, info) = fixture.check(TWO, TWO_SECONDS);
+    assert_eq!(Fixture::audio_tracks(&info), 2);
+    assert!(info.media.captured_at.unwrap().starts_with("2024-05-01"));
+    let args = ["-show_entries", "stream_tags=language", "-of", "csv=p=0"].map(String::from);
+    let languages = fixture.tools.ffprobe(&args, &output).unwrap();
+    assert!(
+        languages.contains("spa") && languages.contains("eng"),
+        "{languages}"
+    );
+}
+
+#[test]
+fn a_rotated_video_stays_rotated() {
+    let Some(fixture) = Fixture::plain("flat.mp4") else {
+        return;
+    };
+    let fixture = fixture.derive("phone.mov", &["-display_rotation", "90"], &[]);
+    let source = SourceInfo::read(&fixture.tools, &fixture.video).unwrap();
+    assert_eq!(source.media.rotation, 270);
+    for pieces in [TWO, &[(12.0, 15.0)][..]] {
+        let seconds = if pieces.len() == 2 { TWO_SECONDS } else { 5.0 };
+        let (output, info) = fixture.check(pieces, seconds);
+        assert_eq!(info.media.rotation, 270);
+        assert_eq!(output.extension().unwrap(), "mov");
+        fs::remove_file(output).unwrap();
+    }
+}
+
+#[test]
+fn matroska_stays_matroska() {
+    let Some(fixture) = two_audios("a.mp4") else {
+        return;
+    };
+    let fixture = fixture.derive("talk.mkv", &[], &[]);
+    let (output, info) = fixture.check(TWO, TWO_SECONDS);
+    assert_eq!(output.extension().unwrap(), "mkv");
+    assert_eq!(Fixture::audio_tracks(&info), 2);
+}
+
+#[test]
+fn camera_streams_become_mp4() {
+    let Some(fixture) = two_audios("a.mp4") else {
+        return;
+    };
+    let fixture = fixture.derive("00001.mts", &[], &[]);
+    for (pieces, seconds) in [(TWO, TWO_SECONDS), (&[(14.0, 25.0)][..], 15.0)] {
+        let (output, info) = fixture.check(pieces, seconds);
+        assert_eq!(output.extension().unwrap(), "mp4");
+        assert_eq!(Fixture::audio_tracks(&info), 2);
+        fs::remove_file(output).unwrap();
+    }
+}
+
+#[test]
+fn old_formats_end_in_a_container_that_can_hold_them() {
+    let sine = ["-f", "lavfi", "-i", "sine=duration=30"];
+    let cases: [(&str, &[&str], &str); 4] = [
+        (
+            "a.mpg",
+            &["-c:v", "mpeg2video", "-g", "15", "-bf", "2", "-c:a", "mp2"],
+            "mkv",
+        ),
+        (
+            "b.webm",
+            &[
+                "-c:v",
+                "libvpx",
+                "-deadline",
+                "realtime",
+                "-g",
+                "150",
+                "-c:a",
+                "libopus",
+            ],
+            "webm",
+        ),
+        (
+            "c.avi",
+            &["-c:v", "mjpeg", "-pix_fmt", "yuvj420p", "-c:a", "pcm_s16le"],
+            "avi",
+        ),
+        (
+            "d.avi",
+            &["-c:v", "mpeg4", "-bf", "2", "-g", "60", "-c:a", "mp3"],
+            "mp4",
+        ),
+    ];
+    std::thread::scope(|scope| {
+        for (name, codecs, extension) in cases {
+            scope.spawn(move || {
+                let args = [&["-f", "lavfi", "-i", TESTSRC][..], &sine, codecs].concat();
+                let Some(fixture) = Fixture::new(name, &args) else {
+                    return;
+                };
+                let request = fixture.request(&[(5.0, 8.0), (20.0, 24.0)]);
+                let report = fixture
+                    .cut_with(&request, &|_| {})
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                assert_eq!(report.outputs[0].extension().unwrap(), extension, "{name}");
+            });
+        }
+    });
+}
+
+#[test]
+fn subtitles_travel_and_do_not_delay_the_picture() {
+    let Some(fixture) = Fixture::plain("a.mp4") else {
+        return;
+    };
+    let subtitles = fixture.dir.path().join("s.srt");
+    // The first one covers the keyframe at 20 s.
+    fs::write(
+        &subtitles,
+        "1\n00:00:12,000 --> 00:00:21,000\nlong\n\n2\n00:00:23,000 --> 00:00:25,000\nlate\n",
+    )
+    .unwrap();
+    let path = subtitles.to_string_lossy().into_owned();
+    let fixture = fixture.derive(
+        "talk.mp4",
+        &["-i", &path],
+        &[
+            "-map", "1", "-map", "-0", "-map", "1:v", "-map", "1:a", "-map", "0:s", "-c:s",
+            "mov_text",
+        ],
+    );
+    fs::remove_file(&subtitles).unwrap();
+    let ends_mid_subtitle = &[(10.0, 15.0)][..];
+    for (pieces, seconds) in [
+        (TWO, TWO_SECONDS),
+        (&[(22.0, 28.0)][..], 8.0),
+        (ends_mid_subtitle, 5.0),
+    ] {
+        let (output, info) = fixture.check(pieces, seconds);
+        assert!(info
+            .tracks
+            .iter()
+            .any(|track| track.kind == TrackKind::Subtitle));
+        fs::remove_file(output).unwrap();
+
+        let mut request = fixture.request(pieces);
+        request.precision = exact(AudioMode::Aac);
+        fs::remove_file(&fixture.cut(&request).outputs[0]).unwrap();
+    }
+}
+
+#[test]
+fn separate_clips_get_their_own_names() {
+    let Some(fixture) = Fixture::plain("match.mp4") else {
+        return;
+    };
+    let mut request = fixture.request(&[(0.0, 4.0), (10.0, 13.0), (21.0, 24.0)]);
+    request.output = CutOutput::Separate;
+    request.keep[1].name = Some("goal: 1/0".into());
+    let folder = fixture.dir.path().join("clips");
+    request.destination = CutDestination::Folder {
+        path: folder.to_string_lossy().into_owned(),
+    };
+
+    let report = fixture.cut(&request);
+
+    let lengths: Vec<f64> = report
+        .outputs
+        .iter()
+        .map(|output| SourceInfo::read(&fixture.tools, output).unwrap().duration)
+        .collect();
+    for (length, expected) in lengths.iter().zip([4.0, 3.0, 4.0]) {
+        assert!((length - expected).abs() < 0.25, "{lengths:?}");
+    }
+    assert_eq!(report.outputs[0].file_name().unwrap(), "match_01.mp4");
+    assert_eq!(report.outputs[2].file_name().unwrap(), "match_03.mp4");
+    assert_eq!(fs::read_dir(&folder).unwrap().count(), 3);
+}
+
+fn exact(audio: AudioMode) -> CutPrecision {
+    CutPrecision::Exact {
+        video: Box::new(VideoSettings {
+            codec: VideoCodec::H264,
+            speed_preset: "ultrafast".into(),
+            audio,
+            hardware_acceleration: HardwareAcceleration::Software,
+            ..VideoSettings::default()
+        }),
+    }
+}
+
+#[test]
+fn an_exact_cut_starts_where_it_was_asked() {
+    let Some(fixture) = two_audios("match.mp4") else {
+        return;
+    };
+    for (audio, tracks) in [
+        (AudioMode::Aac, 2),
+        (AudioMode::Copy, 2),
+        (AudioMode::Drop, 0),
+    ] {
+        for (pieces, expected) in [(TWO, 6.0), (&[(14.0, 25.0)][..], 11.0)] {
+            let mut request = fixture.request(pieces);
+            request.precision = exact(audio);
+            let output = &fixture.cut(&request).outputs[0];
+            let info = SourceInfo::read(&fixture.tools, output).unwrap();
+            assert!(
+                (info.duration - expected).abs() < 0.2,
+                "{audio:?} lasts {}",
+                info.duration
+            );
+            assert_eq!(Fixture::audio_tracks(&info), tracks);
+            fs::remove_file(output).unwrap();
+        }
+    }
+}
+
+/// Copying sound that MP4 cannot hold makes the batch settings fall back to
+/// AAC.
+#[test]
+fn an_exact_cut_uses_the_audio_fallback() {
+    let args = [
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            TESTSRC,
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=duration=30",
+        ][..],
+        H264,
+        &["-c:a", "wmav2"],
+    ]
+    .concat();
+    let Some(fixture) = Fixture::new("old.avi", &args) else {
+        return;
+    };
+    let mut request = fixture.request(&[(14.0, 20.0)]);
+    request.precision = exact(AudioMode::Copy);
+    let info = SourceInfo::read(&fixture.tools, &fixture.cut(&request).outputs[0]).unwrap();
+    assert_eq!(info.media.audio_codec.as_deref(), Some("aac"));
+}
+
+#[test]
+fn a_gap_without_a_keyframe_is_never_played_twice() {
+    let Some(fixture) = Fixture::plain("match.mp4") else {
+        return;
+    };
+    let report = fixture.cut(&fixture.request(&[(0.0, 4.0), (6.0, 15.0)]));
+    let info = SourceInfo::read(&fixture.tools, &report.outputs[0]).unwrap();
+    assert!((info.duration - 15.0).abs() < 0.25, "{}", info.duration);
+    assert_eq!(report.warnings, [CutWarning::GapKept]);
+
+    let error = fixture
+        .cut_with(&fixture.request(&[(6.0, 30.0)]), &|_| {})
+        .unwrap_err();
+    assert!(matches!(error, CutError::Unreliable(_)), "{error}");
+}
+
+#[test]
+fn replacing_keeps_the_original_file_in_the_backup_folder() {
+    let Some(fixture) = Fixture::plain("match.mp4") else {
+        return;
+    };
+    let before = fixture.hash();
+    let mut request = fixture.request(TWO);
+    request.destination = CutDestination::ReplaceOriginal { confirmed: false };
+    assert!(matches!(
+        fixture.cut_with(&request, &|_| {}).unwrap_err(),
+        CutError::InvalidRequest(_)
+    ));
+    assert_eq!(fixture.hash(), before);
+
+    request.destination = CutDestination::ReplaceOriginal { confirmed: true };
+    let report = fixture.cut(&request);
+
+    assert_eq!(report.outputs, std::slice::from_ref(&fixture.video));
+    assert_ne!(fixture.hash(), before);
+    fs::rename(report.backup.unwrap(), &fixture.video).unwrap();
+    assert_eq!(fixture.hash(), before);
+}
+
+/// Cancels at several moments: splitting, joining and right before the end.
+#[test]
+fn cancelling_leaves_no_trace() {
+    let Some(fixture) = Fixture::plain("match.mp4") else {
+        return;
+    };
+    let before = fixture.hash();
+    for precision in [CutPrecision::Keyframe, exact(AudioMode::Aac)] {
+        for moment in [0.0, 0.3, 0.6, 0.94] {
+            fixture.cancel.store(false, Ordering::Relaxed);
+            let mut request = fixture.request(TWO);
+            request.precision = precision.clone();
+            let error = fixture
+                .cut_with(&request, &|progress| {
+                    if progress >= moment {
+                        fixture.cancel.store(true, Ordering::Relaxed);
+                    }
+                })
+                .unwrap_err();
+            assert_eq!(error, CutError::Cancelled, "at {moment}");
+            assert_eq!(fixture.files(), ["match.mp4"]);
+            assert_eq!(fixture.hash(), before);
+        }
+    }
+}
+
+#[test]
+fn a_damaged_video_is_refused_without_a_trace() {
+    let Some(fixture) = Fixture::plain("match.mp4") else {
+        return;
+    };
+    // Rubbish over the pictures around 20 s, where the second piece starts.
+    let mut bytes = fs::read(&fixture.video).unwrap();
+    let (from, to) = (bytes.len() / 4, bytes.len() * 9 / 10);
+    for (index, byte) in bytes[from..to].iter_mut().enumerate() {
+        *byte = (index * 31 % 251) as u8;
+    }
+    fs::write(&fixture.video, &bytes).unwrap();
+    let before = fixture.hash();
+
+    let error = fixture
+        .cut_with(&fixture.request(TWO), &|_| {})
+        .unwrap_err();
+
+    assert!(matches!(error, CutError::Unreliable(_)), "{error:?}");
+    assert_eq!(fixture.files(), ["match.mp4"]);
+    assert_eq!(fixture.hash(), before);
+}
+
+#[test]
+fn progress_only_moves_forward() {
+    let Some(fixture) = Fixture::plain("match.mp4") else {
+        return;
+    };
+    let seen = RefCell::new(vec![0.0f32]);
+    fixture
+        .cut_with(&fixture.request(TWO), &|progress| {
+            seen.borrow_mut().push(progress)
+        })
+        .unwrap();
+    let seen = seen.into_inner();
+    assert!(seen.windows(2).all(|pair| pair[0] <= pair[1]), "{seen:?}");
+    assert_eq!(seen.last(), Some(&1.0));
+}
+
+#[test]
+fn keyframes_are_found_around_a_point_in_any_container() {
+    let Some(mut fixture) = Fixture::plain("a.mp4") else {
+        return;
+    };
+    for name in ["b.mkv", "c.mts", "d.mp4"] {
+        fixture = fixture.derive(name, &[], &[]);
+        for (at_ms, expected) in [(0, 0), (9_900, 0), (14_000, 10_000), (29_000, 20_000)] {
+            let found = keyframe_before(&fixture.video, at_ms).unwrap();
+            assert!(found.abs_diff(expected) <= 40, "{name}: {found} at {at_ms}");
+            assert_eq!(
+                keyframe_before(&fixture.video, found).unwrap(),
+                found,
+                "{name}"
+            );
+        }
+    }
+    assert_eq!(probe_media(&fixture.video).unwrap().duration_ms / 100, 300);
+}
+
+/// Removes three parts of a long video and compares the time with copying the
+/// result. Run it alone, with the disk idle:
+/// `QMO_LONG_VIDEO=<file> cargo test measure_long -- --ignored --nocapture`
+#[test]
+#[ignore = "needs a video of two hours in QMO_LONG_VIDEO"]
+fn measure_long_cut() {
+    let source = PathBuf::from(std::env::var_os("QMO_LONG_VIDEO").expect("QMO_LONG_VIDEO"));
+    let folder = tempfile::tempdir_in(source.parent().unwrap()).unwrap();
+    let tools = FfmpegTools::locate().unwrap();
+    let minutes = |start: u64, end: u64| KeepRange {
+        start_ms: start * 60_000 + 3_000,
+        end_ms: end * 60_000,
+        name: None,
+    };
+    // A match without the warm-up, half-time and what comes after.
+    let request = CutRequest {
+        source: source.to_string_lossy().into_owned(),
+        keep: vec![minutes(10, 55), minutes(70, 112)],
+        output: CutOutput::Joined,
+        precision: CutPrecision::Keyframe,
+        destination: CutDestination::Folder {
+            path: folder.path().to_string_lossy().into_owned(),
+        },
+    };
+    let started = std::time::Instant::now();
+    let report = prepare(
+        &request,
+        &CutContext {
+            tools: &tools,
+            video_backends: &|| Ok(Vec::new()),
+            backup_dir: folder.path(),
+            cancel: &AtomicBool::new(false),
+            on_progress: &|_| {},
+        },
+    )
+    .and_then(PreparedCut::publish)
+    .unwrap();
+    let cut = started.elapsed();
+
+    let result = &report.outputs[0];
+    let started = std::time::Instant::now();
+    fs::copy(result, folder.path().join("copy.bin")).unwrap();
+    let copy = started.elapsed();
+    println!(
+        "source {} MB, result {} MB: cut {cut:.1?}, copy {copy:.1?}, ratio {:.2}",
+        fs::metadata(&source).unwrap().len() / 1_000_000,
+        fs::metadata(result).unwrap().len() / 1_000_000,
+        cut.as_secs_f64() / copy.as_secs_f64()
+    );
+}

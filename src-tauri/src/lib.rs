@@ -6,6 +6,7 @@
 mod batch;
 mod capabilities;
 mod commands;
+mod cut;
 mod error_log;
 mod fs_util;
 #[cfg(test)]
@@ -55,6 +56,8 @@ macro_rules! command_handler {
             $crate::commands::video::diagnose_media_file,
             $crate::commands::video::trim_current_video,
             $crate::commands::video::probe_video_duration,
+            $crate::commands::video::probe_media,
+            $crate::commands::video::keyframe_before,
             // Batch
             $crate::commands::batch::describe_media_paths,
             $crate::commands::batch::pick_media_files,

@@ -11,6 +11,8 @@ entries out of `Unreleased` and into a `## [x.y.z]` section.
   `gh-pages/` and linked from the README.
 - Added a "Detect again" button to the batch video settings, for when the
   graphics driver or FFmpeg has changed.
+- Added support for `.mts`, `.m2ts`, `.ts`, `.webm` and `.mpg` videos. Trimming a
+  camera stream saves it as `.mp4`, or as `.mkv` when MP4 cannot hold it.
 
 ### Changed
 
@@ -20,9 +22,17 @@ entries out of `Unreleased` and into a `## [x.y.z]` section.
   first time batch optimization is opened, all vendors at once, and the result
   is remembered until FFmpeg changes.
 - An interrupted batch job is restored after the window appears.
+- Trimming no longer copies the whole original first: it is moved to the backup
+  folder once the trimmed video has been checked.
+- A trimmed video starts at the keyframe before the marker, and the app says so
+  when that is noticeably earlier.
 
 ### Fixed
 
+- Trimming a video no longer leaves seconds of sound without a picture at the
+  start.
+- A trimmed video that is too long, out of sync or does not play is discarded
+  instead of replacing the original.
 - A video preview interrupted halfway is no longer reused as if it were
   complete.
 

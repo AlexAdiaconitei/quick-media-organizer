@@ -169,6 +169,8 @@ fn commands_that_touch_disk_or_spawn_processes_leave_the_main_thread() {
             json!({ "trimStart": 0.0, "trimEnd": 1.0 }),
         ),
         ("probe_video_duration", json!({ "path": missing })),
+        ("probe_media", json!({ "path": missing })),
+        ("keyframe_before", json!({ "path": missing, "atMs": 0 })),
         ("get_ffmpeg_capabilities", json!({})),
         ("redetect_ffmpeg_capabilities", json!({})),
         (
