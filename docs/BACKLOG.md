@@ -1,0 +1,585 @@
+# Backlog: workspaces, editor de clips y organización
+
+Fecha: 2026-12-24. Base revisada: `main` en `b2a40d7`.
+Prompt para ejecutarlo con agentes: [ORCHESTRATION-PROMPT.md](ORCHESTRATION-PROMPT.md).
+
+Los números de línea corresponden a `b2a40d7`. Si el código se ha movido, manda el
+nombre de la función.
+
+## 1. Qué se quiere conseguir
+
+1. Abrir la app y ver siempre lo mismo: splash breve y un menú con las carpetas ya
+   trabajadas. Sin parpadeos ni aperturas automáticas que a veces fallan.
+2. Quitar partes de un vídeo largo y obtener uno más corto. Caso guía: un partido de
+   2 h del que sobran calentamiento, media parte y pospartido.
+3. Sacar varios clips de un mismo vídeo.
+4. Hacer lo anterior arrastrando, viendo y ajustando sobre una línea de tiempo.
+5. Organizar carpetas con miles de elementos con cuadrícula, filtros, selección
+   múltiple y arrastre a carpetas.
+6. Que quede claro qué archivos escribe la app, dónde y por qué.
+
+## 2. Reglas para todas las tareas
+
+- **Nunca** `git push`, tags, releases ni PR. Todo es local. La regla
+  `.cursor/rules/git-release.mdc` (subir equivale a release) no se aplica aquí.
+- Cada tarea parte de la rama local `main`, no de `origin/main`, que se quedará atrás.
+- Commits con `git ofh commit -m "type(scope): subject"`: Conventional Commits, asunto de
+  72 caracteres como máximo y sin trailers de atribución. El hook global `commit-msg`
+  rechaza lo demás. No se usa `--no-verify` ni `OFH_SKIP`.
+- No se cambia la versión. Lo visible para el usuario va a `CHANGELOG.md`, en
+  `[Unreleased]`.
+- Todo texto de interfaz va en `en` y `es`. El backend devuelve claves, no frases.
+- No se usan archivos reales del usuario en pruebas, ni su
+  `%APPDATA%/com.ferranvidal.quick-media-organizer`. Desde F1 existe `QMO_DATA_DIR`.
+- Ninguna operación destruye el original sin copia recuperable. Se escribe a un temporal,
+  se verifica y se renombra.
+- Se conservan los atajos de teclado actuales, salvo lo que diga la tarea.
+
+### Comprobaciones obligatorias
+
+```text
+pnpm check
+pnpm test
+cargo fmt --all -- --check                    (en src-tauri)
+cargo clippy --all-targets -- -D warnings     (en src-tauri)
+cargo test                                    (en src-tauri)
+```
+
+Punto de partida en verde: 84 tests de Rust, 34 de Vitest y 20 de scripts. Las tareas con
+interfaz añaden capturas de los estados que tocan, en `en` y `es`, a 900×600 (tamaño
+mínimo de ventana) y a 1320×900.
+
+## 3. Hallazgos de la revisión
+
+**Medido** significa ejecutado en este equipo. **Código** significa deducido leyendo el
+código: la tarea debe reproducirlo con un test antes de corregirlo.
+
+### Arranque y workspaces
+
+| ID | Hallazgo | Evidencia |
+|---|---|---|
+| H1 | Las reglas parpadean al abrir porque `showWelcome` nace en `true` y solo se corrige cuando responde `get_app_settings`. | Código, `+page.svelte:62` y `:244` |
+| H2 | Las reglas vuelven en cada arranque si no se marca "No volver a mostrar". Pulsar "Empezar" no basta. | Código, `finishWelcome`, `+page.svelte:636` |
+| H3 | "A veces abre el último workspace y a veces no": se reabre `last_folder_path`, pero `open_folder` devuelve error si ya no queda media en la carpeta. Un álbum terminado, movido o en un disco desconectado acaba en un aviso y la pantalla vacía. | Código, `state.rs:106`, `+page.svelte:252` |
+| H4 | Abrir una carpeta que falla estropea la que estaba abierta: `open_folder` vacía deshacer, contadores y procesados antes de escanear. La siguiente acción guarda ese vacío en la sesión anterior y se pierde su historial. | Código, `state.rs:88-108` |
+| H5 | Los comandos síncronos de Tauri corren en el hilo principal. `BatchPanel` pide `get_ffmpeg_capabilities` al montarse, aunque esté cerrado. Son 3 consultas y hasta 9 codificaciones de prueba en serie, cada una con 15 s de límite. | Medido: unos 3 s sumados. Código: `BatchPanel.svelte`, `ensureInitialized` en `onMount` |
+| H6 | También bloquean la ventana `open_folder`, `resolve_video_preview`, `trim_current_video`, `check_ffmpeg`, `scan_folder_media`, `describe_media_paths` y `start_batch_job`. | Código, `commands.rs` |
+
+### Archivos y metadatos
+
+| ID | Hallazgo | Evidencia |
+|---|---|---|
+| H7 | El estado está repartido sin criterio visible: preferencias, checkpoints, logs y vídeos de previsualización en AppData; sesión y copias en `.quick-media-organizer/` dentro del álbum. En Windows el punto inicial no oculta la carpeta. | Código |
+| H8 | Las copias de `trim-backups/` y `batch-backups/` no se borran nunca, ni cuando su entrada sale del historial (límite de 100). Recortar un vídeo de 5 GB deja 5 GB ocupados. | Código: no hay ninguna limpieza |
+| H9 | `session.json` guarda rutas absolutas. Mover el álbum o cambiar la letra de unidad rompe posición, procesados y deshacer. | Código, `models.rs`, `SessionData` |
+| H10 | `session.json` se reescribe entero en cada acción, incluido saltar, y los errores al guardar se descartan. | Código, `persist_session_best_effort` |
+| H11 | Un `session.json` corrupto se ignora sin copia ni aviso. `settings.json` sí la guarda. | Código, `session.rs`, `load_session` |
+| H12 | La caché de previsualización está en AppData Roaming y no en la carpeta de caché local. | Código, `commands.rs:268` |
+
+### Vídeo
+
+| ID | Hallazgo | Evidencia |
+|---|---|---|
+| H13 | **El recorte actual puede dejar segundos de audio sin imagen.** `trim_lossless` pone `-ss` después de `-i` con `-c copy`, así que se descarta el vídeo hasta el siguiente keyframe pero no el audio. | Medido: con un keyframe cada 10 s, el vídeo empieza 6,02 s tarde |
+| H14 | Ese orden además obliga a leer el archivo desde el principio. | Medido, 4,6 GB: 9,5 s frente a 4,3 s con `-ss` antes de `-i` |
+| H15 | El recorte hace antes una copia completa del original, cuando bastaría renombrar en el mismo volumen. Todo ocurre con el mutex global tomado, sin progreso ni cancelación. | Medido: 11 s para copiar 4,6 GB |
+| H16 | Un vídeo no nativo (`.mkv`, `.avi`) cuya copia de previsualización pese más de 1,5 GB nunca se ve: `prune_preview_cache` borra la que acaba de crear. | Código, `video.rs:701` |
+| H17 | La previsualización solo cambia el contenedor. Si WebView2 no puede decodificar el códec (por ejemplo HEVC sin la extensión), no hay alternativa dentro de la app. | Código, `resolve_video_preview` |
+| H18 | Solo hay un rango por vídeo, en una barra de unos 300 px. En un vídeo de 2 h cada píxel son 24 s. Los tiempos no muestran horas. | Código, `VideoTrimPanel.svelte` |
+| H19 | Mientras corre un lote no se puede organizar nada, aunque sean archivos distintos. | Código, `workspaceDisabled` |
+| H20 | No se aceptan `.mts`, `.m2ts`, `.ts`, `.webm` ni `.mpg`, habituales en cámaras. | Código, `media.rs:14` |
+
+### Organización
+
+| ID | Hallazgo | Evidencia |
+|---|---|---|
+| H21 | La carpeta destino se desactiva tras cada archivo y al saltar. La documentación dice que sigue activa hasta pulsar Esc. Hoy hace falta Ctrl+F para cada foto. | Código, `state.rs:426`, `:234`, `:250`; `organizing.mdx` |
+| H22 | La tecla `Supr` está documentada y no hace nada. | Código, `handleKeydown` |
+| H23 | `[` y `]` no funcionan con el foco en el nombre, que lo recupera en cada archivo, ni tras hacer clic en el vídeo. | Código, `handleKeydown` |
+| H24 | No hay vista general: solo se ve un elemento cada vez. No hay filtros, orden inverso, orden por tamaño ni selección múltiple. | Código |
+| H25 | La cuadrícula del lote carga las imágenes originales a tamaño completo, sin virtualizar, y los vídeos no tienen miniatura. | Código, `BatchSelectGrid.svelte` |
+| H26 | Abrir una carpeta recorre el árbol completo entre 2 y 4 veces. El escaneo recursivo entra en las carpetas ignoradas y descarta después. | Código, `media.rs`, `open_folder` |
+| H27 | Los vídeos no tienen fecha de captura, duración ni dimensiones, y se ordenan por fecha de modificación. | Código, `enrich_item_metadata` |
+| H28 | WebView2 no decodifica HEIC de serie, así que las fotos de iPhone pueden no verse en Windows. | Por confirmar en O1 |
+
+### Base del código
+
+| ID | Hallazgo |
+|---|---|
+| H29 | `+page.svelte` (1201 líneas), `app.css` (2182), `state.rs` (1214), `commands.rs` (1110) e `i18n.ts` (761) concentran casi todo. Dos tareas en paralelo chocarían siempre ahí. |
+| H30 | Dos instancias comparten AppData, y el puerto 1420 es fijo con `strictPort`. Dos agentes probando a la vez se pisarían, y también pisarían la app instalada. |
+
+## 4. Decisiones de diseño
+
+Son los valores por defecto acordados para poder trabajar sin parar. El usuario puede
+cambiarlos; un agente no.
+
+- **D1. Inicio.** La app abre siempre en Inicio, con los workspaces recientes. No reabre
+  una carpeta por su cuenta. `Enter` abre el último, que aparece seleccionado.
+- **D2. Estado centralizado.** Sesiones y registro de workspaces viven en AppData. Dentro
+  del álbum solo quedan cosas con motivo: `_deleted/` y copias de vídeos reemplazados,
+  que deben estar en el mismo volumen para poder renombrar en lugar de copiar.
+- **D3. No destructivo.** Quitar partes y sacar clips crean archivos nuevos. Reemplazar el
+  original es una opción explícita, con copia y deshacer.
+- **D4. Corte rápido por defecto.** Sin recodificar, con el inicio ajustado al keyframe
+  anterior. La interfaz enseña el punto real. "Corte exacto" recodifica y es opcional.
+- **D5. Un solo modelo.** Quitar partes y sacar clips usan la misma lista de segmentos.
+  Cambia la salida: un archivo unido o varios.
+- **D6. Un solo sistema de trabajos.** Convertir y cortar comparten cola, progreso,
+  cancelación y reanudación.
+
+### 4.1 Archivos en disco
+
+```text
+<app_data_dir>/                       (Roaming en Windows)
+  settings.json                       preferencias, con schema_version
+  workspaces.json                     registro: id, ruta, nombre, fechas, fijado, resumen
+  workspaces/<id>/session.json        cola, deshacer y contadores; rutas relativas
+  workspaces/<id>/edits/<hash>.json   ediciones de vídeo sin exportar
+  jobs/                               checkpoints de trabajos
+  logs/
+<app_cache_dir>/                      (Local en Windows; se puede borrar entera)
+  previews/  thumbnails/  filmstrips/  capabilities.json
+<álbum>/
+  _deleted/                           papelera visible, solo si se borra algo
+  .quick-media-organizer/backups/     solo si se reemplaza un original; oculta en Windows
+```
+
+### 4.2 Método de corte
+
+Se probaron cuatro formas con ffmpeg 9.0 y H.264 con B-frames, un keyframe cada 10 s:
+
+| Método | Resultado |
+|---|---|
+| `-i` y luego `-ss` (actual) | Vídeo 6 s tarde respecto al audio |
+| Demuxer `concat` con `inpoint`/`outpoint`, una pasada | Avisos de DTS no monótono en la unión |
+| Segmentos `.ts` y `concat` | Sin avisos, pero `.ts` limita los códecs |
+| **Segmentos `.mkv` y `concat`** | **Sin avisos, sin huecos, duración correcta** |
+
+Método elegido para unir: por cada rango,
+`ffmpeg -ss <keyframe + 2 ms> -to <fin> -i <src> -c copy -avoid_negative_ts make_zero seg.mkv`,
+y después `-f concat -c copy` al contenedor final. Los 2 ms importan: sin ellos, ffmpeg
+puede saltar al keyframe anterior y añadir 10 s. Para clips separados se escribe cada
+rango directamente.
+
+Referencias medidas con un vídeo de 2 h y 4,6 GB: unir dos rangos (75 min, 2,9 GB) tardó
+17 s con segmentos en serie; localizar los keyframes cercanos a un punto, 0,13 s; leer
+los de todo el archivo, 5 s. Por eso solo se consultan alrededor de cada corte. NVENC
+recodificó 60 s de 720p en 4,9 s. Son datos de un vídeo sintético y con otros procesos en
+marcha: sirven de orden de magnitud, no de objetivo exacto.
+
+### 4.3 Contrato compartido
+
+V1 lo implementa y V2, V3, V4 y V5 lo consumen. Si hay que cambiarlo, lo decide el
+coordinador y avisa a las tareas afectadas.
+
+```rust
+pub struct KeepRange { pub start_ms: u64, pub end_ms: u64, pub name: Option<String> }
+pub enum CutOutput { Joined, Separate }
+pub enum CutPrecision {
+    Keyframe,                              // -c copy
+    Exact { video: Box<VideoSettings> },   // recodifica; permite cortar y comprimir a la vez
+}
+pub enum CutDestination {
+    Sibling,                               // junto al original, nombre libre
+    Folder { path: String },
+    ReplaceOriginal { confirmed: bool },   // solo con Joined
+}
+pub struct CutRequest {
+    pub source: String,
+    pub keep: Vec<KeepRange>,              // siempre lo que se CONSERVA, en orden y sin solapes
+    pub output: CutOutput,
+    pub precision: CutPrecision,
+    pub destination: CutDestination,
+}
+pub struct MediaProbe {
+    pub duration_ms: u64, pub width: u32, pub height: u32, pub fps: f64,
+    pub video_codec: String, pub audio_codec: Option<String>,
+    pub rotation: i32, pub size_bytes: u64, pub captured_at: Option<String>,
+}
+// probe_media(path) -> MediaProbe
+// keyframe_before(path, at_ms) -> u64
+```
+
+## 5. Tareas
+
+Tamaño: S (un componente), M (varios archivos), L (varias capas).
+
+### Fase F: cimientos
+
+#### F1. Entorno aislado y pruebas de la app real (M)
+Depende de: nada. Resuelve: H30.
+
+- `QMO_DATA_DIR` redirige datos y caché. Todo el código obtiene esas rutas de un único
+  módulo `app_paths`, también `lib.rs`, `commands.rs`, el lote y los logs.
+- `pnpm dev` acepta `QMO_DEV_PORT` y lo aplica a Vite y a `devUrl`. Sin la variable, todo
+  sigue igual.
+- `scripts/make-fixtures.mjs` genera en una carpeta temporal: un álbum con cientos de
+  imágenes, vídeos cortos con keyframes separados 10 s, un `.mkv`, un vídeo sin audio, uno
+  rotado, uno HEVC, y con `--long` uno de 2 h.
+- Prueba e2e que abre el binario real en Windows y lo maneja con Playwright por CDP
+  (`WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=<puerto>`), con carpeta de
+  datos de WebView2 propia. Hay que comprobar que `WEBVIEW2_USER_DATA_FOLDER` surte efecto.
+  Si CDP no es viable, documentar la alternativa probada.
+
+Aceptación:
+- [ ] Dos instancias a la vez, con puertos y datos distintos, no se afectan.
+- [ ] Tras la e2e, el `settings.json` real no ha cambiado (comparar hash).
+- [ ] `pnpm test:e2e` abre un álbum de prueba y renombra un archivo.
+
+#### F2. Dividir el frontend (L)
+Depende de: nada. Resuelve: H29. Sin cambios visibles.
+
+- `+page.svelte` queda como contenedor: decide la vista (`home`, `workspace`, `editor`) y
+  monta diálogos globales. El estado pasa a módulos `.svelte.ts` por área: workspace,
+  preferencias, trabajos y avisos.
+- El teclado pasa a un registro de atajos por contexto, con tests, en lugar de una cadena
+  de `if`.
+- `app.css` conserva variables y estilos base. El resto va a `src/lib/styles/<área>.css` o
+  al componente. Se eliminan las reglas duplicadas, como `.modal-backdrop`.
+- `i18n.ts` se divide en `src/lib/i18n/<área>.ts` con la misma API. Un test comprueba que
+  `en` y `es` tienen las mismas claves.
+
+Aceptación:
+- [ ] Las capturas de `pnpm capture-screenshots` antes y después son equivalentes.
+- [ ] Ningún archivo nuevo supera 400 líneas y `+page.svelte` baja de 300.
+
+#### F3. Dividir el backend y sacar trabajo del hilo principal (L)
+Depende de: nada. Resuelve: H5, H6.
+
+- `commands.rs` pasa a `commands/{workspace,organize,video,batch,settings,system}.rs`. El
+  registro de comandos en `lib.rs` queda agrupado por módulo.
+- Todo comando que toque disco o lance procesos es asíncrono con `spawn_blocking`. Ningún
+  proceso ffmpeg corre con el mutex de `AppState` tomado.
+- Las capacidades de ffmpeg se detectan solo cuando alguien las necesita, en paralelo por
+  fabricante y con el resultado en `capabilities.json`. La clave incluye ruta, tamaño,
+  fecha y versión de ffmpeg. Hay un botón "Volver a detectar".
+- `resume_interrupted_batch_job` no retrasa la primera imagen de la ventana.
+
+Aceptación:
+- [ ] Un test prueba que otro comando responde mientras corre una operación lenta.
+- [ ] Un arranque normal no lanza ninguna codificación de prueba.
+- [ ] Los nombres de comandos y sus respuestas no cambian.
+
+### Fase S: workspaces y almacenamiento
+
+#### S1. Almacenamiento central y registro de workspaces (L)
+Depende de: F1, F3. Resuelve: H3, H4, H7, H9, H10, H11, H12.
+
+- Módulo `storage` con el árbol de 4.1, `schema_version`, escritura atómica y copia
+  `.corrupt` para cualquier JSON ilegible, con aviso al usuario.
+- `workspaces.json`: identificador estable, ruta, nombre editable, última apertura, fijado
+  y resumen (total, pendientes, estadísticas).
+- La sesión guarda rutas relativas a la raíz. "Localizar carpeta…" solo cambia la raíz.
+- Abrir es atómico: se prepara el estado nuevo aparte y se sustituye al final. Si falla, el
+  workspace abierto queda intacto en memoria y en disco.
+- Una carpeta sin elementos pendientes se abre como terminada, no como error. Una que no
+  existe devuelve "no disponible".
+- Migración desde `.quick-media-organizer/session.json` y `.quick-photo-organizer/`:
+  importar, verificar releyendo y solo entonces borrar el JSON antiguo. Las copias que
+  todavía usa el historial no se mueven. Si se interrumpe, se puede repetir.
+- `last_folder_path` y las carpetas con sesión conocida alimentan el registro la primera vez.
+- Guardado agrupado (unos 300 ms) para saltar; inmediato para acciones que mueven archivos,
+  y siempre al cerrar. Un fallo al guardar se muestra.
+- Comandos: `get_bootstrap`, `list_workspaces`, `open_workspace`, `add_workspace`,
+  `update_workspace`, `remove_workspace`, `relocate_workspace`, `close_workspace`.
+- `remove_workspace` quita la entrada y su sesión. Nunca borra media.
+
+Aceptación:
+- [ ] Test de H4: abrir una carpeta vacía o inexistente conserva el historial de la anterior.
+- [ ] Test de migración con una sesión real de 0.2.0 y con una de `.quick-photo-organizer`.
+- [ ] Test de deshacer tras mover el álbum y relocalizarlo.
+- [ ] Abrir y organizar sin borrar ni reemplazar no crea nada dentro del álbum.
+
+#### S2. Splash, Inicio y primera ejecución (L)
+Depende de: F2, S1. Resuelve: H1, H2, H3.
+
+- Splash en `app.html` con HTML y CSS en línea: logo y spinner desde la primera imagen, con
+  el color de fondo fijado también en `tauri.conf.json` para que no haya un destello blanco.
+  Se retira cuando responde `get_bootstrap`. Sin duración mínima artificial. Respeta
+  `prefers-reduced-motion`. A los 10 s ofrece reintentar y ver el registro.
+- Nada se dibuja antes de tener el bootstrap: ni reglas ni pantalla vacía.
+- Inicio: lista de workspaces con miniatura, nombre, ruta, última apertura y progreso.
+  Acciones: abrir, añadir carpeta, fijar, renombrar, mostrar en el explorador, localizar y
+  quitar de la lista. Con muchos, buscador.
+- Se puede soltar una carpeta sobre Inicio para añadirla.
+- Estados: sin workspaces, carpeta no disponible, terminada, cargando y trabajo interrumpido.
+- Las reglas salen una única vez, solo si no hay workspaces ni se vieron antes. Cualquier
+  forma de cerrarlas cuenta. Después están en Ayuda.
+- Desde un workspace siempre hay una vuelta visible a Inicio.
+- Teclado completo: flechas, `Enter`, `Supr` para quitar con confirmación.
+
+Aceptación:
+- [ ] Una e2e graba el arranque con workspaces y comprueba que las reglas no aparecen en
+      ningún momento.
+- [ ] Diez arranques seguidos terminan en Inicio.
+- [ ] Desconectar la carpeta muestra "no disponible" y ofrece localizarla.
+
+#### S3. Copias y espacio en disco (M)
+Depende de: S1, V1. Resuelve: H8.
+
+- Al caducar una entrada del historial, su copia queda huérfana. Se listan las huérfanas y se
+  borran solo cuando el usuario lo pide, con el tamaño a la vista.
+- Panel "Almacenamiento" en Opciones: qué guarda la app, dónde, cuánto ocupa, abrir carpeta,
+  vaciar caché y borrar copias. Avisa de que borrar copias impide deshacer.
+- La carpeta oculta lleva el atributo de oculta en Windows y se borra al quedar vacía.
+- Al arrancar se retiran temporales propios abandonados (`.trim-tmp-`, `.qmo-tmp-`). Los
+  `.qmo-replacing-` y `.qmo-undo-` pueden ser la única copia de un original: se ofrecen para
+  recuperar y no se borran solos.
+
+Aceptación:
+- [ ] Un test demuestra que nunca se borra una copia citada por el historial.
+- [ ] Un test simula un cierre a mitad de reemplazo y recupera el original.
+
+### Fase V: vídeo
+
+#### V1. Motor de corte (L)
+Depende de: F3. Resuelve: H13, H14, H15, H20.
+
+- Módulo `cut/` con partes puras (normalizar rangos, complemento, plan, argumentos) y
+  ejecución separada, siguiendo 4.2 y 4.3.
+- Antes de empezar: espacio libre suficiente para segmentos y resultado, y rangos válidos.
+  Los segmentos temporales van en el volumen de destino.
+- Conserva todas las pistas de audio, subtítulos compatibles, rotación, metadatos y fechas.
+  Las pistas de datos que el contenedor no admite se descartan con aviso, sin fallar.
+- `Exact` recodifica con los ajustes y las alternativas GPU, CPU y AAC de `video_backend`.
+- Verificación antes de publicar el resultado: duración esperada con tolerancia de un
+  keyframe por unión, inicio de audio y vídeo alineado, y decodificación de una ventana
+  alrededor de cada unión. Si la copia rápida no la pasa, ofrece el modo exacto. No publica
+  un archivo dudoso.
+- `trim_current_video` pasa a usar este motor. Para reemplazar, el original se renombra a la
+  carpeta de copias, sin copiarlo, y el deshacer sigue funcionando.
+- Añade `.mts`, `.m2ts`, `.ts`, `.webm` y `.mpg`, con salida a un contenedor compatible.
+
+Aceptación:
+- [ ] Un test falla con el `trim_lossless` actual y pasa con el nuevo: desfase entre audio y
+      vídeo menor de 100 ms en un corte lejos de un keyframe.
+- [ ] Tests reales con ffmpeg: 2 y 5 rangos, H.264 con B-frames, HEVC, sin audio, dos
+      audios, rotado, `.mkv` y `.mts`.
+- [ ] Cancelar o fallar no deja temporales y el original conserva su hash.
+- [ ] Con el vídeo de 2 h, quitar tres partes en modo rápido tarda como mucho el triple que
+      copiar el resultado en ese disco. Se anotan ambos tiempos.
+
+#### V2. Cola de trabajos única (L)
+Depende de: V1. Resuelve: H19, D6.
+
+- El runner del lote se generaliza a trabajos `Convert` y `Cut`, con cola. Se conservan
+  checkpoints, reanudación, límite de una codificación GPU y registro de deshacer.
+- Un checkpoint en curso de 0.2.0 se sigue pudiendo leer.
+- Solo se bloquean los archivos que usa un trabajo. El resto se puede organizar mientras
+  tanto. Tocar uno en uso devuelve un mensaje claro.
+- Un corte interrumpido vuelve a empezar desde el principio, limpiando sus temporales.
+- Cada trabajo informa de porcentaje, velocidad y tiempo restante.
+- Al terminar, los archivos nuevos entran en la cola del workspace sin perder la posición.
+
+Aceptación:
+- [ ] Test: renombrar otro archivo funciona durante un trabajo; el que está en uso se rechaza.
+- [ ] Test: dos trabajos se ejecutan en orden y cancelar uno no afecta al otro.
+- [ ] Los tests del lote siguen pasando.
+
+#### V3. Línea de tiempo (L)
+Depende de: F2. Resuelve: H18.
+
+- Lógica pura en `src/lib/editor/`, con tests: segmentos, dividir, borrar, unir, ajustar
+  bordes sin solapes, complemento, deshacer y rehacer, y conversión de tiempo a píxeles.
+- Componente `Timeline`: segmentos con tiradores arrastrables, cursor, regla en `h:mm:ss`,
+  zoom con rueda centrado en el puntero, desplazamiento, minimapa y ajuste magnético a
+  cursor, bordes y keyframe. Mientras se arrastra, el vídeo muestra ese fotograma.
+- Precisión de un fotograma en un vídeo de 2 h, combinando zoom, campo de tiempo editable y
+  teclas.
+- Teclado: espacio, `J` `K` `L`, flechas (fotograma), `Mayús`+flechas (1 s), `I` `O` para
+  entrada y salida, `S` para dividir, `Supr` para quitar, Ctrl+Z y Ctrl+Mayús+Z.
+- Accesible: tiradores enfocables, con nombre y valor, y ajustables con flechas.
+- Se desarrolla con datos de demostración, sin depender del backend.
+
+Aceptación:
+- [ ] Tests de la lógica, incluidos bordes, rangos mínimos y 50 segmentos.
+- [ ] Prueba de Playwright con arrastre, zoom, división y deshacer.
+- [ ] Arrastrar en un vídeo de 2 h con 50 segmentos no baja de 50 fps.
+
+#### V4. Editor: quitar partes (L)
+Depende de: S1, V1, V2, V3. Resuelve: D3, D4.
+
+- Vista de editor a pantalla completa, desde el workspace (`E`), la cuadrícula o Inicio con
+  "Editar un vídeo…" sin crear un workspace.
+- Flujo del partido en pocos pasos: ir al inicio, marcar, ir al final, quitar; repetir.
+  Lo quitado queda atenuado y se puede recuperar con un clic.
+- Lista de partes con inicio, fin y duración editables, y resumen: duración original, final,
+  tamaño estimado y número de partes.
+- "Ver resultado" reproduce saltando lo quitado, sin exportar.
+- En modo rápido se marca el punto real del keyframe y la diferencia, por ejemplo
+  "empieza 1,8 s antes".
+- Exportar: nombre, destino, rápido o exacto, y opción de comprimir a la vez con los presets
+  del lote. Reemplazar el original pide confirmación.
+- La edición sin exportar se guarda sola y se recupera al volver. Si el archivo cambió, se
+  avisa.
+- El recorte simple del panel lateral sigue disponible para ajustes rápidos y ofrece "Abrir
+  en el editor".
+
+Aceptación:
+- [ ] E2E con el vídeo largo: quitar tres partes, exportar y comprobar duración, sincronía y
+      hash intacto del original.
+- [ ] Cerrar la app a mitad de edición y recuperarla.
+- [ ] "Ver resultado" no enseña ningún fragmento quitado más de 150 ms.
+
+#### V5. Editor: varios clips (M)
+Depende de: V4.
+
+- Modo "Sacar clips" sobre la misma línea de tiempo. Aquí los rangos pueden solaparse, así
+  que se guardan como lista propia y se exportan uno a uno con el motor de V1.
+- Crear con entrada y salida, o arrastrando en la línea de tiempo. Duplicar, reordenar,
+  renombrar y reproducir cada clip.
+- Nombre automático `<vídeo>_01`, plantilla editable y sin sobrescribir nunca.
+- Exportar todos, los seleccionados, o unirlos en un único resumen en el orden de la lista.
+- Progreso por clip. Si uno falla, los demás terminan y se puede reintentar.
+
+Aceptación:
+- [ ] E2E: cinco clips con dos solapados, nombres y duraciones correctos.
+- [ ] E2E: unir tres clips en un orden distinto al original.
+
+El orden de `keep` en 4.3 es ascendente para quitar partes. Para unir clips reordenados o
+solapados, V5 amplía el contrato con una bandera explícita y sus tests.
+
+#### V6. Previsualización de vídeos largos (L)
+Depende de: F3, S1. Resuelve: H16, H17.
+
+- Orden de intentos: original, cambio de contenedor y versión ligera a 540p. El paso al
+  siguiente es automático si WebView2 no reproduce el anterior.
+- La versión ligera se genera en segundo plano con progreso, cancelación y GPU si existe.
+  Se empieza a ver antes de terminar si es viable; si no, se explica la espera.
+- La limpieza de caché nunca borra lo que está en uso ni lo recién creado. El límite es
+  configurable y se comprueba el espacio libre.
+- Tira de fotogramas para la línea de tiempo: unas 40 miniaturas con búsqueda rápida, poca
+  concurrencia y cancelación al cambiar de vídeo.
+- Forma de onda bajo demanda, en segundo plano y guardada en caché.
+
+Aceptación:
+- [ ] Test de H16: un archivo mayor que el límite sigue existiendo tras la limpieza.
+- [ ] En el vídeo de 2 h, la primera imagen sale en menos de 1 s y la tira en menos de 10 s.
+- [ ] Un HEVC se ve en una máquina sin la extensión. Si no se puede probar, se dice.
+
+### Fase O: organización
+
+#### O1. Miniaturas y metadatos (L)
+Depende de: F1, F3. Resuelve: H25, H26, H27, H28.
+
+- Servicio de miniaturas en `app_cache_dir`, con clave de ruta, tamaño y fecha. Prioriza lo
+  visible, cancela lo que deja de verse y limita la concurrencia.
+- Imágenes, HEIC y vídeos. Respeta la orientación EXIF.
+- Confirmar H28 en Windows. Si se cumple, la vista grande usa un JPEG en caché.
+- Fecha de captura, duración y dimensiones de los vídeos, leídas en segundo plano.
+- Un único recorrido del árbol por apertura, sin entrar en carpetas ignoradas.
+
+Aceptación:
+- [ ] Un test cuenta un solo recorrido por apertura.
+- [ ] Con 5.000 archivos se ve la primera pantalla sin esperar a todos los metadatos. Se
+      anotan tiempos antes y después.
+
+#### O2. Cuadrícula de exploración (L)
+Depende de: F2, S1, O1. Resuelve: H24.
+
+- Cambio entre Revisar (uno a uno, como hoy) y Cuadrícula con `G`, conservando posición.
+- Cuadrícula virtualizada con tamaño de miniatura ajustable.
+- Filtros: fotos, vídeos, Live Photos, pendientes y procesados. Búsqueda por nombre.
+- Orden por captura, nombre, modificación, tamaño y duración, ascendente o descendente.
+  Los nombres se ordenan de forma natural: `IMG_2` antes que `IMG_10`.
+- Separadores por día al ordenar por fecha.
+- Selección con clic, Ctrl, Mayús, recuadro y teclado. `Enter` abre en Revisar.
+- El lote reutiliza esta cuadrícula y se elimina `BatchSelectGrid`.
+
+Aceptación:
+- [ ] Con 5.000 elementos, menos de 300 miniaturas en el DOM y desplazamiento a 50 fps o más.
+- [ ] Filtrar u ordenar no cambia qué archivo recibe una acción. Hay un test.
+
+#### O3. Acciones en bloque y arrastre (L)
+Depende de: O2. Resuelve: D3.
+
+- Panel de carpetas con árbol, favoritas y recientes. Se arrastra la selección a una carpeta.
+- Mover, borrar y renombrar en bloque con contador, con vista previa de los nombres.
+- Un bloque es una sola entrada de deshacer. Si falla a la mitad, se revierte entero.
+- Enviar la selección a optimizar o un vídeo al editor.
+- Las parejas de Live Photo nunca se separan.
+- Teclas `1` a `9` para mover a las carpetas favoritas cuando no se escribe.
+
+Aceptación:
+- [ ] Test: mover 200 archivos y deshacer deja nombres, rutas y fechas idénticos.
+- [ ] Test: un fallo en el archivo 50 deja todo como estaba.
+- [ ] Prueba de arrastre con Playwright y alternativa completa por teclado.
+
+#### O4. Flujo de teclado al revisar (S)
+Depende de: F2, F3. Resuelve: H21, H22, H23.
+
+- La carpeta destino sigue activa hasta `Esc` o cambiarla, también al saltar.
+- `Supr` manda a `_deleted/` cuando no se está escribiendo.
+- `[` y `]` funcionan con el foco en el vídeo. En el campo de nombre se escriben como texto,
+  así que se añaden `Alt+[` y `Alt+]`, válidos en cualquier foco. Comprobar teclado español.
+- Dos pulsaciones rápidas de flecha no pueden dejar en pantalla un archivo distinto del que
+  tiene activo el backend.
+
+Aceptación:
+- [ ] Tests de Rust para la carpeta persistente y del registro de atajos para lo demás.
+- [ ] La ayuda, la barra de atajos y `gh-pages/content/docs/keyboard.mdx` coinciden.
+
+### Fase U: acabado
+
+#### U1. Interfaz de trabajos y coherencia visual (L)
+Depende de: V4, O2.
+
+- Indicador global de trabajos, visible en cualquier vista, con detalle, cancelar, reintentar
+  y abrir resultado.
+- El lote deja de ser un diálogo de tres pasos que bloquea: misma selección, ajustes y cola.
+- Un sistema común de botones, diálogos, avisos y estados vacíos. Los errores permanecen
+  hasta cerrarlos y dicen qué hacer.
+- La barra de atajos muestra solo lo útil en el contexto y se puede plegar.
+- Accesibilidad: foco atrapado y devuelto en diálogos, contraste AA, foco visible y
+  movimiento reducido.
+- Se mantiene la identidad oscura y sobria actual. No es un rediseño de marca.
+
+Aceptación:
+- [ ] Capturas de todas las vistas y estados en `en` y `es`, sin texto cortado a 900×600.
+- [ ] axe sin errores graves en Inicio, Revisar, Cuadrícula, Editor y Lote.
+
+#### U2. Documentación y verificación final (M)
+Depende de: todas.
+
+- README en ambos idiomas, `gh-pages/content/docs`, capturas y `CHANGELOG.md`. `safety.mdx`
+  describe el árbol real de 4.1.
+- Recorrido completo con el binario de release: primera ejecución, migración desde 0.2.0,
+  partido de 2 h, cinco clips, 5.000 fotos y lote con cierre a mitad.
+- Tabla de tiempos antes y después.
+- Informe final con lo no verificado, en particular macOS y Linux.
+
+Aceptación:
+- [ ] Todas las comprobaciones en verde sobre `main`, y `pnpm tauri build --no-bundle` con
+      `pnpm smoke:startup`.
+- [ ] `git rev-parse origin/main` sigue siendo `b2a40d7`.
+
+## 6. Orden
+
+| Oleada | Tareas en paralelo | Motivo |
+|---|---|---|
+| 1 | F1, F2, F3 | Cimientos. F1 y F3 tocan `lib.rs`: se integra antes F3 y F1 se actualiza |
+| 2 | S1, V1, V3, O4 | Áreas separadas |
+| 3 | S2, V2, V6, O1 | S1 y V1 ya integradas |
+| 4 | V4, O2, S3 | |
+| 5 | V5, O3 | |
+| 6 | U1 | Toca todas las vistas |
+| 7 | U2 | |
+
+Camino crítico: F3, V1, V2, V4, V5, U1, U2. Si hay que recortar, lo último en entrar es la
+forma de onda (V6), los atajos `1` a `9` (O3) y la unión de clips reordenados (V5).
+
+## 7. Riesgos
+
+| Riesgo | Qué hacer |
+|---|---|
+| La migración pierde historial | Revisión independiente de S1, prueba con sesiones 0.2.0 y borrar solo tras verificar |
+| La copia rápida falla con cámaras concretas | Verificar cada resultado y ofrecer modo exacto |
+| Conflictos entre ramas | F2 y F3 antes que nada; una sola integración cada vez |
+| Disco lleno | `target/` ocupa 4,6 GB por worktree y quedan unos 66 GB en C: y D:. Máximo 4 worktrees vivos y borrar los integrados |
+| Solo se prueba en Windows | Decirlo en el informe. El código específico lleva `cfg` y tests puros |
+
+## 8. Fuera de alcance
+
+Transiciones, títulos, varias pistas, música, detección automática de jugadas, sincronización
+en la nube, publicación de versiones y cualquier push.
