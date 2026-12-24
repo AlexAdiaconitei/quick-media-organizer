@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { format, isLocale, messages, t } from "./i18n";
+import { areas, format, isLocale, messages, t } from "./index";
 
 /// Walks a message table and yields every leaf as a dotted key.
 function keysOf(table: unknown, prefix = ""): string[] {
@@ -18,6 +18,23 @@ describe("message tables", () => {
 
     expect(spanish.filter((key) => !english.includes(key))).toEqual([]);
     expect(english.filter((key) => !spanish.includes(key))).toEqual([]);
+  });
+
+  /// The areas are merged with a spread, where a repeated name would silently
+  /// replace the whole group declared by another file.
+  it("never declare the same top-level key in two areas", () => {
+    for (const locale of ["en", "es"] as const) {
+      const names = Object.values(areas).flatMap((area) => Object.keys(area[locale]));
+      expect(names.filter((name, index) => names.indexOf(name) !== index)).toEqual([]);
+    }
+  });
+
+  it("cover the same keys in every language, area by area", () => {
+    for (const [name, area] of Object.entries(areas)) {
+      expect(keysOf(area.es).sort(), `keys differ in i18n/${name}.ts`).toEqual(
+        keysOf(area.en).sort(),
+      );
+    }
   });
 
   it("use the same placeholders in every language", () => {

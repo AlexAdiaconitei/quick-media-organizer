@@ -1,0 +1,58 @@
+export const shortcuts = {
+  en: {
+    shortcuts: {
+      enter: "Save",
+      enterTrimSave: "Trim + save",
+      folder: "Folder",
+      delete: "Delete",
+      space: "Skip",
+      nav: "Navigate",
+      prev: "Previous",
+      next: "Next",
+      undo: "Undo",
+      info: "Info",
+      options: "Options",
+      help: "Help",
+    },
+    hints: {
+      enter: "Enter save",
+      enterTrimSave: "Enter trim + save",
+      folder: "Ctrl+F folder",
+      delete: "Ctrl+D delete",
+    },
+    help: {
+      title: "Keyboard shortcuts",
+      faqDeleted: "Ctrl+D moves files to _deleted/ inside the album (not the system Trash). Use Ctrl+Z to undo.",
+      faqDates: "Original EXIF dates and file timestamps are preserved.",
+      modifierHint: "On Mac use ⌘ instead of Ctrl. Modifier shortcuts work while typing a name.",
+    },
+  },
+  es: {
+    shortcuts: {
+      enter: "Guardar",
+      enterTrimSave: "Recortar + guardar",
+      folder: "Carpeta",
+      delete: "Eliminar",
+      space: "Saltar",
+      nav: "Navegar",
+      prev: "Anterior",
+      next: "Siguiente",
+      undo: "Deshacer",
+      info: "Info",
+      options: "Opciones",
+      help: "Ayuda",
+    },
+    hints: {
+      enter: "Enter guardar",
+      enterTrimSave: "Enter recortar + guardar",
+      folder: "Ctrl+F carpeta",
+      delete: "Ctrl+D eliminar",
+    },
+    help: {
+      title: "Atajos de teclado",
+      faqDeleted: "Ctrl+D mueve archivos a _deleted/ dentro del álbum (no a la Papelera del sistema). Usa Ctrl+Z para deshacer.",
+      faqDates: "Se conservan las fechas EXIF y las fechas originales del archivo.",
+      modifierHint: "En Mac usa ⌘ en lugar de Ctrl. Los atajos con modificador funcionan mientras escribes.",
+    },
+  },
+} as const;
