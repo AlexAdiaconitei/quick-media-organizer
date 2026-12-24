@@ -2763,6 +2763,7 @@ dependencies = [
  "tauri-plugin-updater",
  "tempfile",
  "walkdir",
+ "winapi-util",
 ]
 
 [[package]]

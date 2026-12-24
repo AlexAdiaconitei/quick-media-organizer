@@ -12,14 +12,20 @@ use crate::rename::{
     extensions_for_paths, resolve_group_names, resolve_group_original_names,
     resolve_group_trash_names, sanitize_with_feedback,
 };
-use crate::session::{load_app_settings, load_session, save_app_settings, save_session};
+use crate::storage::json::SCHEMA_VERSION;
+use crate::storage::{Snapshot, Storage, WorkspaceId, WorkspaceSummary, UNAVAILABLE};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 const MAX_UNDO: usize = 100;
 
 pub struct AppState {
+    pub storage: Arc<Storage>,
+    pub workspace_id: Option<WorkspaceId>,
+    /// Goes up with every request to open or close, so that a slow one cannot
+    /// replace what was asked for later.
+    pub(crate) open_requests: u64,
     pub folder_path: Option<PathBuf>,
     pub items: Vec<MediaItem>,
     pub current_index: usize,
@@ -32,7 +38,8 @@ pub struct AppState {
     pub armed_folder: Option<String>,
     pub stats: SessionStats,
     pub app_settings: AppSettings,
-    pub app_data_dir: PathBuf,
+    /// Where the queue was, while its files are out of sight.
+    position_without_items: Vec<String>,
     undo_overflow_notified: bool,
     session_complete: bool,
     processed_paths: HashSet<String>,
@@ -45,8 +52,17 @@ pub struct AppState {
 
 impl AppState {
     pub fn new(app_data_dir: PathBuf) -> Self {
-        let app_settings = load_app_settings(&app_data_dir);
+        let storage = Arc::new(Storage::new(app_data_dir));
+        let app_settings = storage.load_settings();
+        storage.prepare_registry(app_settings.last_folder_path.as_deref());
+        Self::closed(storage, app_settings)
+    }
+
+    fn closed(storage: Arc<Storage>, app_settings: AppSettings) -> Self {
         Self {
+            storage,
+            workspace_id: None,
+            open_requests: 0,
             folder_path: None,
             items: Vec::new(),
             current_index: 0,
@@ -59,7 +75,7 @@ impl AppState {
             armed_folder: None,
             stats: SessionStats::default(),
             app_settings,
-            app_data_dir,
+            position_without_items: Vec::new(),
             undo_overflow_notified: false,
             session_complete: false,
             processed_paths: HashSet::new(),
@@ -71,103 +87,112 @@ impl AppState {
         }
     }
 
-    pub fn open_folder(&mut self, folder: PathBuf) -> Result<(), String> {
-        self.transient_session_reset = false;
-        self.transient_resume_from = None;
-        self.transient_subfolder_media = None;
+    /// Builds the state of a workspace without touching the one that is open.
+    /// `session` already has its paths under `folder`.
+    pub(crate) fn restore(
+        id: WorkspaceId,
+        folder: &Path,
+        session: Option<SessionData>,
+        storage: Arc<Storage>,
+    ) -> Result<Self, String> {
+        let mut state = Self::closed(storage, AppSettings::default());
+        state.workspace_id = Some(id);
+        state.folder_path = Some(folder.to_path_buf());
 
-        let session = load_session(&folder);
         let mut saved_paths: Vec<String> = Vec::new();
-
-        if let Some(session) = &session {
-            self.sort_mode = session.sort_mode;
-            self.scan_recursive = session.scan_recursive;
-            self.rename_mode = session.rename_mode;
-            saved_paths = session.current_item_paths.clone();
-        } else {
-            self.counter_map.clear();
-            self.undo_stack.clear();
-            self.stats = SessionStats::default();
-            self.current_index = 0;
-            self.armed_folder = None;
-            self.recent_folders.clear();
-            self.processed_paths.clear();
-        }
-
-        let mut items = scan_folder(&folder, self.scan_recursive)?;
-        if items.is_empty() && !self.scan_recursive {
-            let recursive_items = scan_folder(&folder, true)?;
-            if !recursive_items.is_empty() {
-                self.scan_recursive = true;
-                items = recursive_items;
-            }
-        }
-        if items.is_empty() {
-            return Err("No photos or videos found in this folder.".into());
-        }
-
-        let subfolder_media = count_root_subfolder_media(&folder);
-
+        let mut saved_index = 0;
         if let Some(session) = session {
-            self.counter_map = session.counter_map;
-            if session.stats.moved == 0 && !session.recent_folders.is_empty() {
-                // Sessions saved before recents were scoped per album could inherit
-                // another folder's list; drop them until the user saves here.
-                self.recent_folders.clear();
-            } else {
-                self.recent_folders = session.recent_folders;
+            state.sort_mode = session.sort_mode;
+            state.scan_recursive = session.scan_recursive;
+            state.rename_mode = session.rename_mode;
+            state.counter_map = session.counter_map;
+            // Sessions saved before recents were scoped per album could inherit
+            // another folder's list; drop them until the user saves here.
+            if session.stats.moved > 0 {
+                state.recent_folders = session.recent_folders;
             }
-            self.armed_folder = session.armed_folder;
-            self.undo_stack = session.undo_stack;
-            self.stats = session.stats;
-            self.processed_paths = session.processed_paths.into_iter().collect();
-            if saved_paths.is_empty() {
-                self.current_index = session.current_index.min(items.len().saturating_sub(1));
-            }
+            state.armed_folder = session.armed_folder;
+            state.undo_stack = session.undo_stack;
+            state.stats = session.stats;
+            state.processed_paths = session.processed_paths.into_iter().collect();
+            saved_index = session.current_index;
+            saved_paths = session.current_item_paths;
         }
 
-        prepare_sorted_items(&mut items, self.sort_mode);
-        if !saved_paths.is_empty() {
-            if let Some(idx) = self.find_item_index_by_paths(&saved_paths, &items) {
-                self.current_index = idx;
-            } else if let Some(idx) = session_index_fallback(&saved_paths, &items) {
-                self.current_index = idx;
-            } else {
-                // Last saved file is gone (renamed outside the app, deleted, etc.)
-                self.current_index = 0;
-                self.transient_session_reset = true;
-            }
+        let mut items = scan_album(folder, state.scan_recursive)?;
+        if items.is_empty() && !state.scan_recursive {
+            items = scan_album(folder, true)?;
+            state.scan_recursive = !items.is_empty();
+        }
+        prepare_sorted_items(&mut items, state.sort_mode);
+
+        if saved_paths.is_empty() {
+            state.current_index = saved_index.min(items.len().saturating_sub(1));
+        } else if items.is_empty() {
+            state.position_without_items = saved_paths;
+        } else if let Some(index) = state.find_item_index_by_paths(&saved_paths, &items) {
+            state.current_index = index;
+        } else {
+            // Last saved file is gone (renamed outside the app, deleted, etc.)
+            state.transient_session_reset = true;
         }
 
-        self.folder_path = Some(folder.clone());
-        self.items = items;
-        self.drop_legacy_undo_entries();
-        if let Some(item) = self.current_item() {
-            if self.is_item_processed(item) {
-                let start = (self.current_index + 1).min(self.items.len().saturating_sub(1));
-                if let Some(next) = self.find_next_unprocessed_from(start) {
-                    self.current_index = next;
-                } else if let Some(next) = self.find_next_unprocessed_from(0) {
-                    self.current_index = next;
-                }
-            }
+        state.items = items;
+        state.drop_legacy_undo_entries();
+        if state
+            .current_item()
+            .is_some_and(|item| state.is_item_processed(item))
+        {
+            let next = state
+                .find_next_unprocessed_from(state.current_index)
+                .or_else(|| state.find_next_unprocessed_from(0));
+            state.current_index = next.unwrap_or(state.current_index);
         }
+        state.session_complete = state.pending_items() == 0;
 
-        if !self.scan_recursive && subfolder_media > 0 {
-            self.transient_subfolder_media = Some(subfolder_media);
+        if !state.scan_recursive {
+            let subfolder_media = count_root_subfolder_media(folder);
+            state.transient_subfolder_media = (subfolder_media > 0).then_some(subfolder_media);
         }
-
-        if self.current_index > 0 && !self.transient_session_reset {
-            self.transient_resume_from = Some(self.current_index + 1);
+        if state.current_index > 0 && !state.transient_session_reset && !state.session_complete {
+            state.transient_resume_from = Some(state.current_index + 1);
         }
+        state.refresh_subfolders_cache();
+        Ok(state)
+    }
 
-        self.session_complete = false;
-        self.app_settings.last_folder_path = Some(folder.to_string_lossy().to_string());
-        save_app_settings(&self.app_data_dir, &self.app_settings)?;
-        self.subfolders_dirty = true;
-        self.refresh_subfolders_cache();
-        self.persist_session_best_effort();
-        Ok(())
+    /// Replaces what is open. The caller has saved it first.
+    pub(crate) fn replace_with(&mut self, mut next: Self) {
+        next.app_settings = std::mem::take(&mut self.app_settings);
+        next.open_requests = self.open_requests;
+        *self = next;
+    }
+
+    /// Leaves no workspace open. The caller has saved it first.
+    pub(crate) fn clear_workspace(&mut self) {
+        self.replace_with(Self::closed(
+            Arc::clone(&self.storage),
+            AppSettings::default(),
+        ));
+    }
+
+    /// Kept for 0.2.0, in case the user goes back to it. The folder is open by
+    /// now, so not being able to remember it is only worth a notice.
+    pub(crate) fn remember_last_folder(&mut self) {
+        self.app_settings.last_folder_path = self
+            .folder_path
+            .as_ref()
+            .map(|path| path.to_string_lossy().to_string());
+        if let Err(error) = self.storage.save_settings(&self.app_settings) {
+            eprintln!("[QMO] Could not remember the last folder: {error}");
+        }
+    }
+
+    fn pending_items(&self) -> usize {
+        self.items
+            .iter()
+            .filter(|item| !self.is_item_processed(item))
+            .count()
     }
 
     // Takes `&mut self` on purpose: rendering the state is also when the
@@ -188,6 +213,7 @@ impl AppState {
         }
 
         FrontendState {
+            workspace_id: self.workspace_id.as_ref().map(|id| id.as_str().to_string()),
             folder_path,
             current_index: self.current_index,
             total: self.items.len(),
@@ -231,7 +257,7 @@ impl AppState {
             if self.current_index as i32 >= len - 1 {
                 self.session_complete = true;
                 self.armed_folder = None;
-                self.persist_session_best_effort();
+                self.save_soon();
                 return Ok(());
             }
 
@@ -247,19 +273,19 @@ impl AppState {
 
         self.session_complete = false;
         self.armed_folder = None;
-        self.persist_session_best_effort();
+        self.save_soon();
         Ok(())
     }
 
     pub fn dismiss_session_complete(&mut self) -> Result<(), String> {
         self.session_complete = false;
-        self.persist_session_best_effort();
+        self.save_soon();
         Ok(())
     }
 
     pub fn restart_queue(&mut self) -> Result<(), String> {
         let folder = self.folder_path.clone().ok_or("No folder open")?;
-        self.items = scan_folder(&folder, self.scan_recursive)?;
+        self.items = scan_album(&folder, self.scan_recursive)?;
         prepare_sorted_items(&mut self.items, self.sort_mode);
         self.current_index = 0;
         self.session_complete = false;
@@ -268,7 +294,7 @@ impl AppState {
         self.counter_map.clear();
         self.processed_paths.clear();
         self.subfolders_dirty = true;
-        self.persist_session_best_effort();
+        self.save();
         Ok(())
     }
 
@@ -446,7 +472,7 @@ impl AppState {
             focus_paths,
             stat_kind: UndoStatKind::None,
         });
-        self.persist_session_best_effort();
+        self.save();
         self.ok("action.trimmed")
     }
 
@@ -541,7 +567,7 @@ impl AppState {
         }
         self.session_complete = false;
         self.apply_undo_to_queue(&action, &focus_paths, &moves);
-        self.persist_session_best_effort();
+        self.save();
         Ok(self.ok("action.undone"))
     }
 
@@ -678,7 +704,7 @@ impl AppState {
         });
         if already_registered {
             self.rescan_preserving_position(&focus_paths);
-            self.persist_session_best_effort();
+            self.save();
             return Ok(0);
         }
 
@@ -694,7 +720,7 @@ impl AppState {
             .map(|item| item.paths.clone())
             .unwrap_or_default();
         self.rescan_preserving_position(&current_paths);
-        self.persist_session_best_effort();
+        self.save();
         Ok(count)
     }
 
@@ -705,7 +731,7 @@ impl AppState {
             return;
         };
         let previous_index = self.current_index;
-        let Ok(mut items) = scan_folder(&folder, self.scan_recursive) else {
+        let Ok(mut items) = scan_album(&folder, self.scan_recursive) else {
             return;
         };
         prepare_sorted_items(&mut items, self.sort_mode);
@@ -740,7 +766,7 @@ impl AppState {
         } else {
             self.app_settings.batch_presets.push(preset);
         }
-        save_app_settings(&self.app_data_dir, &self.app_settings)?;
+        self.storage.save_settings(&self.app_settings)?;
         Ok(self.app_settings.batch_presets.clone())
     }
 
@@ -749,7 +775,7 @@ impl AppState {
         id: &str,
     ) -> Result<Vec<crate::batch::BatchPreset>, String> {
         self.app_settings.batch_presets.retain(|p| p.id != id);
-        save_app_settings(&self.app_data_dir, &self.app_settings)?;
+        self.storage.save_settings(&self.app_settings)?;
         Ok(self.app_settings.batch_presets.clone())
     }
 
@@ -768,7 +794,7 @@ impl AppState {
             stored.output = crate::batch::OutputMode::default();
         }
         self.app_settings.last_batch_settings = Some(stored);
-        save_app_settings(&self.app_data_dir, &self.app_settings)
+        self.storage.save_settings(&self.app_settings)
     }
 
     pub fn set_armed_folder(&mut self, folder: Option<String>) -> Result<(), String> {
@@ -779,7 +805,7 @@ impl AppState {
         } else {
             self.armed_folder = None;
         }
-        self.persist_session_best_effort();
+        self.save_soon();
         Ok(())
     }
 
@@ -795,7 +821,7 @@ impl AppState {
         } else {
             self.app_settings.favorite_folders.push(folder);
         }
-        save_app_settings(&self.app_data_dir, &self.app_settings)?;
+        self.storage.save_settings(&self.app_settings)?;
         Ok(())
     }
 
@@ -812,13 +838,18 @@ impl AppState {
         let recursive_changed = self.scan_recursive != scan_recursive;
         let sort_changed = self.sort_mode != sort_mode;
 
+        // First, because it can fail and nothing may have changed then.
+        let rescanned = match &self.folder_path {
+            Some(folder) if recursive_changed => Some(scan_album(folder, scan_recursive)?),
+            _ => None,
+        };
         self.sort_mode = sort_mode;
         self.scan_recursive = scan_recursive;
         self.rename_mode = rename_mode;
 
-        if let Some(folder) = self.folder_path.clone() {
-            if recursive_changed {
-                self.items = scan_folder(&folder, self.scan_recursive)?;
+        if self.folder_path.is_some() {
+            if let Some(items) = rescanned {
+                self.items = items;
                 prepare_sorted_items(&mut self.items, self.sort_mode);
                 self.subfolders_dirty = true;
             } else if sort_changed {
@@ -836,13 +867,13 @@ impl AppState {
                 self.current_index = self.current_index.min(self.items.len().saturating_sub(1));
             }
         }
-        self.persist_session_best_effort();
+        self.save();
         Ok(())
     }
 
     pub fn set_locale(&mut self, locale: String) -> Result<(), String> {
         self.app_settings.locale = locale;
-        save_app_settings(&self.app_data_dir, &self.app_settings)?;
+        self.storage.save_settings(&self.app_settings)?;
         Ok(())
     }
 
@@ -855,13 +886,13 @@ impl AppState {
         self.app_settings.layout_mode = layout_mode;
         self.app_settings.show_metadata = show_metadata;
         self.app_settings.video_with_sound = video_with_sound;
-        save_app_settings(&self.app_data_dir, &self.app_settings)?;
+        self.storage.save_settings(&self.app_settings)?;
         Ok(self.app_settings.clone())
     }
 
     pub fn complete_first_run(&mut self) -> Result<(), String> {
         self.app_settings.first_run_completed = true;
-        save_app_settings(&self.app_data_dir, &self.app_settings)
+        self.storage.save_settings(&self.app_settings)
     }
 
     fn remember_folder(&mut self, folder: &str) {
@@ -883,7 +914,7 @@ impl AppState {
             self.advance_after_processing(index, false);
         }
 
-        self.persist_session_best_effort();
+        self.save();
         Ok(())
     }
 
@@ -895,7 +926,7 @@ impl AppState {
         if self.items.is_empty() {
             self.current_index = 0;
             self.session_complete = true;
-            self.persist_session_best_effort();
+            self.save();
             return Ok(());
         }
 
@@ -911,7 +942,7 @@ impl AppState {
         };
 
         self.advance_after_processing(advance_from, true);
-        self.persist_session_best_effort();
+        self.save();
         Ok(())
     }
 
@@ -1062,20 +1093,21 @@ impl AppState {
         }
     }
 
-    fn persist_session(&self) -> Result<(), String> {
-        let Some(folder) = &self.folder_path else {
-            return Ok(());
-        };
-
-        let current_item_paths = self
-            .current_item()
-            .map(|item| item.paths.clone())
-            .unwrap_or_default();
-
+    /// What is open, as it has to be saved. `None` with nothing open.
+    pub(crate) fn snapshot(&self) -> Option<Snapshot> {
+        let id = self.workspace_id.clone()?;
+        let folder = self.folder_path.as_ref()?;
+        let mut processed_paths: Vec<String> = self.processed_paths.iter().cloned().collect();
+        processed_paths.sort_unstable();
         let session = SessionData {
+            schema_version: SCHEMA_VERSION,
+            saved_at: None,
             folder_path: folder.to_string_lossy().to_string(),
             current_index: self.current_index,
-            current_item_paths,
+            current_item_paths: self.current_item().map_or_else(
+                || self.position_without_items.clone(),
+                |item| item.paths.clone(),
+            ),
             sort_mode: self.sort_mode,
             scan_recursive: self.scan_recursive,
             rename_mode: self.rename_mode,
@@ -1084,14 +1116,32 @@ impl AppState {
             armed_folder: self.armed_folder.clone(),
             undo_stack: self.undo_stack.clone(),
             stats: self.stats.clone(),
-            processed_paths: self.processed_paths.iter().cloned().collect(),
+            processed_paths,
         };
-
-        save_session(folder, &session)
+        let summary = WorkspaceSummary {
+            total: self.items.len(),
+            pending: self.pending_items(),
+            stats: self.stats.clone(),
+        };
+        Some(Snapshot {
+            id,
+            session,
+            summary,
+        })
     }
 
-    fn persist_session_best_effort(&self) {
-        let _ = self.persist_session();
+    /// For anything that moved files or changed the history.
+    fn save(&self) {
+        if let Some(snapshot) = self.snapshot() {
+            self.storage.save_now(snapshot);
+        }
+    }
+
+    /// For moving through the queue, where only the position can be lost.
+    fn save_soon(&self) {
+        if let Some(snapshot) = self.snapshot() {
+            self.storage.save_soon(snapshot);
+        }
     }
 
     fn ok(&mut self, key: &str) -> ActionResult {
@@ -1135,12 +1185,18 @@ fn undo_displaced_path(path: &Path) -> PathBuf {
     dir.join(format!(".qmo-undo-{stamp}-{name}"))
 }
 
-fn session_index_fallback(saved_paths: &[String], items: &[MediaItem]) -> Option<usize> {
-    items.iter().position(|item| {
-        saved_paths
-            .iter()
-            .any(|path| item.paths.iter().any(|p| p == path))
-    })
+/// An album whose disk went away looks empty, and must not be taken for one.
+fn scan_album(folder: &Path, recursive: bool) -> Result<Vec<MediaItem>, String> {
+    scan_folder(folder, recursive)
+        .and_then(|items| {
+            std::fs::read_dir(folder)
+                .map(|_| items)
+                .map_err(|error| error.to_string())
+        })
+        .map_err(|error| {
+            eprintln!("[QMO] {} could not be read: {error}", folder.display());
+            UNAVAILABLE.to_string()
+        })
 }
 
 pub type SharedState = Mutex<AppState>;

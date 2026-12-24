@@ -16,19 +16,30 @@ mod metadata;
 mod models;
 mod path_util;
 mod rename;
-mod session;
+mod shutdown;
 mod state;
+mod storage;
 mod trim;
 mod video;
+#[cfg(test)]
+mod workspace_tests;
+mod workspaces;
 
+use app_paths::CacheDir;
 use batch::desktop::JobGate;
 use batch::{BatchRunner, SharedBatchState};
 use capabilities::{CapabilityStore, InstalledFfmpeg};
 use commands::StateQueue;
 use error_log::{ErrorLog, SharedErrorLog};
+use shutdown::Closing;
 use state::{AppState, SharedState};
 use std::path::PathBuf;
-use tauri::{AppHandle, Manager, Runtime};
+use std::sync::Arc;
+use storage::Storage;
+use tauri::{AppHandle, Emitter, Manager, RunEvent, Runtime, WindowEvent};
+
+/// Carries a `storage::Notice` to the window.
+const STORAGE_NOTICE_EVENT: &str = "storage-notice";
 
 /// Every command the window can call. A macro so the tests drive the same list
 /// on the mock runtime.
@@ -38,6 +49,14 @@ macro_rules! command_handler {
             // Workspace
             $crate::commands::workspace::pick_folder,
             $crate::commands::workspace::open_folder,
+            $crate::commands::workspace::get_bootstrap,
+            $crate::commands::workspace::list_workspaces,
+            $crate::commands::workspace::open_workspace,
+            $crate::commands::workspace::add_workspace,
+            $crate::commands::workspace::update_workspace,
+            $crate::commands::workspace::remove_workspace,
+            $crate::commands::workspace::relocate_workspace,
+            $crate::commands::workspace::close_workspace,
             $crate::commands::workspace::get_state,
             $crate::commands::workspace::dismiss_session_complete,
             $crate::commands::workspace::restart_queue,
@@ -94,11 +113,21 @@ use command_handler;
 fn manage_state<R: Runtime>(
     app: &AppHandle<R>,
     app_data_dir: PathBuf,
+    cache_dir: PathBuf,
     capabilities: CapabilityStore,
 ) {
     let error_log = ErrorLog::new(&app_data_dir, app_paths::debug_log_dir());
     app.manage(SharedErrorLog::new(error_log));
-    app.manage(SharedState::new(AppState::new(app_data_dir)));
+    let state = AppState::new(app_data_dir);
+    let window = app.clone();
+    state.storage.notices.connect(move |notice| {
+        commands::log_notice(&window, notice);
+        let _ = window.emit(STORAGE_NOTICE_EVENT, notice);
+    });
+    app.manage(Arc::clone(&state.storage));
+    app.manage(SharedState::new(state));
+    app.manage(CacheDir(cache_dir));
+    app.manage(Closing::default());
     app.manage(StateQueue::default());
     app.manage(SharedBatchState::new(BatchRunner::new()));
     app.manage(JobGate::default());
@@ -130,13 +159,27 @@ pub fn run() {
                 capabilities::capabilities_file(app.handle())?,
                 Box::new(InstalledFfmpeg),
             );
-            manage_state(app.handle(), app_data_dir, capabilities);
+            let cache_dir = app_paths::cache_dir(app)?;
+            let old_previews = app_data_dir.clone();
+            std::thread::spawn(move || app_paths::delete_old_previews(&old_previews));
+            manage_state(app.handle(), app_data_dir, cache_dir, capabilities);
             batch::desktop::resume_in_background(app.handle());
             Ok(())
         })
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                shutdown::on_close_requested(window, api);
+            }
+        })
         .invoke_handler(command_handler!())
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|app, event| {
+            // Ways out that never ask the window, like Cmd+Q or a restart.
+            if let RunEvent::Exit = event {
+                let _ = app.state::<Arc<Storage>>().flush();
+            }
+        });
 }
 
 #[cfg(all(test, desktop))]

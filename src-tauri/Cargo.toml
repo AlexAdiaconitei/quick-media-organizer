@@ -31,6 +31,10 @@ rayon = "1"
 walkdir = "2"
 img-parts = "0.4.0"
 
+# Volume and folder numbers, to tell two folders under one path apart.
+[target.'cfg(windows)'.dependencies]
+winapi-util = "0.1"
+
 # Updating is desktop-only; mobile stores handle their own updates.
 [target.'cfg(any(target_os = "macos", windows, target_os = "linux"))'.dependencies]
 tauri-plugin-updater = "2"

@@ -72,7 +72,12 @@ pub fn validate_rel_folder(root: &Path, rel: &str) -> Result<String, String> {
 
 pub fn resolve_dest_dir(root: &Path, rel: &str) -> Result<PathBuf, String> {
     let rel = validate_rel_folder(root, rel)?;
-    Ok(root.join(rel))
+    // Joined part by part so it reads like a scanned path: the paths built
+    // from it are compared as text.
+    let parts = rel
+        .split('/')
+        .filter(|part| !part.is_empty() && *part != ".");
+    Ok(parts.fold(root.to_path_buf(), |path, part| path.join(part)))
 }
 
 pub fn is_path_inside_root(root: &Path, path: &Path) -> bool {

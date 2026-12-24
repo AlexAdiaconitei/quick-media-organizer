@@ -1,25 +1,22 @@
-use super::{blocking, with_state};
+use super::blocking;
+use crate::app_paths::CacheDir;
 use crate::batch::runner::{FfmpegEncoder, MediaEncoder};
 use crate::models::{ActionResult, MediaFileDiagnosis, VideoPreviewInfo};
 use crate::state::SharedState;
 use std::path::Path;
 use tauri::{AppHandle, Manager, Runtime};
 
-/// Building a proxy runs ffmpeg, which takes seconds on a large clip, so the
-/// app state is released before that starts.
+/// Building a proxy runs ffmpeg, which takes seconds on a large clip, so this
+/// never holds the app state.
 #[tauri::command]
 pub async fn resolve_video_preview<R: Runtime>(
     app: AppHandle<R>,
     path: String,
 ) -> Result<VideoPreviewInfo, String> {
-    let cache_dir = with_state(&app, "resolve_video_preview", |state| {
-        Ok(state.app_data_dir.join("video-previews"))
-    })
-    .await?;
-    blocking(&app, "resolve_video_preview", move |_| {
+    blocking(&app, "resolve_video_preview", move |app| {
         Ok(crate::video::resolve_video_preview(
             Path::new(&path),
-            &cache_dir,
+            &app.state::<CacheDir>().0.join("previews"),
         ))
     })
     .await

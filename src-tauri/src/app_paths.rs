@@ -11,12 +11,21 @@
 //! ```
 
 use std::ffi::OsString;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use tauri::{Manager, Runtime};
 
 const DATA_DIR_VAR: &str = "QMO_DATA_DIR";
 #[cfg(windows)]
 const WEBVIEW_DIR_VAR: &str = "WEBVIEW2_USER_DATA_FOLDER";
+
+/// The cache folder, for commands. Anything in it can be deleted.
+pub struct CacheDir(pub PathBuf);
+
+/// Previews lived in the data folder until 0.2.0, which on Windows can be
+/// synchronised between computers. They are rebuilt when needed.
+pub fn delete_old_previews(data_dir: &Path) {
+    let _ = std::fs::remove_dir_all(data_dir.join("video-previews"));
+}
 
 pub fn data_dir<R: Runtime>(app: &impl Manager<R>) -> Result<PathBuf, String> {
     if let Some(root) = isolated_root()? {

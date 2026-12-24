@@ -75,6 +75,8 @@ pub struct MediaFileDiagnosis {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FrontendState {
+    #[serde(default)]
+    pub workspace_id: Option<String>,
     pub folder_path: Option<String>,
     pub current_index: usize,
     pub total: usize,
@@ -100,7 +102,7 @@ pub struct FrontendState {
     pub subfolder_media_count: Option<usize>,
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SessionStats {
     pub renamed: u32,
     pub trashed: u32,
@@ -130,6 +132,8 @@ pub struct ActionResult {
 /// reappear and favourites vanish after an update.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppSettings {
+    #[serde(default = "current_schema_version")]
+    pub schema_version: u32,
     #[serde(default = "default_locale")]
     pub locale: String,
     #[serde(default)]
@@ -148,6 +152,10 @@ pub struct AppSettings {
     pub batch_presets: Vec<crate::batch::BatchPreset>,
     #[serde(default, deserialize_with = "lenient")]
     pub last_batch_settings: Option<crate::batch::BatchSettings>,
+}
+
+fn current_schema_version() -> u32 {
+    crate::storage::json::SCHEMA_VERSION
 }
 
 fn default_show_metadata() -> bool {
@@ -173,6 +181,7 @@ where
 impl Default for AppSettings {
     fn default() -> Self {
         Self {
+            schema_version: current_schema_version(),
             locale: "en".to_string(),
             first_run_completed: false,
             favorite_folders: Vec::new(),
@@ -261,6 +270,13 @@ pub struct PathPair {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SessionData {
+    /// 0 in the files that versions up to 0.2.0 left inside the album.
+    #[serde(default)]
+    pub schema_version: u32,
+    #[serde(default)]
+    pub saved_at: Option<String>,
+    /// The album. Every other path is absolute in memory and relative to this
+    /// one on disk: see `storage::paths`.
     pub folder_path: String,
     pub current_index: usize,
     #[serde(default)]

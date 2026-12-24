@@ -73,7 +73,12 @@ impl TestApp {
             .unwrap();
         let capabilities =
             CapabilityStore::new(data_dir.join("capabilities.json"), Box::new(ffmpeg));
-        crate::manage_state(app.handle(), data_dir.to_path_buf(), capabilities);
+        crate::manage_state(
+            app.handle(),
+            data_dir.to_path_buf(),
+            data_dir.join("cache"),
+            capabilities,
+        );
         app.state::<crate::batch::desktop::JobGate>().open();
         let window = WebviewWindowBuilder::new(&app, "main", Default::default())
             .build()
@@ -139,6 +144,15 @@ fn commands_that_touch_disk_or_spawn_processes_leave_the_main_thread() {
     let settings = serde_json::to_value(crate::batch::BatchSettings::default()).unwrap();
 
     let commands = [
+        ("get_bootstrap", json!({})),
+        ("list_workspaces", json!({})),
+        ("add_workspace", json!({ "path": album })),
+        // Answered with an error, which is enough to see where they run.
+        ("open_workspace", json!({ "id": "none" })),
+        ("update_workspace", json!({ "id": "none", "pinned": true })),
+        ("remove_workspace", json!({ "id": "none" })),
+        ("relocate_workspace", json!({ "id": "none", "path": album })),
+        ("close_workspace", json!({})),
         ("open_folder", json!({ "path": album })),
         ("get_app_settings", json!({})),
         ("complete_first_run", json!({})),
