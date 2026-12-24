@@ -1,0 +1,93 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const backend = vi.hoisted(() => ({
+  pending: [] as { command: string; answer: (value: unknown) => void }[],
+}));
+
+vi.mock("../errorReporter", () => ({
+  invokeLogged: (command: string) =>
+    new Promise((answer) => backend.pending.push({ command, answer })),
+  reportError: async () => {},
+  getErrorLog: async () => [],
+  getErrorLogPath: async () => "",
+  initErrorReporting: () => {},
+}));
+
+import { buildScreenshotWorkspaceState } from "../screenshotDemo";
+import type { FrontendState } from "../types";
+import { App } from "./app.svelte";
+
+let app: App;
+
+/// Lets everything that is not waiting for the backend finish.
+const settle = () => new Promise((done) => setTimeout(done));
+const at = (index: number, extra: Partial<FrontendState> = {}): FrontendState => ({
+  ...buildScreenshotWorkspaceState(),
+  current_index: index,
+  ...extra,
+});
+const commands = () => backend.pending.map(({ command }) => command);
+
+/// The backend answers its calls newest first, the worst order for the screen.
+async function answerNewestFirst(states: FrontendState[]) {
+  for (const state of states) {
+    await settle();
+    backend.pending.pop()?.answer(state);
+  }
+  await settle();
+}
+
+beforeEach(() => {
+  vi.stubGlobal("navigator", { platform: "Win32", language: "en" });
+  backend.pending.length = 0;
+  app = new App();
+  app.preferences.showWelcome = false;
+  app.workspace.data = at(10);
+});
+
+describe("quick key presses", () => {
+  it("two arrows end on the file the backend has active", async () => {
+    void app.workspace.skip(1);
+    void app.workspace.skip(1);
+    await settle();
+
+    // Had both been sent, the second would answer 12 before the first one's 11.
+    const sent = backend.pending.length;
+    await answerNewestFirst(sent === 2 ? [at(12), at(11)] : [at(11), at(12)]);
+
+    expect(app.workspace.data.current_index).toBe(12);
+  });
+
+  it("a late answer does not bring back a cancelled folder or an old file", async () => {
+    void app.workspace.skip(1);
+    void app.workspace.armFolder(null);
+    await settle();
+    expect(commands()).toEqual(["skip_current"]);
+
+    backend.pending.pop()?.answer(at(11));
+    await settle();
+    expect(commands()).toEqual(["set_armed_folder"]);
+  });
+
+  it("no action hits a file that is not on screen yet", async () => {
+    void app.workspace.skip(1);
+    void app.workspace.trash();
+    await answerNewestFirst([at(11)]);
+    expect(commands()).toEqual([]);
+
+    void app.workspace.trash();
+    await settle();
+    expect(commands()).toEqual(["trash_current"]);
+  });
+
+  it("a refused call does not block the next ones", async () => {
+    const failing = app.workspace.skip(1);
+    await settle();
+    backend.pending.pop()?.answer(Promise.reject(new Error("no")));
+    await failing;
+
+    void app.workspace.skip(1);
+    await answerNewestFirst([at(11)]);
+    expect(app.workspace.data.current_index).toBe(11);
+  });
+});
