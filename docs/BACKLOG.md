@@ -210,7 +210,7 @@ Tamaño: S (un componente), M (varios archivos), L (varias capas).
 
 #### F1. Entorno aislado y pruebas de la app real (M)
 **Estado: integrada en `a2f0431`.** CDP es viable y `WEBVIEW2_USER_DATA_FOLDER` surte efecto. Uso:
-`pnpm test:e2e [filtro]`, `QMO_CDP_PORT`, `QMO_E2E_EXE`, `pnpm fixtures [--long]`; ayudas en
+`pnpm test:e2e [filtro]`, `QMO_E2E_EXE`, `pnpm fixtures [--long]`; ayudas en
 `e2e/app.mjs`. La caché aislada va en `QMO_DATA_DIR/cache`. En macOS y Linux la variable no
 aísla el perfil del webview. La e2e no está en CI.
 
