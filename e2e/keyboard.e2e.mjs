@@ -88,18 +88,50 @@ test("quick arrows end on the file the next action applies to", async ({ album, 
   const preview = page.locator("img.preview-media");
   await expect(preview).toHaveAttribute("alt", "IMG_0001.jpg");
 
-  // All in one task, faster than any hand.
+  await page.evaluate(answerSkipsNewestFirst);
+  // All in one task, faster than any hand. Only the last answer shows
+  // IMG_0004, so seeing it means that no skip is left.
   await page.evaluate(() => {
-    for (const key of ["ArrowRight", "ArrowRight", "ArrowRight", "ArrowLeft"]) {
+    for (let press = 0; press < 3; press += 1) {
       document.activeElement?.dispatchEvent(
-        new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }),
+        new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }),
       );
     }
   });
-  await expect(preview).toHaveAttribute("alt", "IMG_0003.jpg");
+  await expect(preview).toHaveAttribute("alt", "IMG_0004.jpg");
   await page.keyboard.press("Control+d");
-  await expect.poll(() => jpgs(join(album, "_deleted"))).toEqual(["IMG_0003.jpg"]);
+  await expect.poll(() => jpgs(join(album, "_deleted"))).toEqual(["IMG_0004.jpg"]);
 });
+
+/**
+ * Runs in the page. Skips that are waiting at the same time get their answers
+ * in reverse, the worst order the backend could give. One alone is answered
+ * straight away.
+ */
+function answerSkipsNewestFirst() {
+  const { chrome, __TAURI_INTERNALS__: tauri } = /** @type {any} */ (window);
+  const webview = chrome.webview;
+  const send = webview.postMessage;
+  /** @type {(() => void)[]} */
+  let answers = [];
+  let waiting = 0;
+  webview.postMessage = (/** @type {unknown} */ message) => {
+    const request = typeof message === "string" ? JSON.parse(message) : null;
+    if (request?.cmd === "skip_current") {
+      const answer = tauri.callbacks.get(request.callback);
+      waiting += 1;
+      tauri.callbacks.set(request.callback, (/** @type {unknown} */ state) => {
+        answers.push(() => answer(state));
+        if (answers.length < waiting) return;
+        const ready = answers.reverse();
+        answers = [];
+        waiting = 0;
+        for (const deliver of ready) deliver();
+      });
+    }
+    return send.call(webview, message);
+  };
+}
 
 test("the trim keys work from the video and from the name field", async ({ workDir, launch }) => {
   const album = join(workDir, "clips");

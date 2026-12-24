@@ -210,7 +210,7 @@ Tamaño: S (un componente), M (varios archivos), L (varias capas).
 
 #### F1. Entorno aislado y pruebas de la app real (M)
 **Estado: integrada en `a2f0431`.** CDP es viable y `WEBVIEW2_USER_DATA_FOLDER` surte efecto. Uso:
-`pnpm test:e2e [filtro]`, `QMO_CDP_PORT`, `QMO_E2E_EXE`, `pnpm fixtures [--long]`; ayudas en
+`pnpm test:e2e [filtro]`, `QMO_E2E_EXE`, `pnpm fixtures [--long]`; ayudas en
 `e2e/app.mjs`. La caché aislada va en `QMO_DATA_DIR/cache`. En macOS y Linux la variable no
 aísla el perfil del webview. La e2e no está en CI.
 
@@ -391,6 +391,11 @@ Aceptación:
 - [ ] Los tests del lote siguen pasando.
 
 #### V3. Línea de tiempo (L)
+**Estado: integrada en `7c4c4c0`.** Lógica en `src/lib/editor/`, componente en `src/lib/components/timeline/`,
+demostración en `/timeline-demo` (solo desarrollo) y `pnpm test:timeline`. 60 fps con 2 h y 50
+partes; 55,5 con otra compilación en marcha. Sin verificar: app nativa (V4), lector de pantalla y
+vídeos de fps variable (se supone fps constante).
+
 Depende de: F2. Resuelve: H18.
 
 - Lógica pura en `src/lib/editor/`, con tests: segmentos, dividir, borrar, unir, ajustar
@@ -406,9 +411,9 @@ Depende de: F2. Resuelve: H18.
 - Se desarrolla con datos de demostración, sin depender del backend.
 
 Aceptación:
-- [ ] Tests de la lógica, incluidos bordes, rangos mínimos y 50 segmentos.
-- [ ] Prueba de Playwright con arrastre, zoom, división y deshacer.
-- [ ] Arrastrar en un vídeo de 2 h con 50 segmentos no baja de 50 fps.
+- [x] Tests de la lógica, incluidos bordes, rangos mínimos y 50 segmentos.
+- [x] Prueba de Playwright con arrastre, zoom, división y deshacer.
+- [x] Arrastrar en un vídeo de 2 h con 50 segmentos no baja de 50 fps.
 
 #### V4. Editor: quitar partes (L)
 Depende de: S1, V1, V2, V3. Resuelve: D3, D4.
@@ -520,6 +525,9 @@ Aceptación:
 - [ ] Prueba de arrastre con Playwright y alternativa completa por teclado.
 
 #### O4. Flujo de teclado al revisar (S)
+**Estado: integrada en `4e101b1`.** Ayuda, barra y `keyboard.mdx` salen de `keyboard/reference.ts`, con un
+test que las compara. Sin verificar: AltGr y Alt+[ con pulsaciones físicas en teclado español, y Mac.
+
 Depende de: F2, F3. Resuelve: H21, H22, H23.
 
 - La carpeta destino sigue activa hasta `Esc` o cambiarla, también al saltar.
@@ -530,8 +538,8 @@ Depende de: F2, F3. Resuelve: H21, H22, H23.
   tiene activo el backend.
 
 Aceptación:
-- [ ] Tests de Rust para la carpeta persistente y del registro de atajos para lo demás.
-- [ ] La ayuda, la barra de atajos y `gh-pages/content/docs/keyboard.mdx` coinciden.
+- [x] Tests de Rust para la carpeta persistente y del registro de atajos para lo demás.
+- [x] La ayuda, la barra de atajos y `gh-pages/content/docs/keyboard.mdx` coinciden.
 
 ### Fase U: acabado
 
