@@ -102,11 +102,7 @@ pub async fn estimate_batch_size<R: Runtime>(
         }
         let encoder = FfmpegEncoder::locate()?;
         let capabilities = app.state::<CapabilityStore>().get()?;
-        let cache = app
-            .path()
-            .app_cache_dir()
-            .map_err(|error| format!("Could not resolve cache folder: {error}"))?
-            .join("batch-estimates");
+        let cache = crate::app_paths::cache_dir(app)?.join("batch-estimates");
         crate::batch::estimate::estimate_batch(
             &paths,
             &settings,

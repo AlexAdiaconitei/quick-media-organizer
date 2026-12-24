@@ -274,7 +274,16 @@ pnpm dev
 | `pnpm build` | Instalador Lite, sin FFmpeg |
 | `pnpm build:full` | Descarga FFmpeg y genera el instalador estándar |
 | `pnpm fetch-ffmpeg` | Solo descarga FFmpeg en `src-tauri/binaries` |
+| `pnpm test:e2e` | Compila la app y maneja la ventana real (solo Windows, necesita FFmpeg) |
+| `pnpm fixtures` | Genera un álbum sintético en una carpeta temporal; `--long` añade un vídeo de 2 h |
 | `cargo test` (en `src-tauri`) | Tests de Rust; los de FFmpeg se saltan si no está |
+
+Dos variables permiten abrir varias copias a la vez sin tocar la app instalada:
+
+| Variable | Efecto |
+|---|---|
+| `QMO_DATA_DIR` | Preferencias, registros, cachés y, en Windows, el perfil de WebView2 van a esta carpeta |
+| `QMO_DEV_PORT` | Puerto del servidor de desarrollo de `pnpm dev` (1420 por defecto) |
 
 ---
 

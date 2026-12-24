@@ -9,6 +9,8 @@ entries out of `Unreleased` and into a `## [x.y.z]` section.
 
 - Added a landing page and documentation site, published to GitHub Pages from
   `gh-pages/` and linked from the README.
+- Added `QMO_DATA_DIR`, which keeps settings, logs, caches and the WebView2
+  profile in a folder of your choice, separate from the installed app.
 - Added a "Detect again" button to the batch video settings, for when the
   graphics driver or FFmpeg has changed.
 

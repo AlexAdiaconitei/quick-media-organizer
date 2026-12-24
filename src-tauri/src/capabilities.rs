@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
-use tauri::{AppHandle, Manager, Runtime};
+use tauri::{AppHandle, Runtime};
 
 /// Raise it when the detection itself changes, so old answers are discarded.
 const SCHEMA_VERSION: u32 = 1;
@@ -71,8 +71,8 @@ pub struct CapabilityStore {
 }
 
 /// The only place that decides where the answers are kept.
-pub fn capabilities_file<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<PathBuf> {
-    Ok(app.path().app_cache_dir()?.join("capabilities.json"))
+pub fn capabilities_file<R: Runtime>(app: &AppHandle<R>) -> Result<PathBuf, String> {
+    Ok(crate::app_paths::cache_dir(app)?.join("capabilities.json"))
 }
 
 impl CapabilityStore {

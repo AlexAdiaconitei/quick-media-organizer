@@ -13,9 +13,11 @@ import { spawn } from "node:child_process";
 import { join } from "node:path";
 import { chromium } from "playwright";
 
+import { devPort } from "./dev-port.mjs";
+
 const ROOT = join(import.meta.dirname, "..");
 const OUT_DIR = join(ROOT, "docs", "screenshots");
-const BASE = "http://localhost:1420";
+const BASE = `http://localhost:${devPort(process.env)}`;
 
 const WELCOME_VIEWPORT = { width: 880, height: 660 };
 /** Tall enough for the sidebar's tabs, metadata and shortcut bar */
@@ -130,7 +132,7 @@ async function main() {
   console.log("Screenshots saved to docs/screenshots/");
 
   if (startedDev) {
-    console.log("Note: a background dev server may still be running on :1420");
+    console.log(`Note: a background dev server may still be running on ${BASE}`);
   }
 }
 
