@@ -4,7 +4,7 @@
  *
  *   pnpm test:timeline
  *
- * QMO_DEV_PORT picks the port. QMO_SHOTS=<folder> also saves screenshots.
+ * QMO_DEV_PORT picks the port, as in development. QMO_SHOTS=<folder> also saves screenshots.
  */
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
@@ -13,7 +13,9 @@ import { after, before, beforeEach, test } from "node:test";
 import { chromium } from "playwright";
 import { createServer } from "vite";
 
-const PORT = Number(process.env.QMO_DEV_PORT ?? 1436);
+import { devPort } from "./dev-port.mjs";
+
+const PORT = devPort(process.env);
 const PAGE = `http://localhost:${PORT}/timeline-demo`;
 const SHOTS = process.env.QMO_SHOTS;
 const HOUR = 3_600_000;
