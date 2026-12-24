@@ -45,6 +45,36 @@ beforeEach(() => {
   app.workspace.data = at(10);
 });
 
+describe("saving with a pending trim", () => {
+  it("says what the trim left out", async () => {
+    const result = (message_key: string, notes: string[]) => ({
+      success: true,
+      message_key,
+      message_args: {},
+      undo_history_trimmed: false,
+      notes,
+      state: at(10),
+    });
+    app.workspace.trimPanel = {
+      getTrimRange: () => ({ start: 0, end: 3 }),
+      resetAfterApply: () => {},
+    } as unknown as typeof app.workspace.trimPanel;
+    app.workspace.renameValue = "goal";
+
+    void app.workspace.save();
+    await settle();
+    expect(commands()).toEqual(["trim_current_video"]);
+    backend.pending.pop()?.answer(result("action.trimmed", ["action.trimTracksDropped"]));
+    await settle();
+    backend.pending.pop()?.answer(result("action.renamed", []));
+    await settle();
+
+    expect(app.notices.message).toBe(
+      "Trimmed and saved. Extra data tracks, such as sensor data, were not included.",
+    );
+  });
+});
+
 describe("quick key presses", () => {
   it("two arrows end on the file the backend has active", async () => {
     void app.workspace.skip(1);

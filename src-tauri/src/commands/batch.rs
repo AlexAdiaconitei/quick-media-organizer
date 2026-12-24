@@ -3,15 +3,11 @@ use crate::batch::desktop;
 use crate::batch::runner::{FfmpegEncoder, SharedBatchState};
 use crate::batch::{BatchEstimate, BatchJobStatus, BatchPreset, BatchSettings};
 use crate::capabilities::CapabilityStore;
+use crate::media::{IMAGE_EXTENSIONS, VIDEO_EXTENSIONS};
 use crate::models::{FrontendState, MediaItem};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use tauri::{AppHandle, Manager, Runtime, State};
-
-const MEDIA_FILTER_EXTENSIONS: &[&str] = &[
-    "jpg", "jpeg", "png", "webp", "gif", "heic", "heif", "bmp", "tiff", "tif", "mp4", "mov", "m4v",
-    "avi", "mkv", "3gp",
-];
 
 /// Metadata for files picked outside the open album.
 #[tauri::command]
@@ -42,7 +38,10 @@ pub async fn pick_media_files<R: Runtime>(app: AppHandle<R>) -> Result<Vec<Strin
         let files = app
             .dialog()
             .file()
-            .add_filter("Photos and videos", MEDIA_FILTER_EXTENSIONS)
+            .add_filter(
+                "Photos and videos",
+                &[IMAGE_EXTENSIONS, VIDEO_EXTENSIONS].concat(),
+            )
             .blocking_pick_files();
         Ok(files
             .unwrap_or_default()

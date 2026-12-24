@@ -1,3 +1,4 @@
+use crate::cut::Fingerprint;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -121,6 +122,9 @@ pub struct ActionResult {
     /// should say so alongside the message.
     #[serde(default)]
     pub undo_history_trimmed: bool,
+    /// Keys of shorter messages to show after the main one.
+    #[serde(default)]
+    pub notes: Vec<String>,
     pub state: FrontendState,
 }
 
@@ -228,6 +232,10 @@ pub enum UndoAction {
         focus_paths: Vec<String>,
         #[serde(default)]
         stat_kind: UndoStatKind,
+        /// The trimmed video as it was left, to notice if it is another one
+        /// by the time of undoing. Older entries do not have it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        trimmed: Option<Fingerprint>,
     },
     /// Batch conversion that replaced originals in place. `moves` restores each
     /// backup over its original path; `remove_paths` holds every converted file
@@ -240,6 +248,9 @@ pub enum UndoAction {
         stat_kind: UndoStatKind,
         #[serde(default)]
         remove_paths: Vec<String>,
+        /// Only in a trim that changed the container: see `TrimVideo`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        trimmed: Option<Fingerprint>,
     },
 }
 

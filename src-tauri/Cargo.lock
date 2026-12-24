@@ -2752,6 +2752,7 @@ dependencies = [
  "filetime",
  "img-parts",
  "kamadak-exif",
+ "libc",
  "rayon",
  "serde",
  "serde_json",
@@ -2763,6 +2764,7 @@ dependencies = [
  "tauri-plugin-updater",
  "tempfile",
  "walkdir",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

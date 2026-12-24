@@ -116,7 +116,6 @@ export class Workspace {
   save = () =>
     this.#run(async () => {
       const { locale } = this.#preferences;
-      const willTrim = !!this.trimPanel?.getTrimRange();
       const hasArmed = !!this.data.armed_folder;
       const hasName = !!this.renameValue.trim();
 
@@ -125,19 +124,21 @@ export class Workspace {
         return;
       }
 
-      if (!(await this.#applyPendingTrim())) return;
+      const trim = await this.#applyPendingTrim();
+      if (trim && !trim.success) return;
 
       if (hasArmed && !hasName) {
         this.#notices.show(t(locale, "armedMoveEmpty"));
       }
 
-      await this.#act("rename_current", { name: this.renameValue }, willTrim);
+      await this.#act("rename_current", { name: this.renameValue }, trim);
     });
 
   trash = () => this.#run(() => this.#act("trash_current"));
 
   undo = () =>
     this.#run(async () => {
+      this.#notices.trim = "";
       try {
         await this.#act("undo_last");
       } catch (error) {
@@ -228,9 +229,9 @@ export class Workspace {
     return turn;
   }
 
-  #act(command: string, args?: Record<string, unknown>, trimmed = false): Promise<void> {
+  #act(command: string, args?: Record<string, unknown>, trim?: ActionResult | null): Promise<void> {
     return this.#inTurn(async () => {
-      this.#applyResult(await invokeLogged<ActionResult>(command, args), trimmed);
+      this.#applyResult(await invokeLogged<ActionResult>(command, args), trim);
     });
   }
 
@@ -258,11 +259,12 @@ export class Workspace {
     }
   }
 
-  #applyResult(result: ActionResult, trimmed = false) {
+  /// `trim` is the one that was applied just before, as part of saving.
+  #applyResult(result: ActionResult, trim?: ActionResult | null) {
     const { locale } = this.#preferences;
     this.data = result.state;
     let message =
-      result.success && trimmed
+      result.success && trim
         ? t(locale, "trim.savedWithRename")
         : translate(locale, result.message_key, result.message_args);
     let duration = result.success ? 2200 : 8000;
@@ -271,6 +273,13 @@ export class Workspace {
     if (result.success && result.message_key === "action.trashed") {
       message = `${message} ${format(locale, "undoHint", { key: modLabel("Z") })}`;
       duration = 5000;
+    }
+
+    const notes = [...(trim?.notes ?? []), ...result.notes];
+    if (notes.length > 0) {
+      const sentence = /[.!?]$/.test(message) ? message : `${message}.`;
+      message = [sentence, ...notes.map((key) => t(locale, key))].join(" ");
+      duration = Math.max(duration, 6000);
     }
 
     if (result.undo_history_trimmed) {
@@ -289,10 +298,11 @@ export class Workspace {
     void this.#notices.refreshErrorLog();
   }
 
-  /// Returns false when a pending trim failed, so nothing else runs on top.
-  async #applyPendingTrim(): Promise<boolean> {
+  /// `null` when there was nothing to trim. A failure is already on screen,
+  /// and nothing else should run on top of it.
+  async #applyPendingTrim(): Promise<ActionResult | null> {
     const range = this.trimPanel?.getTrimRange();
-    if (!range) return true;
+    if (!range) return null;
 
     const result = await invokeLogged<ActionResult>("trim_current_video", {
       trimStart: range.start,
@@ -300,12 +310,12 @@ export class Workspace {
     });
     if (!result.success) {
       this.#applyResult(result);
-      return false;
+      return result;
     }
 
     this.data = result.state;
     this.#reloadTrimmedVideo();
-    return true;
+    return result;
   }
 
   #reloadTrimmedVideo() {
