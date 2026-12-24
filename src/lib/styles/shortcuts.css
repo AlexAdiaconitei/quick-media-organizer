@@ -1,0 +1,116 @@
+.inline-hints {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+
+.shortcut-bar {
+  flex-shrink: 0;
+  border-top: 1px solid var(--border);
+  background: rgba(8, 8, 10, 0.92);
+  backdrop-filter: blur(16px);
+  padding: 0.65rem 1rem 0.85rem;
+}
+
+.shortcut-bar-vertical {
+  border-top: none;
+  padding: 0;
+  margin-top: auto;
+  background: transparent;
+  backdrop-filter: none;
+}
+
+.shortcut-bar-vertical .shortcut-row {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.shortcut-bar-vertical .kbd-chip {
+  justify-content: space-between;
+  width: 100%;
+}
+
+.shortcut-bar-vertical .shortcut-progress {
+  margin-left: 0;
+  margin-top: 0.35rem;
+  text-align: center;
+}
+
+.shortcut-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  align-items: center;
+}
+
+.shortcut-progress {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 0.72rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.kbd-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.42rem 0.65rem;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--text);
+  font-size: 0.76rem;
+  white-space: nowrap;
+  transition:
+    transform 120ms ease,
+    background 120ms ease,
+    border-color 120ms ease;
+}
+
+.kbd-chip:hover:not(:disabled) {
+  background: var(--surface-hover);
+  border-color: var(--border-strong);
+}
+
+.kbd-chip.active {
+  transform: translateY(-1px);
+  background: var(--accent-soft);
+  border-color: var(--border-strong);
+}
+
+.kbd-chip.danger:hover:not(:disabled),
+.kbd-chip.danger.active {
+  background: var(--danger-soft);
+  border-color: rgba(255, 107, 107, 0.25);
+}
+
+.kbd-key {
+  min-width: 1.35rem;
+  padding: 0.12rem 0.35rem;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.35);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  text-align: center;
+  font-size: 0.62rem;
+  font-weight: 600;
+  color: var(--accent-strong);
+  white-space: nowrap;
+}
+
+.kbd-text {
+  color: var(--muted);
+}
+
+.kbd-chip:hover:not(:disabled) .kbd-text,
+.kbd-chip.active .kbd-text {
+  color: var(--text);
+}
+
+@media (max-width: 768px) {
+  .kbd-text {
+    display: none;
+  }
+}
