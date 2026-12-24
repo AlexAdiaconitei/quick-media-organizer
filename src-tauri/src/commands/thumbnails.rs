@@ -1,4 +1,5 @@
 use super::blocking;
+use crate::details::MediaDetails;
 use crate::thumbnails::{Failure, FullSizePhotos, ThumbnailRequest, Thumbnails};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
@@ -34,6 +35,18 @@ pub async fn resolve_photo_preview<R: Runtime>(
             error: resolved.as_ref().err().map(Failure::key),
             file: resolved.ok(),
         })
+    })
+    .await
+}
+
+/// Date, size and length of one file, for when the album has not been read yet.
+#[tauri::command]
+pub async fn get_media_details<R: Runtime>(
+    app: AppHandle<R>,
+    path: String,
+) -> Result<MediaDetails, String> {
+    blocking(&app, "get_media_details", move |_| {
+        Ok(MediaDetails::read(Path::new(&path)))
     })
     .await
 }

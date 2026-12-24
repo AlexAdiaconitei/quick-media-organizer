@@ -15,6 +15,15 @@ export interface MediaItem {
   kind: MediaKind;
   width?: number | null;
   height?: number | null;
+  duration_ms?: number | null;
+}
+
+/// What the backend only knows after opening the file.
+export interface MediaDetails {
+  captured_at: string | null;
+  width: number | null;
+  height: number | null;
+  duration_ms: number | null;
 }
 
 export interface SessionStats {

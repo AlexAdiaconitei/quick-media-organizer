@@ -54,6 +54,7 @@ const demoVideoItem: MediaItem = {
   kind: "single",
   width: 1080,
   height: 1920,
+  duration_ms: 24_000,
 };
 
 function buildBaseWorkspaceState(item: MediaItem, index: number): FrontendState {

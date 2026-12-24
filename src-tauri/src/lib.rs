@@ -18,6 +18,7 @@ mod media;
 mod metadata;
 mod models;
 mod path_util;
+mod queue_order;
 mod rename;
 mod session;
 mod state;
@@ -64,6 +65,7 @@ macro_rules! command_handler {
             // Thumbnails
             $crate::commands::thumbnails::request_thumbnails,
             $crate::commands::thumbnails::resolve_photo_preview,
+            $crate::commands::thumbnails::get_media_details,
             // Batch
             $crate::commands::batch::describe_media_paths,
             $crate::commands::batch::pick_media_files,

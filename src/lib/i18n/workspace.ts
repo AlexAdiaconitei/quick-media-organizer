@@ -62,6 +62,7 @@ export const workspace = {
       date: "Date",
       size: "Size",
       dimensions: "Dimensions",
+      duration: "Length",
     },
   },
   es: {
@@ -126,6 +127,7 @@ export const workspace = {
       date: "Fecha",
       size: "Tamaño",
       dimensions: "Dimensiones",
+      duration: "Duración",
     },
   },
 } as const;
