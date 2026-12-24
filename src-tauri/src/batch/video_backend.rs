@@ -53,10 +53,11 @@ pub fn software_video_flags(settings: &VideoSettings) -> Vec<String> {
 }
 
 /// Detects usable devices, not just encoders compiled into FFmpeg. The probe
-/// performs one real frame encode for every supported backend and codec.
+/// performs one real frame encode for every supported backend and codec. Each
+/// vendor has its own driver, so they are probed side by side.
 pub fn detect_video_backends(
     encoders: &str,
-    probe: &dyn Fn(&VideoEncodeAttempt) -> Result<(), String>,
+    probe: &(dyn Fn(&VideoEncodeAttempt) -> Result<(), String> + Sync),
 ) -> Vec<VideoBackendCapability> {
     detect_video_backends_for(platform_backends(), encoders, probe)
 }
@@ -64,48 +65,63 @@ pub fn detect_video_backends(
 fn detect_video_backends_for(
     backends: &[VideoBackend],
     encoders: &str,
-    probe: &dyn Fn(&VideoEncodeAttempt) -> Result<(), String>,
+    probe: &(dyn Fn(&VideoEncodeAttempt) -> Result<(), String> + Sync),
 ) -> Vec<VideoBackendCapability> {
-    backends
-        .iter()
-        .copied()
-        .map(|backend| {
-            let mut codecs = Vec::new();
-            let mut failures = Vec::new();
-            let mut compiled_any = false;
+    std::thread::scope(|scope| {
+        let probes: Vec<_> = backends
+            .iter()
+            .map(|&backend| scope.spawn(move || detect_backend(backend, encoders, probe)))
+            .collect();
+        probes
+            .into_iter()
+            .map(|handle| {
+                handle
+                    .join()
+                    .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+            })
+            .collect()
+    })
+}
 
-            for codec in [VideoCodec::H264, VideoCodec::H265, VideoCodec::Av1] {
-                let Some(encoder) = encoder_name(backend, codec) else {
-                    continue;
-                };
-                if !has_encoder(encoders, encoder) {
-                    continue;
-                }
-                compiled_any = true;
-                let attempt = probe_attempt(backend, codec);
-                match probe(&attempt) {
-                    Ok(()) => codecs.push(codec),
-                    Err(error) => failures.push((codec, probe_reason(&error))),
-                }
-            }
+fn detect_backend(
+    backend: VideoBackend,
+    encoders: &str,
+    probe: &(dyn Fn(&VideoEncodeAttempt) -> Result<(), String> + Sync),
+) -> VideoBackendCapability {
+    let mut codecs = Vec::new();
+    let mut failures = Vec::new();
+    let mut compiled_any = false;
 
-            let available = !codecs.is_empty();
-            let reason = if available {
-                None
-            } else if compiled_any {
-                Some(describe_failures(&failures))
-            } else {
-                Some("Encoder not included in this FFmpeg build.".into())
-            };
+    for codec in [VideoCodec::H264, VideoCodec::H265, VideoCodec::Av1] {
+        let Some(encoder) = encoder_name(backend, codec) else {
+            continue;
+        };
+        if !has_encoder(encoders, encoder) {
+            continue;
+        }
+        compiled_any = true;
+        let attempt = probe_attempt(backend, codec);
+        match probe(&attempt) {
+            Ok(()) => codecs.push(codec),
+            Err(error) => failures.push((codec, probe_reason(&error))),
+        }
+    }
 
-            VideoBackendCapability {
-                backend,
-                codecs,
-                available,
-                reason,
-            }
-        })
-        .collect()
+    let available = !codecs.is_empty();
+    let reason = if available {
+        None
+    } else if compiled_any {
+        Some(describe_failures(&failures))
+    } else {
+        Some("Encoder not included in this FFmpeg build.".into())
+    };
+
+    VideoBackendCapability {
+        backend,
+        codecs,
+        available,
+        reason,
+    }
 }
 
 pub fn resolve_video_encoding(
@@ -705,6 +721,33 @@ mod tests {
             .unwrap();
         assert_eq!(nvidia.codecs, vec![VideoCodec::H264]);
         assert!(nvidia.available);
+    }
+
+    #[test]
+    fn vendors_are_probed_at_the_same_time_and_reported_in_order() {
+        let encoders = " V....D h264_nvenc N\n V....D h264_qsv I\n";
+        let waiting = std::sync::Mutex::new(0);
+        let arrived = std::sync::Condvar::new();
+        let caps = detect_video_backends_for(
+            &[VideoBackend::Nvidia, VideoBackend::Intel],
+            encoders,
+            &|_| {
+                // Only succeeds if the other vendor shows up while this waits.
+                let mut count = waiting.lock().unwrap();
+                *count += 1;
+                arrived.notify_all();
+                let (_count, timeout) = arrived
+                    .wait_timeout_while(count, std::time::Duration::from_secs(5), |c| *c < 2)
+                    .unwrap();
+                if timeout.timed_out() {
+                    return Err("probed alone".into());
+                }
+                Ok(())
+            },
+        );
+        assert!(caps.iter().all(|capability| capability.available));
+        assert_eq!(caps[0].backend, VideoBackend::Nvidia);
+        assert_eq!(caps[1].backend, VideoBackend::Intel);
     }
 
     #[test]
