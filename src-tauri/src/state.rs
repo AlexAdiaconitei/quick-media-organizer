@@ -230,7 +230,6 @@ impl AppState {
         if delta > 0 {
             if self.current_index as i32 >= len - 1 {
                 self.session_complete = true;
-                self.armed_folder = None;
                 self.persist_session_best_effort();
                 return Ok(());
             }
@@ -246,7 +245,6 @@ impl AppState {
         }
 
         self.session_complete = false;
-        self.armed_folder = None;
         self.persist_session_best_effort();
         Ok(())
     }
@@ -263,7 +261,6 @@ impl AppState {
         prepare_sorted_items(&mut self.items, self.sort_mode);
         self.current_index = 0;
         self.session_complete = false;
-        self.armed_folder = None;
         self.stats = SessionStats::default();
         self.counter_map.clear();
         self.processed_paths.clear();
@@ -422,7 +419,6 @@ impl AppState {
             stat_kind: UndoStatKind::Moved,
         });
         self.stats.moved += 1;
-        self.armed_folder = None;
         self.remove_current_from_queue()?;
         Ok(self.ok("action.savedToFolder"))
     }

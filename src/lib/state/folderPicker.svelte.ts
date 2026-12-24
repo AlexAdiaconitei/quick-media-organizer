@@ -1,5 +1,4 @@
 import { t } from "../i18n";
-import { modLabel } from "../shortcuts";
 import type { Notices } from "./notices.svelte";
 import type { Preferences } from "./preferences.svelte";
 import type { Workspace } from "./workspace.svelte";
@@ -26,7 +25,6 @@ export class FolderPickerState {
     this.selection = armed ?? null;
     this.#initialQuery = this.query;
     this.open = true;
-    this.#notices.flashKey(modLabel("F"));
   };
 
   confirm = async () => {

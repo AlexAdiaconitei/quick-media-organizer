@@ -15,6 +15,8 @@ entries out of `Unreleased` and into a `## [x.y.z]` section.
   graphics driver or FFmpeg has changed.
 - Added support for `.mts`, `.m2ts`, `.ts`, `.webm` and `.mpg` videos. Trimming a
   camera stream saves it as `.mp4`, or as `.mkv` when MP4 cannot hold it.
+- Added `Alt+[` and `Alt+]` to set the video trim points from any focus,
+  including the name field.
 
 ### Changed
 
@@ -28,6 +30,8 @@ entries out of `Unreleased` and into a `## [x.y.z]` section.
   folder once the trimmed video has been checked.
 - A trimmed video starts at the keyframe before the marker, and the app says so
   when that is noticeably earlier.
+- The help and the shortcut bar now list every shortcut, including `Delete`, the
+  trim keys and `Esc`.
 
 ### Fixed
 
@@ -37,6 +41,14 @@ entries out of `Unreleased` and into a `## [x.y.z]` section.
   instead of replacing the original.
 - A video preview interrupted halfway is no longer reused as if it were
   complete.
+- The destination folder stays active until `Esc` or another folder is chosen,
+  instead of being cancelled after every file and every skip.
+- Closing a dialog with `Esc` no longer cancels the destination folder too.
+- The documented `Delete` key now moves the file to `_deleted/` when no name is
+  being typed.
+- `[`, `]` and `Esc` work after clicking the video or a button.
+- Pressing the arrows quickly can no longer leave a different file on screen
+  from the one the next action applies to.
 
 ## [0.2.0] - 2026-08-29
 

@@ -122,12 +122,6 @@
       return;
     }
 
-    if (event.key === "Escape") {
-      event.preventDefault();
-      onClose();
-      return;
-    }
-
     if (event.key === "ArrowDown") {
       if (activeMatches.length === 0) return;
       event.preventDefault();
@@ -156,9 +150,6 @@
     class="modal-backdrop"
     role="presentation"
     onclick={handleBackdropClick}
-    onkeydown={(event) => {
-      if (event.key === "Escape") onClose();
-    }}
   >
     <div
       class="modal-card folder-picker-card"
@@ -196,7 +187,7 @@
             aria-label={t(locale, "folderPicker.matches")}
           >
             {#if activeMatches.length}
-              {#each activeMatches as folder, index}
+              {#each activeMatches as folder, index (folder)}
                 <button
                   bind:this={optionRefs[index]}
                   type="button"
@@ -226,7 +217,7 @@
       {#if !isFiltering && favorites.length}
         <h3>{t(locale, "folderPicker.favorites")}</h3>
         <div class="folder-list">
-          {#each favorites as folder}
+          {#each favorites as folder (folder)}
             <button
               type="button"
               class="folder-item"
@@ -242,7 +233,7 @@
       {#if !isFiltering && recent.length}
         <h3>{t(locale, "folderPicker.recent")}</h3>
         <div class="folder-list">
-          {#each recent as folder}
+          {#each recent as folder (folder)}
             <button
               type="button"
               class="folder-item"
@@ -258,7 +249,7 @@
       {#if !isFiltering && browseSuggestions.length}
         <h3>{t(locale, "folderPicker.existing")}</h3>
         <div class="folder-list">
-          {#each browseSuggestions as folder}
+          {#each browseSuggestions as folder (folder)}
             <button
               type="button"
               class="folder-item"
