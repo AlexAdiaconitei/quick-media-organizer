@@ -64,6 +64,9 @@ export class Workspace {
   #preferences: Preferences;
   #notices: Notices;
   #jobs: Jobs;
+  /// Settles when the last call that replaces `data` has been answered.
+  #lastTurn: Promise<unknown> = Promise.resolve();
+  #skipsInFlight = 0;
 
   constructor(preferences: Preferences, notices: Notices, jobs: Jobs) {
     this.#preferences = preferences;
@@ -76,9 +79,11 @@ export class Workspace {
   }
 
   async open(path: string) {
-    const state = await invokeLogged<FrontendState>("open_folder", { path });
+    const state = await this.#inTurn(async () => {
+      this.data = await invokeLogged<FrontendState>("open_folder", { path });
+      return this.data;
+    });
     const { locale } = this.#preferences;
-    this.data = state;
     this.resumeBanner = false;
     if (state.session_reset) {
       this.#notices.show(t(locale, "sessionPositionReset"), false, 6000);
@@ -111,7 +116,6 @@ export class Workspace {
   save = () =>
     this.#run(async () => {
       const { locale } = this.#preferences;
-      const willTrim = !!this.trimPanel?.getTrimRange();
       const hasArmed = !!this.data.armed_folder;
       const hasName = !!this.renameValue.trim();
 
@@ -120,27 +124,23 @@ export class Workspace {
         return;
       }
 
-      if (!(await this.#applyPendingTrim())) return;
+      const trim = await this.#applyPendingTrim();
+      if (trim && !trim.success) return;
 
       if (hasArmed && !hasName) {
         this.#notices.show(t(locale, "armedMoveEmpty"));
       }
 
-      const result = await invokeLogged<ActionResult>("rename_current", {
-        name: this.renameValue,
-      });
-      this.#applyResult(result, willTrim);
+      await this.#act("rename_current", { name: this.renameValue }, trim);
     });
 
-  trash = () =>
-    this.#run(async () => {
-      this.#applyResult(await invokeLogged<ActionResult>("trash_current"));
-    });
+  trash = () => this.#run(() => this.#act("trash_current"));
 
   undo = () =>
     this.#run(async () => {
+      this.#notices.trim = "";
       try {
-        this.#applyResult(await invokeLogged<ActionResult>("undo_last"));
+        await this.#act("undo_last");
       } catch (error) {
         this.#notices.fail(error);
       }
@@ -163,14 +163,31 @@ export class Workspace {
       );
     });
 
+  /// The file on screen is about to change.
+  get skipping(): boolean {
+    return this.#skipsInFlight > 0;
+  }
+
   async skip(delta: number) {
     if (!this.idle) return;
     this.#notices.trim = "";
+    this.#skipsInFlight += 1;
     const moved = await this.#replaceState("skip_current", { delta });
+    this.#skipsInFlight -= 1;
     if (!moved) return;
     this.renameValue = "";
     if (!this.data.session_complete) this.focusRename();
   }
+
+  trimStartHere = () => {
+    this.panelTab = "rename";
+    this.trimPanel?.setStartToPlayhead();
+  };
+
+  trimEndHere = () => {
+    this.panelTab = "rename";
+    this.trimPanel?.setEndToPlayhead();
+  };
 
   restart = async () => {
     if (!(await this.#replaceState("restart_queue"))) return;
@@ -204,9 +221,25 @@ export class Workspace {
     });
   }
 
+  /// Runs calls that replace `data` one after another. Sent together, their
+  /// answers could arrive in another order and leave an old file on screen.
+  #inTurn<T>(call: () => Promise<T>): Promise<T> {
+    const turn = this.#lastTurn.then(call);
+    this.#lastTurn = turn.catch(() => {});
+    return turn;
+  }
+
+  #act(command: string, args?: Record<string, unknown>, trim?: ActionResult | null): Promise<void> {
+    return this.#inTurn(async () => {
+      this.#applyResult(await invokeLogged<ActionResult>(command, args), trim);
+    });
+  }
+
   async #replaceState(command: string, args?: Record<string, unknown>): Promise<boolean> {
     try {
-      this.data = await invokeLogged<FrontendState>(command, args);
+      await this.#inTurn(async () => {
+        this.data = await invokeLogged<FrontendState>(command, args);
+      });
       return true;
     } catch (error) {
       this.#notices.fail(error);
@@ -214,9 +247,10 @@ export class Workspace {
     }
   }
 
-  /// One action at a time, and none while a job owns the files.
+  /// One action at a time, and none while a job owns the files or while the
+  /// next file is on its way: it would act on one the user has not seen.
   async #run(action: () => Promise<void>) {
-    if (!this.idle) return;
+    if (!this.idle || this.skipping) return;
     this.actionInFlight = true;
     try {
       await action();
@@ -225,11 +259,12 @@ export class Workspace {
     }
   }
 
-  #applyResult(result: ActionResult, trimmed = false) {
+  /// `trim` is the one that was applied just before, as part of saving.
+  #applyResult(result: ActionResult, trim?: ActionResult | null) {
     const { locale } = this.#preferences;
     this.data = result.state;
     let message =
-      result.success && trimmed
+      result.success && trim
         ? t(locale, "trim.savedWithRename")
         : translate(locale, result.message_key, result.message_args);
     let duration = result.success ? 2200 : 8000;
@@ -238,6 +273,13 @@ export class Workspace {
     if (result.success && result.message_key === "action.trashed") {
       message = `${message} ${format(locale, "undoHint", { key: modLabel("Z") })}`;
       duration = 5000;
+    }
+
+    const notes = [...(trim?.notes ?? []), ...result.notes];
+    if (notes.length > 0) {
+      const sentence = /[.!?]$/.test(message) ? message : `${message}.`;
+      message = [sentence, ...notes.map((key) => t(locale, key))].join(" ");
+      duration = Math.max(duration, 6000);
     }
 
     if (result.undo_history_trimmed) {
@@ -256,10 +298,11 @@ export class Workspace {
     void this.#notices.refreshErrorLog();
   }
 
-  /// Returns false when a pending trim failed, so nothing else runs on top.
-  async #applyPendingTrim(): Promise<boolean> {
+  /// `null` when there was nothing to trim. A failure is already on screen,
+  /// and nothing else should run on top of it.
+  async #applyPendingTrim(): Promise<ActionResult | null> {
     const range = this.trimPanel?.getTrimRange();
-    if (!range) return true;
+    if (!range) return null;
 
     const result = await invokeLogged<ActionResult>("trim_current_video", {
       trimStart: range.start,
@@ -267,12 +310,12 @@ export class Workspace {
     });
     if (!result.success) {
       this.#applyResult(result);
-      return false;
+      return result;
     }
 
     this.data = result.state;
     this.#reloadTrimmedVideo();
-    return true;
+    return result;
   }
 
   #reloadTrimmedVideo() {

@@ -98,7 +98,7 @@ macOS (`.dmg`) · Windows (`.msi` / `.exe`)
 | `Enter` | Renombrar o guardar en carpeta *(también aplica recorte pendiente)* |
 | `Ctrl+F` / `⌘F` | Elegir o crear subcarpeta |
 | `Ctrl+D` / `⌘D` | Mover a `_deleted/` *(funciona mientras escribes)* |
-| `Delete` | Mover a `_deleted/` *(fuera del campo de texto)* |
+| `Supr` | Mover a `_deleted/` *(si no hay un nombre escrito)* |
 | `⌘⇧Space` / `Ctrl+Space` | Saltar |
 | `←` `→` | Anterior / siguiente |
 | `Ctrl+Z` / `⌘Z` | Deshacer |
@@ -106,7 +106,7 @@ macOS (`.dmg`) · Windows (`.msi` / `.exe`)
 | `Ctrl+B` / `⌘B` | Optimizar en lote |
 | `Ctrl+O` / `⌘O` | Opciones |
 | `?` | Ayuda |
-| `[` `]` | Marcar inicio / fin de recorte de vídeo |
+| `[` `]` | Marcar inicio / fin de recorte de vídeo *(`Alt+[` `Alt+]` desde el campo de nombre)* |
 | `Esc` | Cancelar carpeta armada / cerrar modal |
 
 Los atajos están **siempre visibles** en la barra inferior.

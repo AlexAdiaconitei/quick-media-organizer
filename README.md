@@ -99,7 +99,7 @@ macOS (`.dmg`) · Windows (`.msi` / `.exe`)
 | `Enter` | Rename or save to armed folder *(also applies pending video trim)* |
 | `Ctrl+F` / `⌘F` | Choose or create a subfolder |
 | `Ctrl+D` / `⌘D` | Move to `_deleted/` *(works while typing)* |
-| `Delete` | Move to `_deleted/` *(when not typing)* |
+| `Delete` | Move to `_deleted/` *(when no name is typed)* |
 | `⌘⇧Space` / `Ctrl+Space` | Skip |
 | `←` `→` | Previous / next |
 | `Ctrl+Z` / `⌘Z` | Undo |
@@ -107,7 +107,7 @@ macOS (`.dmg`) · Windows (`.msi` / `.exe`)
 | `Ctrl+B` / `⌘B` | Batch optimize |
 | `Ctrl+O` / `⌘O` | Options |
 | `?` | Help |
-| `[` `]` | Set video trim start / end |
+| `[` `]` | Set video trim start / end *(`Alt+[` `Alt+]` from the name field)* |
 | `Esc` | Cancel armed folder / close modal |
 
 Shortcuts stay **always visible** in the bottom bar.

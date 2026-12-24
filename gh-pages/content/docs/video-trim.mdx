@@ -21,12 +21,14 @@ is recompressed and a long clip is written in about a second.
 
 <Step>
 ### Mark the start
-Scrub to where the video should begin and press <Key>[</Key>.
+Scrub to where the video should begin and press <Key>[</Key>, or
+<Key>Alt+[</Key> while the cursor is in the name field.
 </Step>
 
 <Step>
 ### Mark the end
-Scrub to where it should stop and press <Key>]</Key>.
+Scrub to where it should stop and press <Key>]</Key> or
+<Key>Alt+]</Key>.
 </Step>
 
 <Step>
@@ -43,13 +45,28 @@ app says which it was.
 
 ## Where the cut lands
 
-A stream copy cannot split a group of pictures, so the cut lands on the nearest
-keyframe rather than exactly on your marker. Expect the real start to sit a
-fraction of a second from where you put it. That is the trade for not
-re-encoding: every frame that survives is the original frame.
+A stream copy can only begin at a keyframe, so the video starts at the last one
+before your marker: usually a fraction of a second early, and up to several
+seconds in some cameras. When the difference is noticeable the app tells you how
+much it was. That is the trade for not re-encoding: every frame that survives is
+the original frame.
 
-The original is copied into `.quick-media-organizer/trim-backups/` before the cut
-is written, which is what <Key>Ctrl+Z</Key> restores from.
+Before replacing anything, the app checks the length of the result, that sound
+and picture start together and that it plays. If any of that fails, your video is
+left as it was.
+
+The original is then moved into `.quick-media-organizer/trim-backups/`, which is
+where <Key>Ctrl+Z</Key> restores it from.
+
+## Tracks and formats
+
+Every audio track, the rotation, the metadata and the file dates are kept, and so
+are the subtitles the format allows. Camera data tracks, such as time code or
+telemetry, and chapters are not.
+
+Videos keep their format, except camera streams (`.mts`, `.m2ts`, `.ts`) and
+`.mpg`, which are saved as `.mp4`, or as `.mkv` when MP4 cannot hold their audio
+or video. Some `.avi` files change the same way.
 
 Trimming requires FFmpeg. On the Lite build, [install it
 first](/docs/install#standard-or-lite).
