@@ -273,7 +273,16 @@ pnpm dev
 | `pnpm build` | Lite installer, without FFmpeg |
 | `pnpm build:full` | Downloads FFmpeg and builds the standard installer |
 | `pnpm fetch-ffmpeg` | Only fetches FFmpeg into `src-tauri/binaries` |
+| `pnpm test:e2e` | Builds the app and drives the real window (Windows only, needs FFmpeg) |
+| `pnpm fixtures` | Generates a synthetic album in a temporary folder; `--long` adds a 2-hour video |
 | `cargo test` (in `src-tauri`) | Rust tests; the FFmpeg ones skip themselves if it is missing |
+
+Two variables let several copies run at once without touching the installed app:
+
+| Variable | Effect |
+|---|---|
+| `QMO_DATA_DIR` | Settings, logs, caches and, on Windows, the WebView2 profile go to this folder |
+| `QMO_DEV_PORT` | Port of the development server for `pnpm dev` (1420 by default) |
 
 ---
 
