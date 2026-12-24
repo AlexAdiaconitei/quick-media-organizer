@@ -3,6 +3,7 @@
 #![allow(unknown_lints)]
 #![allow(linker_messages)]
 
+mod app_paths;
 mod batch;
 mod commands;
 mod error_log;
@@ -28,6 +29,8 @@ fn updater_is_configured(config: Option<&serde_json::Value>) -> bool {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    app_paths::isolate_webview().expect("failed to isolate the webview profile");
+
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
@@ -39,11 +42,8 @@ pub fn run() {
                     .plugin(tauri_plugin_updater::Builder::new().build())?;
             }
 
-            let app_data_dir = app
-                .path()
-                .app_data_dir()
-                .expect("failed to resolve app data dir");
-            let error_log = ErrorLog::new(app_data_dir.clone());
+            let app_data_dir = app_paths::data_dir(app)?;
+            let error_log = ErrorLog::new(&app_data_dir, app_paths::debug_log_dir());
             app.manage(SharedErrorLog::new(error_log));
             app.manage(SharedState::new(AppState::new(app_data_dir)));
             app.manage(SharedBatchState::new(BatchRunner::new()));

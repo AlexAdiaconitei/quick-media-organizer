@@ -1,3 +1,4 @@
+use crate::app_paths;
 use crate::batch::checkpoint::{BatchCheckpoint, BatchCheckpointStore};
 use crate::batch::runner::{
     new_job_status, plan_items_with_capabilities, BatchEvents, FfmpegEncoder, MediaEncoder,
@@ -406,21 +407,12 @@ impl BatchEvents for WindowEvents {
 }
 
 fn batch_report_dirs(app: &AppHandle) -> Vec<PathBuf> {
-    let mut dirs = app
-        .path()
-        .app_data_dir()
+    app_paths::data_dir(app)
         .ok()
-        .map(|dir| vec![dir.join("logs")])
-        .unwrap_or_default();
-    if cfg!(debug_assertions) {
-        if let Ok(cwd) = std::env::current_dir() {
-            let debug_dir = cwd.join("logs");
-            if !dirs.contains(&debug_dir) {
-                dirs.push(debug_dir);
-            }
-        }
-    }
-    dirs
+        .map(|dir| dir.join("logs"))
+        .into_iter()
+        .chain(app_paths::debug_log_dir())
+        .collect()
 }
 
 fn window_events(app: &AppHandle, checkpoint: Option<CheckpointWriter>) -> Arc<WindowEvents> {
@@ -435,10 +427,7 @@ fn window_events(app: &AppHandle, checkpoint: Option<CheckpointWriter>) -> Arc<W
 /// registered so the UI can finalize it. A process-interrupted job restarts
 /// only its pending files with the output paths saved before shutdown.
 pub fn resume_interrupted_batch_job(app: &AppHandle) -> Result<(), String> {
-    let app_data_dir = app
-        .path()
-        .app_data_dir()
-        .map_err(|error| format!("Could not resolve app data folder: {error}"))?;
+    let app_data_dir = app_paths::data_dir(app)?;
     let store = BatchCheckpointStore::new(&app_data_dir);
     let Some(mut checkpoint) = store.load()? else {
         return Ok(());
@@ -625,11 +614,7 @@ pub async fn estimate_batch_size(
             }
             let encoder = FfmpegEncoder::locate()?;
             let capabilities = encoder.capabilities();
-            let cache = worker_app
-                .path()
-                .app_cache_dir()
-                .map_err(|error| format!("Could not resolve cache folder: {error}"))?
-                .join("batch-estimates");
+            let cache = app_paths::cache_dir(&worker_app)?.join("batch-estimates");
             crate::batch::estimate::estimate_batch(
                 &paths,
                 &settings,
@@ -746,10 +731,7 @@ pub fn start_batch_job(
             }
 
             let snapshot = job.lock().map_err(|e| e.to_string())?.clone();
-            let app_data_dir = app
-                .path()
-                .app_data_dir()
-                .map_err(|error| format!("Could not resolve app data folder: {error}"))?;
+            let app_data_dir = app_paths::data_dir(&app)?;
             let store = BatchCheckpointStore::new(&app_data_dir);
             let checkpoint = Arc::new(Mutex::new(BatchCheckpoint::new(
                 snapshot.clone(),
@@ -838,10 +820,7 @@ pub fn finalize_batch_job(
             guard.apply_batch_replacements(&replacements)?;
             let frontend = guard.to_frontend_state();
             drop(guard);
-            let app_data_dir = app
-                .path()
-                .app_data_dir()
-                .map_err(|error| format!("Could not resolve app data folder: {error}"))?;
+            let app_data_dir = app_paths::data_dir(&app)?;
             let store = BatchCheckpointStore::new(&app_data_dir);
             if let Some(mut checkpoint) = store.load()? {
                 checkpoint.job.finalized = true;
