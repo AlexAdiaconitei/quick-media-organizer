@@ -15,7 +15,7 @@ export const trim = {
       enterSavesToo: "Enter applies the trim and saves the name together.",
       savedWithRename: "Trimmed and saved",
       hint: "Play the video, pause where you want to cut, then press {startKey} (front) or {endKey} (back).",
-      keyframeNote: "Stream copy keeps 100% quality. Cuts may snap to the nearest keyframe (typical on phone videos).",
+      keyframeNote: "Stream copy keeps 100% quality. The video may start a little before your marker, at the previous keyframe.",
       replacesOriginal:
         "Trimming rewrites the video file in place. A copy of the original is kept in {folder} and {key} restores it.",
       applied:
@@ -37,7 +37,7 @@ export const trim = {
       enterSavesToo: "Enter aplica el recorte y guarda el nombre a la vez.",
       savedWithRename: "Recortado y guardado",
       hint: "Reproduce el vídeo, pausa donde quieras cortar y pulsa {startKey} (delante) o {endKey} (detrás).",
-      keyframeNote: "La copia de stream mantiene el 100% de calidad. El corte puede ajustarse al fotograma clave más cercano.",
+      keyframeNote: "La copia de stream mantiene el 100% de calidad. El vídeo puede empezar un poco antes de tu marca, en el fotograma clave anterior.",
       replacesOriginal:
         "Recortar reescribe el archivo de vídeo en su sitio. Se guarda una copia del original en {folder} y {key} la restaura.",
       applied:

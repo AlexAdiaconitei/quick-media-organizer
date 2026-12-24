@@ -62,6 +62,9 @@ describe("message tables", () => {
       "action.trimTooShort",
       "action.trimNothing",
       "action.trimInterrupted",
+      "action.trimmedEarlier",
+      "action.trimUnreliable",
+      "action.trimNoSpace",
       "action.undoUnavailable",
       "action.undoHistoryTrimmed",
     ];
