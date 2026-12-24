@@ -68,10 +68,11 @@ fn move_to_another_disk(from: &Path, to: &Path) -> io::Result<()> {
     })
 }
 
-/// `fs::rename` replaces the destination on every system. This one fails with
-/// `AlreadyExists`, and the system checks and moves in a single step.
+/// A rename within a volume. `fs::rename` replaces the destination on every
+/// system. This one fails with `AlreadyExists`, and the system checks and moves
+/// in a single step.
 #[cfg(windows)]
-fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
+pub fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
     use windows_sys::Win32::Storage::FileSystem::MoveFileExW;
 
     let (from, to) = (wide_path(from)?, wide_path(to)?);
@@ -83,7 +84,7 @@ fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
 }
 
 #[cfg(not(windows))]
-fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
+pub fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
     rename_by_linking(from, to)
 }
 
@@ -143,9 +144,14 @@ fn rename_by_linking(from: &Path, to: &Path) -> io::Result<()> {
         {
             Err(error)
         }
-        // exFAT and some network shares have no hard links.
-        Err(_) if to.symlink_metadata().is_ok() => Err(io::ErrorKind::AlreadyExists.into()),
-        Err(_) => fs::rename(from, to),
+        // exFAT and some network shares have no hard links: keep the name with
+        // an empty file for the instant until the rename.
+        Err(_) => {
+            fs::File::create_new(to)?;
+            fs::rename(from, to).inspect_err(|_| {
+                let _ = fs::remove_file(to);
+            })
+        }
     }
 }
 

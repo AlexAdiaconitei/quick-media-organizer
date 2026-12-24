@@ -2753,6 +2753,7 @@ dependencies = [
  "filetime",
  "img-parts",
  "kamadak-exif",
+ "libc",
  "rayon",
  "rfd",
  "serde",

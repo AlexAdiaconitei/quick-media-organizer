@@ -38,6 +38,15 @@ export const workspace = {
       undoBlocked:
         "Not undone, because there is another file called “{name}” in its place. Move or rename that one and try again.",
       trimInterrupted: "The video changed or was moved while it was being trimmed, so it was left as it is.",
+      undoneKept: "Undone. The file that was in its place is now “{name}”.",
+      undoneKeptMany:
+        "Undone. {count} files that were in the way have a new name now, such as “{name}”.",
+      trimInUse: "Another program is using this video, or it is protected. Close it there and try again.",
+      trimTracksDropped: "Extra data tracks, such as sensor data, were not included.",
+      trimGapKept: "A short part could not be removed without re-encoding.",
+      trimmedEarlier: "Video trimmed. It starts {seconds} s before your marker, at the closest point that needs no re-encoding.",
+      trimUnreliable: "This video cannot be cut there without re-encoding, so it was left as it is. Try moving the start marker.",
+      trimNoSpace: "There is not enough free disk space to trim this video.",
       undoHistoryTrimmed: "(Older undo history was trimmed.)",
     },
     renamed: "Renamed",
@@ -104,6 +113,15 @@ export const workspace = {
       undoBlocked:
         "No se ha deshecho porque hay otro archivo llamado «{name}» en su lugar. Muévelo o cámbiale el nombre y vuelve a intentarlo.",
       trimInterrupted: "El vídeo ha cambiado o se ha movido durante el recorte, así que se ha dejado como estaba.",
+      undoneKept: "Deshecho. El archivo que ocupaba su lugar ahora es «{name}».",
+      undoneKeptMany:
+        "Deshecho. {count} archivos que estorbaban tienen ahora otro nombre, como «{name}».",
+      trimInUse: "Otro programa está usando este vídeo, o está protegido. Ciérralo allí y vuelve a intentarlo.",
+      trimTracksDropped: "No se han incluido pistas de datos adicionales, como las de sensores.",
+      trimGapKept: "Una parte breve no se podía quitar sin recodificar.",
+      trimmedEarlier: "Vídeo recortado. Empieza {seconds} s antes de tu marca, en el punto más cercano que no obliga a recodificar.",
+      trimUnreliable: "Este vídeo no se puede cortar ahí sin recodificar, así que se ha dejado como estaba. Prueba a mover la marca de inicio.",
+      trimNoSpace: "No hay suficiente espacio libre en el disco para recortar este vídeo.",
       undoHistoryTrimmed: "(Se ha recortado el historial de deshacer más antiguo.)",
     },
     renamed: "Renombrado",

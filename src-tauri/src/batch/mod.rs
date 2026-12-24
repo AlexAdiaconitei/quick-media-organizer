@@ -8,6 +8,7 @@ pub mod report;
 pub mod runner;
 pub mod video_backend;
 
+use crate::cut::Fingerprint;
 use crate::storage::WorkspaceId;
 use serde::{Deserialize, Serialize};
 
@@ -303,6 +304,10 @@ pub struct BatchReplacement {
     /// File written by the conversion; undo removes it when it differs from
     /// `original_path` (format changed, e.g. .heic -> .jpg).
     pub converted_path: String,
+    /// That file as it was left, so that undo only deletes it if it is still
+    /// the same one. Missing in checkpoints from 0.2.0.
+    #[serde(default)]
+    pub converted_file: Option<Fingerprint>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

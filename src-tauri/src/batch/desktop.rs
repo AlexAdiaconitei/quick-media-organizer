@@ -8,8 +8,8 @@ use super::runner::{
 };
 use super::video_backend::resolve_video_encoding;
 use super::{
-    BatchItemStatus, BatchJobStatus, BatchMediaType, BatchProgressSummary, BatchSettings,
-    ImageFormat, OutputMode,
+    BatchItemStatus, BatchJobStatus, BatchMediaType, BatchProgressSummary, BatchReplacement,
+    BatchSettings, ImageFormat, OutputMode,
 };
 use crate::app_paths;
 use crate::capabilities::CapabilityStore;
@@ -307,17 +307,7 @@ pub fn finalize_job<R: Runtime>(app: &AppHandle<R>, job_id: &str) -> Result<Fina
         let replacements = if guard.finalized {
             Vec::new()
         } else {
-            guard
-                .replacements
-                .iter()
-                .map(|r| {
-                    (
-                        r.backup_path.clone(),
-                        r.original_path.clone(),
-                        r.converted_path.clone(),
-                    )
-                })
-                .collect()
+            guard.replacements.clone()
         };
         let workspace = guard.workspace_id.clone();
         drop(guard);
@@ -350,10 +340,10 @@ pub fn finalize_job<R: Runtime>(app: &AppHandle<R>, job_id: &str) -> Result<Fina
     })
 }
 
-fn backups_notice(replacements: &[(String, String, String)]) -> Notice {
+fn backups_notice(replacements: &[BatchReplacement]) -> Notice {
     let folder = replacements
         .first()
-        .and_then(|(backup, _, _)| Path::new(backup).parent())
+        .and_then(|replaced| Path::new(&replaced.backup_path).parent())
         .unwrap_or_else(|| Path::new(""));
     Notice::new(
         "storage.batchNotUndoable",

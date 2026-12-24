@@ -35,12 +35,15 @@ impl Storage {
 
     /// Written before returning. A failure is a notice, not an error: the
     /// files were already moved and the action did happen. It is retried.
-    pub fn save_now(self: &Arc<Self>, snapshot: Snapshot) {
+    /// Returns whether it is on disk.
+    pub fn save_now(self: &Arc<Self>, snapshot: Snapshot) -> bool {
         let mut queue = self.queue();
         queue.pending = Some(snapshot);
-        if self.write_pending(&mut queue).is_err() {
+        let written = self.write_pending(&mut queue).is_ok();
+        if !written {
             self.start_timer(&mut queue, RETRY);
         }
+        written
     }
 
     /// Writes what is waiting, if anything.

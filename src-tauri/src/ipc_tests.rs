@@ -183,6 +183,8 @@ fn commands_that_touch_disk_or_spawn_processes_leave_the_main_thread() {
             json!({ "trimStart": 0.0, "trimEnd": 1.0 }),
         ),
         ("probe_video_duration", json!({ "path": missing })),
+        ("probe_media", json!({ "path": missing })),
+        ("keyframe_before", json!({ "path": missing, "atMs": 0 })),
         ("get_ffmpeg_capabilities", json!({})),
         ("redetect_ffmpeg_capabilities", json!({})),
         (
@@ -397,6 +399,7 @@ fn a_batch_keeps_its_checkpoint_until_its_undo_is_saved() {
             backup_path: path("a.bak"),
             original_path: path("a.jpg"),
             converted_path: path("a.jpg"),
+            converted_file: None,
         });
         let checkpoint = BatchCheckpoint::new(job.clone(), Default::default(), &[]);
         store.save(&checkpoint).unwrap();

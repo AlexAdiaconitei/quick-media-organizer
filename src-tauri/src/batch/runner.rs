@@ -28,6 +28,7 @@ use super::{
     BatchProgressSummary, BatchReplacement, BatchSettings, ConflictPolicy, OutputMode,
     VideoBackend, VideoBackendCapability,
 };
+use crate::cut::Fingerprint;
 use crate::fs_util::{apply_timestamps, copy_file_preserve, read_timestamps};
 use crate::path_util::{is_path_inside_root, APP_FOLDER_NAME};
 use crate::video::{EncodeRequest, FfmpegTools, CANCELLED};
@@ -736,6 +737,8 @@ fn finalize_output<E: MediaEncoder>(
         }
     }
 
+    // Before anyone else can reach it.
+    let converted_file = Fingerprint::of(&plan.temp_output).ok();
     if !plan.replace_original {
         fs::rename(&plan.temp_output, &plan.final_output)
             .map_err(|e| format!("Could not write {}: {e}", plan.final_output.display()))?;
@@ -841,6 +844,7 @@ fn finalize_output<E: MediaEncoder>(
                     backup_path: backup.to_string_lossy().to_string(),
                     original_path: plan.input.to_string_lossy().to_string(),
                     converted_path: plan.final_output.to_string_lossy().to_string(),
+                    converted_file,
                 });
             }
             if let (Some(target), Some(backup)) = (&plan.overwritten_target, target_backup_path) {
@@ -848,6 +852,7 @@ fn finalize_output<E: MediaEncoder>(
                     backup_path: backup.to_string_lossy().to_string(),
                     original_path: target.to_string_lossy().to_string(),
                     converted_path: target.to_string_lossy().to_string(),
+                    converted_file,
                 });
             }
         }
@@ -1295,18 +1300,8 @@ mod tests {
 
         assert_eq!(job.done, 1);
         assert_eq!(fs::metadata(&source).unwrap().len(), 200);
-        let replacements: Vec<(String, String, String)> = job
-            .replacements
-            .iter()
-            .map(|item| {
-                (
-                    item.backup_path.clone(),
-                    item.original_path.clone(),
-                    item.converted_path.clone(),
-                )
-            })
-            .collect();
-        let backup_times = read_timestamps(Path::new(&replacements[0].0)).unwrap();
+        let replacements = job.replacements;
+        let backup_times = read_timestamps(Path::new(&replacements[0].backup_path)).unwrap();
         assert_eq!(backup_times.modified, original_time);
         assert_eq!(state.apply_batch_replacements(&replacements).unwrap(), 1);
         assert_eq!(state.apply_batch_replacements(&replacements).unwrap(), 0);

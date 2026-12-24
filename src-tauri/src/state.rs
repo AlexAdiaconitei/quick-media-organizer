@@ -1,3 +1,5 @@
+use crate::batch::BatchReplacement;
+use crate::cut::{CutReport, CutWarning, Fingerprint};
 use crate::fs_util::execute_moves;
 use crate::media::{
     build_media_item_from_paths, count_root_subfolder_media, enrich_item_metadata, list_subfolders,
@@ -16,7 +18,7 @@ use crate::storage::json::SCHEMA_VERSION;
 use crate::storage::{
     same_path, Folder, Identity, Snapshot, Storage, WorkspaceId, WorkspaceSummary, UNAVAILABLE,
 };
-use crate::undo::{restore, RestoreError};
+use crate::undo::{restore, InTheWay, RestoreError, Written};
 use crate::workspaces::Request;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -459,26 +461,68 @@ impl AppState {
     }
 
     /// Registers a finished trim so it can be undone. The files are already in
-    /// place: see [`crate::trim`].
+    /// place: see [`crate::trim`]. The trimmed video has another name than the
+    /// one in `focus_paths` when its container changed. `early_ms` is how long
+    /// before the marker it starts.
     pub(crate) fn record_trim(
         &mut self,
-        backup: &Path,
-        video: &Path,
+        report: &CutReport,
         focus_paths: Vec<String>,
-    ) -> ActionResult {
-        if let Some(item) = self.items.iter_mut().find(|item| item.paths == focus_paths) {
-            refresh_item_size(item);
+        early_ms: u64,
+    ) -> Result<ActionResult, String> {
+        /// Less than this passes for the marker itself.
+        const NOTICEABLE_MS: u64 = 500;
+
+        let output = &report.outputs[0];
+        let backup = report.backup.as_ref().ok_or("The original was not kept.")?;
+        let fingerprint = Fingerprint::of(output).ok();
+        let trimmed = output.to_string_lossy().to_string();
+        let moves = vec![PathPair {
+            from: backup.to_string_lossy().to_string(),
+            to: focus_paths[0].clone(),
+        }];
+        if let Some(index) = self.items.iter().position(|item| item.paths == focus_paths) {
+            // Only fails for an index outside the queue.
+            let _ = self.update_item_after_rename(index, std::slice::from_ref(&trimmed));
         }
-        self.push_undo(UndoAction::TrimVideo {
-            moves: vec![PathPair {
-                from: backup.to_string_lossy().to_string(),
-                to: video.to_string_lossy().to_string(),
-            }],
-            focus_paths,
-            stat_kind: UndoStatKind::None,
+        self.push_undo(if trimmed == focus_paths[0] {
+            UndoAction::TrimVideo {
+                moves,
+                focus_paths,
+                stat_kind: UndoStatKind::None,
+                trimmed: fingerprint,
+            }
+        } else {
+            UndoAction::ConvertMedia {
+                moves,
+                focus_paths,
+                stat_kind: UndoStatKind::None,
+                remove_paths: vec![trimmed],
+                fingerprints: vec![fingerprint],
+            }
         });
-        self.save();
-        self.ok("action.trimmed")
+        // Failing to save is only a notice for the user, but the note has to
+        // stay until the session knows as much.
+        if self.save() {
+            if let Some(note) = &report.note {
+                let _ = std::fs::remove_file(note);
+            }
+        }
+        let mut result = if early_ms < NOTICEABLE_MS {
+            self.ok("action.trimmed")
+        } else {
+            let seconds = format!("{:.1}", early_ms as f64 / 1000.0);
+            self.ok_with("action.trimmedEarlier", vec![("seconds", seconds)])
+        };
+        result.notes = report
+            .warnings
+            .iter()
+            .map(|warning| match warning {
+                CutWarning::TracksDropped => "action.trimTracksDropped".to_string(),
+                CutWarning::GapKept => "action.trimGapKept".to_string(),
+            })
+            .collect();
+        Ok(result)
     }
 
     pub fn undo_last(&mut self) -> Result<ActionResult, String> {
@@ -504,6 +548,7 @@ impl AppState {
                 moves,
                 focus_paths,
                 stat_kind,
+                ..
             }
             | UndoAction::ConvertMedia {
                 moves,
@@ -521,25 +566,19 @@ impl AppState {
             }
         };
 
-        let generated: Vec<PathBuf> = match &action {
-            UndoAction::ConvertMedia { remove_paths, .. } => {
-                remove_paths.iter().map(PathBuf::from).collect()
-            }
-            // The trimmed video has the name of the original.
-            UndoAction::TrimVideo { moves, .. } => {
-                moves.iter().map(|pair| PathBuf::from(&pair.to)).collect()
-            }
-            _ => Vec::new(),
+        let written = written_by(&action);
+        let in_the_way = match &written {
+            Some(results) => InTheWay::MakesWay(results),
+            None => InTheWay::Blocks,
         };
-        match restore(&moves, &generated) {
-            Ok(()) => {}
+        let kept = match restore(&moves, in_the_way) {
+            Ok(kept) => kept,
             Err(RestoreError::Taken(path)) => {
-                let name = path.file_name().unwrap_or_default().to_string_lossy();
-                let args = vec![("name", name.to_string())];
+                let args = vec![("name", file_name(&path))];
                 return Ok(self.result(false, "action.undoBlocked", args));
             }
             Err(RestoreError::Failed(error)) => return Err(error),
-        }
+        };
 
         self.undo_stack.pop();
         self.revert_stat(stat_kind);
@@ -550,8 +589,21 @@ impl AppState {
         }
         self.session_complete = false;
         self.apply_undo_to_queue(&action, &focus_paths, &moves);
+        if !kept.is_empty() {
+            self.rescan_preserving_position(&focus_paths);
+        }
         self.save();
-        Ok(self.ok("action.undone"))
+        Ok(match kept.as_slice() {
+            [] => self.ok("action.undone"),
+            [place] => self.ok_with("action.undoneKept", vec![("name", file_name(place))]),
+            [first, ..] => self.ok_with(
+                "action.undoneKeptMany",
+                vec![
+                    ("count", kept.len().to_string()),
+                    ("name", file_name(first)),
+                ],
+            ),
+        })
     }
 
     fn find_item_index_by_paths(&self, paths: &[String], items: &[MediaItem]) -> Option<usize> {
@@ -644,7 +696,7 @@ impl AppState {
     /// the queue (names and extensions may have changed).
     pub fn apply_batch_replacements(
         &mut self,
-        replacements: &[(String, String, String)],
+        replacements: &[BatchReplacement],
     ) -> Result<usize, String> {
         if replacements.is_empty() {
             if let Some(item) = self.items.get_mut(self.current_index) {
@@ -654,7 +706,10 @@ impl AppState {
         }
 
         if has_conversion(&self.undo_stack, replacements) {
-            let originals: Vec<String> = replacements.iter().map(|(_, to, _)| to.clone()).collect();
+            let originals: Vec<String> = replacements
+                .iter()
+                .map(|replaced| replaced.original_path.clone())
+                .collect();
             self.rescan_preserving_position(&originals);
             self.save();
             return Ok(0);
@@ -672,7 +727,7 @@ impl AppState {
     pub fn record_batch(
         &mut self,
         workspace: Option<&WorkspaceId>,
-        replacements: &[(String, String, String)],
+        replacements: &[BatchReplacement],
     ) -> Result<bool, String> {
         let is_open = workspace.is_some() && workspace == self.workspace_id.as_ref();
         if is_open || replacements.is_empty() {
@@ -1108,10 +1163,10 @@ impl AppState {
     }
 
     /// For anything that moved files or changed the history.
-    fn save(&self) {
-        if let Some(snapshot) = self.snapshot() {
-            self.storage.save_now(snapshot);
-        }
+    /// `false` if it could not be written yet, which the user already knows.
+    fn save(&self) -> bool {
+        self.snapshot()
+            .is_none_or(|snapshot| self.storage.save_now(snapshot))
     }
 
     /// For moving through the queue, where only the position can be lost.
@@ -1147,6 +1202,7 @@ impl AppState {
                 .map(|(name, value)| (name.to_string(), value))
                 .collect(),
             undo_history_trimmed,
+            notes: Vec::new(),
             state: self.to_frontend_state(),
         }
     }
@@ -1160,37 +1216,82 @@ fn push_capped(stack: &mut Vec<UndoAction>, action: UndoAction) -> bool {
     overflow > 0
 }
 
-/// The undo entry for files a batch replaced: (backup, original, converted).
-fn conversion(replacements: &[(String, String, String)]) -> UndoAction {
+/// The files that `action` left in the place of the originals. `None` for the
+/// actions that only move files.
+fn written_by(action: &UndoAction) -> Option<Vec<Written>> {
+    match action {
+        // The trimmed video has the name of the original.
+        UndoAction::TrimVideo { moves, trimmed, .. } => Some(
+            moves
+                .iter()
+                .map(|pair| Written {
+                    path: PathBuf::from(&pair.to),
+                    fingerprint: *trimmed,
+                })
+                .collect(),
+        ),
+        UndoAction::ConvertMedia {
+            remove_paths,
+            fingerprints,
+            ..
+        } => Some(
+            remove_paths
+                .iter()
+                .enumerate()
+                .map(|(index, path)| Written {
+                    path: PathBuf::from(path),
+                    fingerprint: fingerprints.get(index).copied().flatten(),
+                })
+                .collect(),
+        ),
+        _ => None,
+    }
+}
+
+fn file_name(path: &Path) -> String {
+    path.file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned()
+}
+
+/// The undo entry for files a batch replaced.
+fn conversion(replacements: &[BatchReplacement]) -> UndoAction {
     let mut remove_paths: Vec<String> = Vec::new();
-    for (_, _, converted) in replacements {
-        if !remove_paths.contains(converted) {
-            remove_paths.push(converted.clone());
+    let mut fingerprints = Vec::new();
+    for replaced in replacements {
+        if !remove_paths.contains(&replaced.converted_path) {
+            remove_paths.push(replaced.converted_path.clone());
+            fingerprints.push(replaced.converted_file);
         }
     }
     UndoAction::ConvertMedia {
         moves: replacements
             .iter()
-            .map(|(backup, original, _)| PathPair {
-                from: backup.clone(),
-                to: original.clone(),
+            .map(|replaced| PathPair {
+                from: replaced.backup_path.clone(),
+                to: replaced.original_path.clone(),
             })
             .collect(),
-        focus_paths: replacements.iter().map(|(_, to, _)| to.clone()).collect(),
+        focus_paths: replacements
+            .iter()
+            .map(|replaced| replaced.original_path.clone())
+            .collect(),
         stat_kind: UndoStatKind::None,
         remove_paths,
+        fingerprints,
     }
 }
 
 /// Backups have unique names, so they are enough to recognise a batch.
-fn has_conversion(stack: &[UndoAction], replacements: &[(String, String, String)]) -> bool {
+fn has_conversion(stack: &[UndoAction], replacements: &[BatchReplacement]) -> bool {
     stack.iter().any(|action| {
         matches!(action, UndoAction::ConvertMedia { moves, .. }
         if moves.len() == replacements.len()
             && moves
                 .iter()
                 .zip(replacements)
-                .all(|(pair, (backup, _, _))| same_path(&pair.from, backup)))
+                .all(|(pair, replaced)| same_path(&pair.from, &replaced.backup_path)))
     })
 }
 

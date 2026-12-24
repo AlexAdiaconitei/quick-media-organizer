@@ -1,11 +1,13 @@
 //! Ways in which the app could lose a photo or a history, found by reviewing
 //! it. Every one of them happened before.
 
+use crate::batch::BatchReplacement;
+use crate::cut::Fingerprint;
 use crate::models::PathPair;
 use crate::state::AppState;
 use crate::storage::json::faults::{inject, Fault};
 use crate::storage::{self, Folder, WorkspaceId};
-use crate::undo::{restore, RestoreError};
+use crate::undo::{restore, InTheWay, RestoreError, Written};
 use crate::workspaces::{relocate, Request};
 use std::collections::BTreeMap;
 use std::fs;
@@ -111,20 +113,26 @@ fn an_undo_that_cannot_finish_moves_nothing_and_keeps_what_the_app_generated() {
         from: text(&album.join(from)),
         to: text(&album.join(to)),
     };
-    let generated = [album.join("a.webp"), album.join("b.webp")];
+    let written = ["a.webp", "b.webp"].map(|name| Written {
+        path: album.join(name),
+        fingerprint: Fingerprint::of(&album.join(name)).ok(),
+    });
 
     let taken = [pair("a.bak", "a.jpg"), pair("b.bak", "b.jpg")];
-    let error = restore(&taken, &generated).unwrap_err();
+    let error = restore(&taken, InTheWay::Blocks).unwrap_err();
     assert_eq!(error, RestoreError::Taken(album.join("b.jpg")));
     assert_eq!(files(&album), before);
 
-    let missing = [pair("a.bak", "a.jpg"), pair("none.bak", "c.jpg")];
-    let error = restore(&missing, &generated).unwrap_err();
+    // The last one fails when the rest is done.
+    let too_long = "c".repeat(300);
+    let moves = [pair("a.bak", "b.jpg"), pair("b.bak", &too_long)];
+    let error = restore(&moves, InTheWay::MakesWay(&written)).unwrap_err();
     assert!(matches!(error, RestoreError::Failed(_)));
     assert_eq!(files(&album), before);
 
     let possible = [pair("a.bak", "a.webp")];
-    restore(&possible, &generated[..1]).unwrap();
+    let kept = restore(&possible, InTheWay::MakesWay(&written[..1])).unwrap();
+    assert!(kept.is_empty());
     assert_eq!(files(&album)["a.webp"], "album/a.bak");
 }
 
@@ -217,11 +225,71 @@ fn an_album_with_its_own_old_session_is_not_taken_over() {
 // --- Batches that end without their workspace --------------------------------
 
 /// An album where a batch replaced `a.jpg`, and what the batch reports.
-fn converted_album(dir: &Path) -> (PathBuf, Vec<(String, String, String)>) {
+fn converted_album(dir: &Path) -> (PathBuf, Vec<BatchReplacement>) {
     let album = album(dir, "album", &["a.jpg", "b.jpg", "a.bak"]);
-    let path = |name: &str| text(&album.join(name));
-    let replaced = vec![(path("a.bak"), path("a.jpg"), path("a.jpg"))];
+    let replaced = vec![replacement(&album, "a.bak", "a.jpg", "a.jpg")];
     (album, replaced)
+}
+
+fn replacement(album: &Path, backup: &str, original: &str, converted: &str) -> BatchReplacement {
+    BatchReplacement {
+        backup_path: text(&album.join(backup)),
+        original_path: text(&album.join(original)),
+        converted_path: text(&album.join(converted)),
+        converted_file: Fingerprint::of(&album.join(converted)).ok(),
+    }
+}
+
+/// Someone saved another file under the name of the result, or edited it.
+#[test]
+fn undoing_a_conversion_only_deletes_what_it_wrote() {
+    for remembers in [true, false] {
+        let dir = tempfile::tempdir().unwrap();
+        let names = ["a.bak", "b.bak", "c.bak", "a.webp", "b.jpg", "c.webp"];
+        let album = album(dir.path(), "album", &names);
+        let mut state = open(&dir.path().join("data"), &album);
+        let id = state.workspace_id.clone();
+        let mut replaced = [
+            replacement(&album, "a.bak", "a.jpg", "a.webp"),
+            replacement(&album, "b.bak", "b.jpg", "b.jpg"),
+            replacement(&album, "c.bak", "c.jpg", "c.webp"),
+        ];
+        if !remembers {
+            // Written by 0.2.0.
+            replaced
+                .iter_mut()
+                .for_each(|item| item.converted_file = None);
+        }
+        state.record_batch(id.as_ref(), &replaced).unwrap();
+        for name in ["a.webp", "b.jpg", "a.jpg"] {
+            fs::write(album.join(name), format!("another {name}")).unwrap();
+        }
+
+        let result = state.undo_last().unwrap();
+
+        assert!(result.success);
+        assert_eq!(result.message_key, "action.undoneKeptMany");
+        assert_eq!(result.message_args["count"], "2");
+        assert_eq!(result.message_args["name"], "a (2).jpg");
+        let mut expected = BTreeMap::from([
+            ("a.jpg", "album/a.bak"),
+            ("b.jpg", "album/b.bak"),
+            ("c.jpg", "album/c.bak"),
+            ("a (2).jpg", "another a.jpg"),
+            ("b (2).jpg", "another b.jpg"),
+            // Not in the way of anything.
+            ("a.webp", "another a.webp"),
+        ]);
+        if !remembers {
+            expected.insert("c.webp", "album/c.webp");
+        }
+        let expected: BTreeMap<String, String> = expected
+            .into_iter()
+            .map(|(name, content)| (name.to_string(), content.to_string()))
+            .collect();
+        assert_eq!(files(&album), expected);
+        assert_eq!(state.items.len(), expected.len());
+    }
 }
 
 #[test]

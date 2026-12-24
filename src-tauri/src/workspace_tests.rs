@@ -176,12 +176,18 @@ fn undo_everything(state: &mut AppState) {
     }
 }
 
+/// Except that 0.2.0 did not say how it left a converted file. It could be
+/// another one by now, so it stays.
 fn assert_as_it_was_at_the_beginning(album: &Path) {
     let expected: BTreeMap<String, String> = (1..=9)
         .map(|number| format!("IMG_{number:04}.jpg"))
         .map(|name| (name.clone(), name))
         .collect();
-    assert_eq!(files(album), expected);
+    let mut found = files(album);
+    if let Some(converted) = found.remove("IMG_0009.webp") {
+        assert_eq!(converted, "converted");
+    }
+    assert_eq!(found, expected);
 }
 
 #[test]

@@ -1,6 +1,7 @@
 use super::blocking;
 use crate::app_paths::CacheDir;
 use crate::batch::runner::{FfmpegEncoder, MediaEncoder};
+use crate::cut::MediaProbe;
 use crate::models::{ActionResult, MediaFileDiagnosis, VideoPreviewInfo};
 use crate::state::SharedState;
 use std::path::Path;
@@ -56,6 +57,30 @@ pub async fn probe_video_duration<R: Runtime>(
             return Ok(None);
         };
         Ok(encoder.probe_duration(Path::new(&path)))
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn probe_media<R: Runtime>(
+    app: AppHandle<R>,
+    path: String,
+) -> Result<MediaProbe, String> {
+    blocking(&app, "probe_media", move |_| {
+        crate::cut::probe_media(Path::new(&path))
+    })
+    .await
+}
+
+/// Where a part marked at `at_ms` would really start in a fast cut.
+#[tauri::command]
+pub async fn keyframe_before<R: Runtime>(
+    app: AppHandle<R>,
+    path: String,
+    at_ms: u64,
+) -> Result<u64, String> {
+    blocking(&app, "keyframe_before", move |_| {
+        crate::cut::keyframe_before(Path::new(&path), at_ms)
     })
     .await
 }

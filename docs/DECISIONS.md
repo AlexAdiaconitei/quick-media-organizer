@@ -64,3 +64,37 @@ Tarea: O4 · Commit: 4e101b1 · Revisar: no
 Motivo: evita actuar sobre un archivo que aún no se ha visto. Dura milisegundos.
 Descartado: ponerlas en cola.
 Para cambiarlo: `src/lib/state/workspace.svelte.ts`, `#run`.
+
+## 10. Un recorte de .mts, .m2ts, .ts o .mpg pasa a ser .mp4 (o .mkv) y cambia de nombre en la cola
+Tarea: V1 · Commit: 1a18089 · Revisar: sí
+Motivo: esos formatos no se pueden escribir de forma fiable sin recodificar. Deshacer devuelve el original.
+Algunos `.avi` siguen la misma regla.
+Descartado: recodificar o rechazar el recorte.
+Para cambiarlo: `src-tauri/src/cut/container.rs`, `for_copy`.
+
+## 11. Al deshacer, un archivo que ocupe el sitio se aparta como «nombre (2)»
+Tarea: V1 · Commit: 1a18089 · Revisar: sí
+Motivo: antes se borraba o se pisaba sin avisar. Un recorte hecho con una versión anterior también se aparta,
+porque no se puede saber si cambió.
+Descartado: negarse a deshacer; borrar el resultado siempre.
+Para cambiarlo: `state.rs`, `files_in_the_way`.
+
+## 12. El recorte avisa cuando empieza medio segundo o más antes de la marca
+Tarea: V1 · Commit: 1a18089 · Revisar: no
+Motivo: sin recodificar solo se puede empezar en un keyframe. Por debajo de medio segundo apenas se nota.
+Descartado: avisar siempre; recodificar sin preguntar.
+Para cambiarlo: `state.rs`, `NOTICEABLE_MS`.
+
+## 13. Un corte dudoso se rechaza y el original no se toca
+Tarea: V1 · Commit: 1a18089 · Revisar: no
+Motivo: se comprueban duración, pistas, desfase y uniones antes de publicar. Los vídeos con fotogramas por
+segundo muy variables pueden rechazarse aunque estén bien. El corte exacto se ofrece desde V4.
+Descartado: publicar con un aviso.
+Para cambiarlo: `src-tauri/src/cut/verify.rs`.
+
+## 14. Las pistas de datos, las portadas y los capítulos no pasan al recorte
+Tarea: V1 · Commit: 1a18089 · Revisar: sí
+Motivo: la telemetría y el código de tiempo no se cortan de forma fiable, y los capítulos apuntarían a tiempos
+del vídeo entero. Se avisa de las pistas; el original queda en la copia.
+Descartado: rechazar esos vídeos.
+Para cambiarlo: `src-tauri/src/cut/container.rs`, `select_tracks`.
