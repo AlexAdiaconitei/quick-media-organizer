@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -103,6 +103,84 @@ test("a folder that is gone and a damaged file are explained in the user's langu
   expect(kept).toHaveLength(2);
   expect(await readFile(join(data, kept[0]), "utf8")).toBe("{ half");
   await rm(join(data, kept[0]));
+});
+
+test("undo does not replace a photo that took the place of the deleted one", async ({
+  album,
+  launch,
+}) => {
+  for (const [locale, message] of [
+    ["en", "there is another file called"],
+    ["es", "hay otro archivo llamado"],
+  ]) {
+    const app = await launch(`data-${locale}`, { settings: { locale, first_run_completed: true } });
+    await app.openFolder(album);
+    await expect(app.page.locator("img.preview-media")).toBeVisible();
+    const { item } = await invoke(app, "get_state");
+    await invoke(app, "trash_current");
+    await writeFile(item.paths[0], "another photo");
+
+    await app.page.keyboard.press("Control+z");
+    const toast = app.page.locator(".toast.error");
+    await expect(toast).toContainText(message);
+    await expect(toast).toContainText(item.file_name);
+    expect(await readFile(item.paths[0], "utf8")).toBe("another photo");
+    for (const [width, height] of [
+      [900, 600],
+      [1320, 900],
+    ]) {
+      await app.page.setViewportSize({ width, height });
+      await capture(app, `undo-blocked-${locale}-${width}`);
+    }
+
+    await rm(item.paths[0]);
+    await app.page.keyboard.press("Control+z");
+    await expect.poll(async () => (await invoke(app, "get_state")).stats.trashed).toBe(0);
+    await app.close();
+  }
+});
+
+test("a second copy with the same data says so and leaves without touching it", async ({
+  album,
+  launch,
+  workDir,
+}) => {
+  const app = await launch("data", { settings: { locale: "es", first_run_completed: true } });
+  await app.openFolder(album);
+  await expect(app.page.locator("img.preview-media")).toBeVisible();
+  await invoke(app, "trash_current");
+  const data = join(workDir, "data");
+  const saved = async () => {
+    const [{ id }] = await invoke(app, "list_workspaces");
+    const names = ["settings.json", "workspaces.json", join("workspaces", id, "session.json")];
+    return Promise.all(names.map((name) => readFile(join(data, name), "utf8")));
+  };
+  const before = await saved();
+
+  const second = spawn(/** @type {string} */ (process.env.QMO_E2E_EXE), [], {
+    env: { ...process.env, QMO_DATA_DIR: data },
+    stdio: "ignore",
+  });
+  const exited = once(second, "exit");
+  try {
+    const title = () =>
+      execFileSync("powershell", [
+        "-NoProfile",
+        "-Command",
+        `(Get-Process -Id ${second.pid}).MainWindowTitle`,
+      ])
+        .toString()
+        .trim();
+    await expect.poll(title, { timeout: 15_000 }).toBe("Quick Media Organizer");
+    execFileSync("taskkill", ["/PID", String(second.pid)]);
+    expect((await exited)[0]).toBe(0);
+  } finally {
+    second.kill();
+  }
+
+  expect(await saved()).toEqual(before);
+  await invoke(app, "undo_last");
+  expect((await invoke(app, "get_state")).stats.trashed).toBe(0);
 });
 
 /** Only when someone wants to look at them. @param {any} app @param {string} name */
