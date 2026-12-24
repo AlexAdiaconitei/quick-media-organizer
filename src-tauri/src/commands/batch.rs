@@ -1,314 +1,20 @@
+use super::{log_rust_error, wrap};
 use crate::batch::checkpoint::{BatchCheckpoint, BatchCheckpointStore};
 use crate::batch::runner::{
-    new_job_status, plan_items_with_capabilities, BatchEvents, FfmpegEncoder, MediaEncoder,
-    SharedBatchState,
+    new_job_status, plan_items_with_capabilities, BatchEvents, FfmpegEncoder, SharedBatchState,
 };
 use crate::batch::video_backend::resolve_video_encoding;
 use crate::batch::{
     BatchEstimate, BatchItemStatus, BatchJobStatus, BatchMediaType, BatchPreset,
-    BatchProgressSummary, BatchSettings, FfmpegCapabilities, ImageFormat, OutputMode,
+    BatchProgressSummary, BatchSettings, ImageFormat, OutputMode,
 };
-use crate::error_log::{ErrorEntry, SharedErrorLog};
-use crate::models::{
-    ActionResult, AppSettings, FrontendState, LayoutMode, MediaItem, RenameMode, SortMode,
-};
+use crate::error_log::SharedErrorLog;
+use crate::models::{FrontendState, MediaItem};
 use crate::state::SharedState;
-use serde_json::json;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Emitter, Manager, State};
-
-fn log_rust_error(log: &SharedErrorLog, command: &str, error: &str) {
-    if let Ok(guard) = log.lock() {
-        let _ = guard.report(
-            "rust",
-            "error",
-            error,
-            Some(json!({ "command": command })),
-            None,
-        );
-    }
-}
-
-fn wrap<T>(log: &SharedErrorLog, command: &str, result: Result<T, String>) -> Result<T, String> {
-    if let Err(ref error) = result {
-        log_rust_error(log, command, error);
-    }
-    result
-}
-
-#[tauri::command]
-pub fn report_error(
-    log: State<'_, SharedErrorLog>,
-    source: String,
-    message: String,
-    context: Option<serde_json::Value>,
-    stack: Option<String>,
-) -> Result<ErrorEntry, String> {
-    log.lock()
-        .map_err(|e| e.to_string())?
-        .report(&source, "error", &message, context, stack)
-}
-
-#[tauri::command]
-pub fn get_error_log(log: State<'_, SharedErrorLog>) -> Result<Vec<ErrorEntry>, String> {
-    log.lock().map_err(|e| e.to_string())?.list()
-}
-
-#[tauri::command]
-pub fn get_error_log_path(log: State<'_, SharedErrorLog>) -> Result<String, String> {
-    Ok(log.lock().map_err(|e| e.to_string())?.log_path())
-}
-
-#[tauri::command]
-pub fn clear_error_log(log: State<'_, SharedErrorLog>) -> Result<(), String> {
-    log.lock().map_err(|e| e.to_string())?.clear()
-}
-
-#[tauri::command]
-pub fn get_app_settings(
-    state: State<'_, SharedState>,
-    log: State<'_, SharedErrorLog>,
-) -> Result<AppSettings, String> {
-    wrap(
-        &log,
-        "get_app_settings",
-        state
-            .lock()
-            .map_err(|e| e.to_string())
-            .map(|g| g.app_settings.clone()),
-    )
-}
-
-#[tauri::command]
-pub fn complete_first_run(state: State<'_, SharedState>) -> Result<(), String> {
-    state
-        .lock()
-        .map_err(|e| e.to_string())?
-        .complete_first_run()
-}
-
-#[tauri::command]
-pub fn set_locale(state: State<'_, SharedState>, locale: String) -> Result<(), String> {
-    state.lock().map_err(|e| e.to_string())?.set_locale(locale)
-}
-
-#[tauri::command]
-pub fn set_ui_preferences(
-    state: State<'_, SharedState>,
-    layout_mode: LayoutMode,
-    show_metadata: bool,
-    video_with_sound: bool,
-) -> Result<AppSettings, String> {
-    state.lock().map_err(|e| e.to_string())?.set_ui_preferences(
-        layout_mode,
-        show_metadata,
-        video_with_sound,
-    )
-}
-
-#[tauri::command]
-pub async fn pick_folder(app: AppHandle) -> Result<Option<String>, String> {
-    use tauri_plugin_dialog::DialogExt;
-
-    let folder = app.dialog().file().blocking_pick_folder();
-
-    Ok(folder.map(|p| p.to_string()))
-}
-
-#[tauri::command]
-pub fn open_folder(
-    state: State<'_, SharedState>,
-    log: State<'_, SharedErrorLog>,
-    path: String,
-) -> Result<FrontendState, String> {
-    wrap(
-        &log,
-        "open_folder",
-        (|| {
-            let mut guard = state.lock().map_err(|e| e.to_string())?;
-            guard.open_folder(PathBuf::from(path))?;
-            let (session_reset, resume_from, subfolder_media_count) =
-                guard.take_transient_open_notices();
-            let mut frontend = guard.to_frontend_state();
-            frontend.session_reset = session_reset;
-            frontend.resume_from = resume_from;
-            frontend.subfolder_media_count = subfolder_media_count;
-            Ok(frontend)
-        })(),
-    )
-}
-
-#[tauri::command]
-pub fn get_state(state: State<'_, SharedState>) -> Result<FrontendState, String> {
-    Ok(state.lock().map_err(|e| e.to_string())?.to_frontend_state())
-}
-
-#[tauri::command]
-pub fn rename_current(
-    state: State<'_, SharedState>,
-    log: State<'_, SharedErrorLog>,
-    name: String,
-) -> Result<ActionResult, String> {
-    wrap(
-        &log,
-        "rename_current",
-        state
-            .lock()
-            .map_err(|e| e.to_string())?
-            .rename_current(&name),
-    )
-}
-
-#[tauri::command]
-pub fn trash_current(
-    state: State<'_, SharedState>,
-    log: State<'_, SharedErrorLog>,
-) -> Result<ActionResult, String> {
-    wrap(
-        &log,
-        "trash_current",
-        state.lock().map_err(|e| e.to_string())?.trash_current(),
-    )
-}
-
-#[tauri::command]
-pub fn move_current_to_folder(
-    state: State<'_, SharedState>,
-    log: State<'_, SharedErrorLog>,
-    folder: String,
-    name: Option<String>,
-) -> Result<ActionResult, String> {
-    wrap(
-        &log,
-        "move_current_to_folder",
-        state
-            .lock()
-            .map_err(|e| e.to_string())?
-            .move_current_to_folder(Some(folder), name),
-    )
-}
-
-#[tauri::command]
-pub fn skip_current(state: State<'_, SharedState>, delta: i32) -> Result<FrontendState, String> {
-    let mut guard = state.lock().map_err(|e| e.to_string())?;
-    guard.skip(delta)?;
-    Ok(guard.to_frontend_state())
-}
-
-#[tauri::command]
-pub fn dismiss_session_complete(state: State<'_, SharedState>) -> Result<FrontendState, String> {
-    let mut guard = state.lock().map_err(|e| e.to_string())?;
-    guard.dismiss_session_complete()?;
-    Ok(guard.to_frontend_state())
-}
-
-#[tauri::command]
-pub fn restart_queue(state: State<'_, SharedState>) -> Result<FrontendState, String> {
-    let mut guard = state.lock().map_err(|e| e.to_string())?;
-    guard.restart_queue()?;
-    Ok(guard.to_frontend_state())
-}
-
-#[tauri::command]
-pub fn undo_last(
-    state: State<'_, SharedState>,
-    log: State<'_, SharedErrorLog>,
-) -> Result<ActionResult, String> {
-    wrap(
-        &log,
-        "undo_last",
-        state.lock().map_err(|e| e.to_string())?.undo_last(),
-    )
-}
-
-#[tauri::command]
-pub fn set_armed_folder(
-    state: State<'_, SharedState>,
-    folder: Option<String>,
-) -> Result<FrontendState, String> {
-    let mut guard = state.lock().map_err(|e| e.to_string())?;
-    guard.set_armed_folder(folder)?;
-    Ok(guard.to_frontend_state())
-}
-
-#[tauri::command]
-pub fn toggle_favorite_folder(
-    state: State<'_, SharedState>,
-    folder: String,
-) -> Result<FrontendState, String> {
-    let mut guard = state.lock().map_err(|e| e.to_string())?;
-    guard.toggle_favorite(&folder)?;
-    Ok(guard.to_frontend_state())
-}
-
-#[tauri::command]
-pub fn set_options(
-    state: State<'_, SharedState>,
-    sort_mode: SortMode,
-    scan_recursive: bool,
-    rename_mode: RenameMode,
-) -> Result<FrontendState, String> {
-    let mut guard = state.lock().map_err(|e| e.to_string())?;
-    guard.set_options(sort_mode, scan_recursive, rename_mode)?;
-    Ok(guard.to_frontend_state())
-}
-
-/// Building a proxy runs ffmpeg, which takes seconds on a large clip, so the
-/// app-state mutex is released before that starts: holding it would freeze
-/// every other command for the duration.
-#[tauri::command]
-pub fn resolve_video_preview(
-    state: State<'_, SharedState>,
-    path: String,
-) -> Result<crate::models::VideoPreviewInfo, String> {
-    let cache_dir = {
-        let guard = state.lock().map_err(|e| e.to_string())?;
-        guard.app_data_dir.join("video-previews")
-    };
-    Ok(crate::video::resolve_video_preview(
-        Path::new(&path),
-        &cache_dir,
-    ))
-}
-
-#[tauri::command]
-pub fn diagnose_media_file(path: String) -> Result<crate::models::MediaFileDiagnosis, String> {
-    Ok(crate::media::diagnose_media_file(Path::new(&path)))
-}
-
-#[tauri::command]
-pub fn check_ffmpeg(log: State<'_, SharedErrorLog>) -> Result<bool, String> {
-    match crate::video::FfmpegTools::locate() {
-        Ok(_) => Ok(true),
-        Err(error) => {
-            log_rust_error(&log, "check_ffmpeg", &error);
-            Ok(false)
-        }
-    }
-}
-
-#[tauri::command]
-pub fn trim_current_video(
-    state: State<'_, SharedState>,
-    log: State<'_, SharedErrorLog>,
-    trim_start: f64,
-    trim_end: f64,
-) -> Result<ActionResult, String> {
-    wrap(
-        &log,
-        "trim_current_video",
-        state
-            .lock()
-            .map_err(|e| e.to_string())?
-            .trim_current_video(trim_start, trim_end),
-    )
-}
-
-// ---------------------------------------------------------------------------
-// Batch optimization / conversion
-// ---------------------------------------------------------------------------
 
 const MEDIA_FILTER_EXTENSIONS: &[&str] = &[
     "jpg", "jpeg", "png", "webp", "gif", "heic", "heif", "bmp", "tiff", "tif", "mp4", "mov", "m4v",
@@ -513,11 +219,6 @@ pub fn resume_interrupted_batch_job(app: &AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-#[tauri::command]
-pub fn list_queue_items(state: State<'_, SharedState>) -> Result<Vec<MediaItem>, String> {
-    Ok(state.lock().map_err(|e| e.to_string())?.list_items())
-}
-
 /// Metadata for files picked outside the open album.
 #[tauri::command]
 pub fn describe_media_paths(paths: Vec<String>) -> Result<Vec<MediaItem>, String> {
@@ -547,19 +248,6 @@ pub async fn pick_media_files(app: AppHandle) -> Result<Vec<String>, String> {
         .into_iter()
         .map(|file| file.to_string())
         .collect())
-}
-
-#[tauri::command]
-pub fn get_ffmpeg_capabilities(
-    log: State<'_, SharedErrorLog>,
-) -> Result<FfmpegCapabilities, String> {
-    match crate::video::FfmpegTools::locate() {
-        Ok(tools) => Ok(tools.capabilities()),
-        Err(error) => {
-            log_rust_error(&log, "get_ffmpeg_capabilities", &error);
-            Ok(FfmpegCapabilities::default())
-        }
-    }
 }
 
 #[tauri::command]
@@ -862,15 +550,6 @@ pub fn finalize_batch_job(
     )
 }
 
-/// Duration of one file, for the batch selection list.
-#[tauri::command]
-pub fn probe_video_duration(path: String) -> Result<Option<f64>, String> {
-    let Ok(encoder) = FfmpegEncoder::locate() else {
-        return Ok(None);
-    };
-    Ok(encoder.probe_duration(Path::new(&path)))
-}
-
 /// Lists the media in a folder for a batch run, without opening it as an
 /// album (no session file is written). `exclude_dirs` keeps a previous run's
 /// output from being fed back in.
@@ -951,65 +630,9 @@ pub fn get_active_batch_job(
         .and_then(|job_id| runner.snapshot(&job_id)))
 }
 
-/// What the UI needs to talk about updates without hardcoding a repository.
-#[derive(serde::Serialize)]
-pub struct UpdateContext {
-    pub current_version: String,
-    /// True when this build was signed and given an update endpoint.
-    pub updater_configured: bool,
-    /// Releases page of whichever repository published this build.
-    pub releases_url: Option<String>,
-    /// Repository this build came from, for the "view on GitHub" link.
-    pub repository_url: Option<String>,
-}
-
-/// Derives the repository from the updater endpoint baked into the build, so a
-/// fork points at its own releases with nothing to edit by hand.
-fn releases_url_from_endpoint(endpoint: &str) -> Option<String> {
-    let marker = "/releases/";
-    let index = endpoint.find(marker)?;
-    Some(format!("{}/releases", &endpoint[..index]))
-}
-
-#[tauri::command]
-pub fn get_update_context(app: AppHandle) -> Result<UpdateContext, String> {
-    let updater = app
-        .config()
-        .plugins
-        .0
-        .get("updater")
-        .cloned()
-        .unwrap_or(serde_json::Value::Null);
-
-    let endpoint = updater
-        .get("endpoints")
-        .and_then(|endpoints| endpoints.as_array())
-        .and_then(|endpoints| endpoints.first())
-        .and_then(|endpoint| endpoint.as_str())
-        .map(str::to_string);
-
-    let releases_url = endpoint.as_deref().and_then(releases_url_from_endpoint);
-    let repository_url = releases_url
-        .as_deref()
-        .and_then(|url| url.strip_suffix("/releases").map(str::to_string))
-        // Builds without an updater still know where they came from: build.rs
-        // records it from CI or from the git remote.
-        .or_else(|| option_env!("QMO_REPOSITORY_URL").map(str::to_string));
-
-    Ok(UpdateContext {
-        current_version: app.package_info().version.to_string(),
-        updater_configured: endpoint.is_some(),
-        releases_url,
-        repository_url,
-    })
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{
-        contains_heic, is_under_named_dir, releases_url_from_endpoint,
-        requests_unavailable_avif_metadata,
-    };
+    use super::{contains_heic, is_under_named_dir, requests_unavailable_avif_metadata};
     use crate::batch::{BatchSettings, ImageFormat};
     use std::path::Path;
 
@@ -1039,21 +662,6 @@ mod tests {
             &["photo.jpg".into()],
             &settings
         ));
-    }
-
-    #[test]
-    fn derives_the_releases_page_from_the_update_endpoint() {
-        assert_eq!(
-            releases_url_from_endpoint(
-                "https://github.com/someone/quick-media-organizer/releases/latest/download/latest.json"
-            )
-            .as_deref(),
-            Some("https://github.com/someone/quick-media-organizer/releases")
-        );
-        assert_eq!(
-            releases_url_from_endpoint("https://example.com/feed.json"),
-            None
-        );
     }
 
     #[test]
@@ -1090,21 +698,5 @@ mod tests {
             &names
         ));
         assert!(!is_under_named_dir(root, Path::new("D:/camera/a.jpg"), &[]));
-    }
-
-    #[test]
-    fn the_build_records_where_it_came_from() {
-        // build.rs resolves this from CI or the git remote; a checkout without
-        // either simply has no link to show.
-        if let Some(url) = option_env!("QMO_REPOSITORY_URL") {
-            assert!(
-                url.starts_with("https://"),
-                "unexpected repository url: {url}"
-            );
-            assert!(
-                !url.ends_with(".git"),
-                "the .git suffix must be stripped: {url}"
-            );
-        }
     }
 }
