@@ -118,6 +118,8 @@
   let showReplaceConfirm = $state(false);
   let showBackgroundCloseConfirm = $state(false);
   let initializationPromise: Promise<void> | null = null;
+  let detectingEncoders = $state(false);
+  let detection: Promise<void> = Promise.resolve();
 
   const presets = $derived([...builtInPresets(locale), ...savedPresets]);
   const activePreset = $derived(matchingPreset(presets, settings));
@@ -214,6 +216,7 @@
       return;
     }
 
+    void detectEncoders(loadCapabilities);
     await ensureInitialized();
     await syncQueueSource();
 
@@ -252,7 +255,6 @@
 
     busy = true;
     try {
-      capabilities = await loadCapabilities();
       savedPresets = await invokeLogged<BatchPreset[]>("get_batch_presets");
       const stored = await invokeLogged<BatchSettings | null>("get_last_batch_settings");
       if (stored) settings = sanitizeStoredSettings(stored);
@@ -268,6 +270,29 @@
     } finally {
       busy = false;
     }
+  }
+
+  /// Asks what this FFmpeg can do. The first answer for a build needs test
+  /// encodes, so it is requested when the panel opens, never at startup, and
+  /// the panel stays usable meanwhile.
+  function detectEncoders(load: () => Promise<FfmpegCapabilities>): Promise<void> {
+    if (!isTauriAvailable() || detectingEncoders) return detection;
+    detectingEncoders = true;
+    detection = load()
+      .then((detected) => {
+        capabilities = detected;
+      })
+      .catch((error) => onError(String(error)))
+      .finally(() => {
+        detectingEncoders = false;
+      });
+    return detection;
+  }
+
+  function redetectEncoders() {
+    void detectEncoders(() =>
+      invokeLogged<FfmpegCapabilities>("redetect_ffmpeg_capabilities"),
+    );
   }
 
   /// Seeds the panel from the folder the editor has open, every time it is
@@ -502,6 +527,8 @@
       onError(t(locale, "batch.run.noSelection"));
       return;
     }
+    // "Optimize now" gets here before the answer does.
+    await detection;
     if (!capabilities.available) {
       onError(format(locale, "batch.ffmpegMissing", { command: ffmpegInstallCommand() }));
       return;
@@ -689,6 +716,26 @@
             onPickOutputFolder={() => void pickOutputFolder()}
             onRequestReplaceMode={() => (showReplaceConfirm = true)}
           />
+          {#if hasVideos || !capabilities.available}
+            <div class="encoder-detection">
+              <span role="status">
+                {t(
+                  locale,
+                  detectingEncoders
+                    ? "batch.settings.hardwareDetecting"
+                    : "batch.settings.hardwareDetectHint",
+                )}
+              </span>
+              <button
+                type="button"
+                class="ghost-btn"
+                disabled={detectingEncoders || demoMode}
+                onclick={redetectEncoders}
+              >
+                {t(locale, "batch.settings.hardwareDetect")}
+              </button>
+            </div>
+          {/if}
           {#if estimate}
             <div class="batch-estimate" aria-live="polite">
               <strong>{t(locale, "batch.estimate.title")}</strong>
@@ -747,6 +794,7 @@
             class={replacesOriginals ? "danger-btn" : "primary-btn"}
             disabled={
               busy ||
+              detectingEncoders ||
               selected.size === 0 ||
               !capabilities.available ||
               (hasHeic && !capabilities.heic_decode)
@@ -805,3 +853,22 @@
   onConfirm={closeInBackground}
   onCancel={() => (showBackgroundCloseConfirm = false)}
 />
+
+<style>
+  .encoder-detection {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-top: 14px;
+    font-size: 12px;
+  }
+
+  .encoder-detection span {
+    opacity: 0.72;
+  }
+
+  .encoder-detection button {
+    flex-shrink: 0;
+  }
+</style>

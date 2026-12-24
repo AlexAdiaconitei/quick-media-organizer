@@ -1,4 +1,5 @@
 pub mod checkpoint;
+pub mod desktop;
 pub mod estimate;
 pub mod ffmpeg_args;
 #[cfg(test)]

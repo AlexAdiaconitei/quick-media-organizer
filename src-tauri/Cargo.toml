@@ -14,6 +14,8 @@ tauri-build = { version = "2", features = [] }
 
 [dev-dependencies]
 tempfile = "3"
+# Mock runtime: drives commands through the IPC without opening a window.
+tauri = { version = "2", features = ["test"] }
 
 [dependencies]
 tauri = { version = "2", features = ["protocol-asset"] }

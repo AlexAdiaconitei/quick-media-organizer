@@ -61,7 +61,7 @@ pub fn save_app_settings(app_data_dir: &Path, settings: &AppSettings) -> Result<
 /// `fs::write` truncates first, so losing power or being killed mid-write left
 /// a half-written file that no longer parsed -- which read to the user as the
 /// application forgetting everything at random.
-fn write_atomically(path: &Path, content: &str) -> Result<(), String> {
+pub(crate) fn write_atomically(path: &Path, content: &str) -> Result<(), String> {
     let temporary = path.with_extension("tmp");
     fs::write(&temporary, content).map_err(|e| e.to_string())?;
     match fs::rename(&temporary, path) {
