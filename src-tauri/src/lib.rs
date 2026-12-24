@@ -9,6 +9,7 @@ mod armed_folder_tests;
 mod batch;
 mod capabilities;
 mod commands;
+mod details;
 mod error_log;
 mod fs_util;
 #[cfg(test)]
