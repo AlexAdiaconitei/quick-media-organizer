@@ -229,6 +229,10 @@ Aceptación:
 - [ ] `pnpm test:e2e` abre un álbum de prueba y renombra un archivo.
 
 #### F2. Dividir el frontend (L)
+**Estado: integrada en `2a78914`.** Estado en `src/lib/state`, vistas en `src/lib/views`, atajos en
+`src/lib/keyboard`, estilos en `src/lib/styles` (el orden de importación importa). La vista
+`editor` está declarada y sin montar (V4). Sin verificar en la app nativa (F1).
+
 Depende de: nada. Resuelve: H29. Sin cambios visibles.
 
 - `+page.svelte` queda como contenedor: decide la vista (`home`, `workspace`, `editor`) y
@@ -242,8 +246,8 @@ Depende de: nada. Resuelve: H29. Sin cambios visibles.
   `en` y `es` tienen las mismas claves.
 
 Aceptación:
-- [ ] Las capturas de `pnpm capture-screenshots` antes y después son equivalentes.
-- [ ] Ningún archivo nuevo supera 400 líneas y `+page.svelte` baja de 300.
+- [x] Las capturas de `pnpm capture-screenshots` antes y después son equivalentes.
+- [x] Ningún archivo nuevo supera 400 líneas y `+page.svelte` baja de 300.
 
 #### F3. Dividir el backend y sacar trabajo del hilo principal (L)
 **Estado: integrada en `35f7b4e`.** `capabilities.json` y su clave en `capabilities.rs`; el recorte vive
