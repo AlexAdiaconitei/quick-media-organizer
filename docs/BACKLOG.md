@@ -111,8 +111,9 @@ código: la tarea debe reproducirlo con un test antes de corregirlo.
 
 ## 4. Decisiones de diseño
 
-Son los valores por defecto acordados para poder trabajar sin parar. El usuario puede
-cambiarlos; un agente no.
+Son los valores por defecto para poder trabajar sin parar. Si uno resulta inviable, el
+coordinador elige la alternativa más cercana y la apunta en `docs/DECISIONS.md`, que el usuario
+revisa al final. Los workers no los cambian por su cuenta.
 
 - **D1. Inicio.** La app abre siempre en Inicio, con los workspaces recientes. No reabre
   una carpeta por su cuenta. `Enter` abre el último, que aparece seleccionado.

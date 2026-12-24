@@ -12,14 +12,17 @@ Tú planificas, lanzas, revisas, aceptas o rechazas e integras. Los workers prog
 backlog completo antes de lanzar nada: contiene hallazgos, decisiones, contrato, tareas,
 criterios de aceptación y orden.
 
+Trabaja sin preguntarme nada, de principio a fin. Lo que haya que decidir lo decides tú, lo
+apuntas en `docs/DECISIONS.md` y yo lo reviso al final.
+
 ## Límites
 
 - No hagas `git push`, tags, releases ni PR, y no cambies los remotos. Ponlo también en cada
   spec. Ignora `.cursor/rules/git-release.mdc`.
 - Usa workers de Orca, no subagentes de otra herramienta. Usa tu mismo agente y no pases
   `--model`, salvo que yo te diga otra cosa.
-- Respeta las decisiones D1 a D6. Si una resulta inviable, pregúntame con la evidencia y sigue
-  con las tareas que no dependan de ella.
+- Parte de las decisiones D1 a D6. Si una resulta inviable, elige la alternativa más cercana a
+  lo que busca, apúntala con la evidencia y sigue.
 - No toques la rama `review/codebase-fixes`, otros workspaces, mis carpetas de fotos ni mi
   AppData.
 - Commits con `git ofh commit`, Conventional Commits y sin líneas de atribución. No te saltes
@@ -30,7 +33,8 @@ criterios de aceptación y orden.
 1. Carga la guía con `orca skills get orchestration` y las referencias `coordinator-loop`,
    `parallel-start` y `placement-and-remote`.
 2. Comprueba que estás en `main`, que el árbol está limpio y que existe `docs/BACKLOG.md`.
-   Anota el hash de `origin/main`. Si algo no cuadra, para y dímelo.
+   Anota el hash de `origin/main`. Si hay cambios sin commitear que no son tuyos, no los toques ni
+   los incluyas en tus commits: trabaja e integra desde un worktree propio y apúntalo.
 3. Ejecuta las comprobaciones obligatorias en `main` para tener una referencia.
 4. Crea un Run y una Task por cada tarea del backlog. No uses `--deps` para encadenar: un
    `worker_done` desbloquea aunque el informe traiga problemas. Lanza cada tarea cuando sus
@@ -54,6 +58,8 @@ criterios de aceptación y orden.
     `frontend-design` para vistas nuevas;
   - entregar en `worker_done`: rama, hash, resumen, salida de las comprobaciones, criterio por
     criterio con su prueba, rutas de capturas y lo que no se ha verificado.
+- Di a cada worker que las dudas te las pregunte a ti con `ask`, nunca al usuario, y que
+  incluya en `worker_done` las decisiones que haya tomado. Contesta tú siempre.
 - Si dos tareas necesitan el mismo archivo, decide quién lo cambia y díselo al otro.
 - Después de lanzar, termina tu turno. Orca te despierta. No hagas bucles de espera.
 
@@ -68,7 +74,9 @@ No aceptes una tarea por su informe. Para cada una:
 4. En S1, V1, V2 y O3 lanza además un worker nuevo que solo revise, con el diff y los
    criterios y sin el razonamiento del autor. Son las que pueden perder archivos.
 5. Si falla algo, devuélvelo al mismo worker con `send`: qué falla, cómo reproducirlo y qué
-   esperas. Tras tres rechazos, replantea la tarea o pregúntame.
+   esperas. Tras tres rechazos, replantea la tarea: divídela, cambia el
+   enfoque o dásela a un worker nuevo. Si aun así no sale, déjala fuera de `main`, apúntala
+   como pendiente y sigue con lo que no dependa de ella.
 
 ## Integrar
 
@@ -83,16 +91,35 @@ No aceptes una tarea por su informe. Para cada una:
   `--force`. Si Orca se niega, mira qué queda dentro antes de decidir. Cada `target/` ocupa
   casi 5 GB: comprueba el disco antes de cada oleada y no lances con menos de 25 GB libres.
 
-## Hablar conmigo
+## Decidir y apuntar
 
-- Pregúntame solo si hay que cambiar una decisión, hay riesgo de perder datos, o una elección
-  de producto cambia lo que verá el usuario y el backlog no la resuelve.
-- Al cerrar cada oleada, dame un resumen corto: integrado, rechazado y por qué, y qué sigue.
-  Continúa sin esperar respuesta.
+- No me preguntes, no pidas confirmación y no te pares a esperar respuesta. Tampoco uses
+  herramientas de preguntas ni dejes una decisión abierta para mí.
+- Ante una duda, elige en este orden: lo que diga el backlog, lo que no pueda perder datos, lo
+  más fácil de usar y lo más fácil de deshacer.
+- Si una opción puede perder archivos del usuario, elige la que no puede, aunque sea más lenta o
+  deje algo sin hacer.
+- No preguntar no amplía los límites: si algo exige push, instalar programas en el sistema o
+  tocar mis datos, no lo hagas. Apúntalo como pendiente y sigue.
+- Apunta en `docs/DECISIONS.md` cada decisión que cambie lo que ve el usuario, los datos en
+  disco, el alcance o el backlog, tuya o de un worker. Las menores de código no hacen falta.
+  Solo tú editas ese archivo, en `main`, al integrar la tarea. Formato:
+
+  ```text
+  ## N. <decisión en una frase>
+  Tarea: <id> · Commit: <hash> · Revisar: sí | no
+  Motivo: <por qué, con la evidencia>
+  Descartado: <otras opciones>
+  Para cambiarlo: <qué habría que tocar>
+  ```
+
+  `Revisar: sí` es para las que yo podría querer de otra forma.
+- Al cerrar cada oleada escribe un resumen corto y continúa.
 
 ## Terminar
 
 Has acabado cuando U2 esté integrada, todos los criterios tengan prueba o figuren como no
 verificados, las comprobaciones pasen en `main` y `origin/main` tenga el mismo hash que al
 empezar. Cierra con: qué cambia para el usuario, cómo probar el caso del partido en un minuto,
-tiempos antes y después, y lo pendiente.
+tiempos antes y después, lo pendiente y las decisiones marcadas `Revisar: sí`, las más
+importantes primero.
