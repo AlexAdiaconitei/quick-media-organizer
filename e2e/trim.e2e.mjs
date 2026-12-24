@@ -1,6 +1,9 @@
+import { execFile, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdir, readdir, readFile, rename } from "node:fs/promises";
+import { once } from "node:events";
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { promisify } from "node:util";
 import { expect } from "playwright/test";
 
 import { makeFixtures } from "../scripts/make-fixtures.mjs";
@@ -9,9 +12,37 @@ import { test } from "./app.mjs";
 /** @param {string} file */
 const hash = async (file) => createHash("sha256").update(await readFile(file)).digest("hex");
 
+/**
+ * Another program that lets the file be read but not replaced.
+ *
+ * @param {string} file
+ */
+async function openElsewhere(file) {
+  const script = "$f = [IO.File]::Open($env:QMO_LOCK, 'Open', 'Read', 'Read'); 'open'; [Console]::ReadLine()";
+  const child = spawn("powershell", ["-NoProfile", "-Command", script], {
+    env: { ...process.env, QMO_LOCK: file },
+  });
+  await once(child.stdout, "data");
+  return async () => {
+    const closed = once(child, "exit");
+    child.stdin.end("\n");
+    await closed;
+  };
+}
+
 const MESSAGES = {
-  en: { early: /starts 4\.0 s before your marker/, refused: /cannot be cut there without re-encoding/ },
-  es: { early: /Empieza 4\.0 s antes de tu marca/, refused: /no se puede cortar ahí sin recodificar/ },
+  en: {
+    early: /starts 4\.0 s before your marker.*Extra data tracks/,
+    refused: /cannot be cut there without re-encoding/,
+    inUse: /Another program is using this video/,
+    kept: /is now “match \(2\)\.mov”/,
+  },
+  es: {
+    early: /Empieza 4\.0 s antes de tu marca.*pistas de datos adicionales/,
+    refused: /no se puede cortar ahí sin recodificar/,
+    inUse: /Otro programa está usando este vídeo/,
+    kept: /ahora es «match \(2\)\.mov»/,
+  },
 };
 
 // The clip has a keyframe every 10 s.
@@ -20,8 +51,12 @@ for (const [locale, messages] of Object.entries(MESSAGES)) {
     const { album } = await makeFixtures({ out: join(workDir, "media"), images: 0 });
     const folder = join(workDir, "one-video");
     await mkdir(folder);
-    const clip = join(folder, "match.mp4");
-    await rename(join(album, "VID_0001_h264.mp4"), clip);
+    // With a time code track, which the cut cannot keep.
+    const clip = join(folder, "match.mov");
+    await promisify(execFile)("ffmpeg", [
+      "-v", "error", "-i", join(album, "VID_0001_h264.mp4"),
+      "-c", "copy", "-timecode", "01:00:00:00", clip,
+    ]);
     const original = await hash(clip);
 
     const app = await launch("data", { settings: { locale, first_run_completed: true } });
@@ -47,6 +82,13 @@ for (const [locale, messages] of Object.entries(MESSAGES)) {
     await picture("refused");
 
     await start.fill("14");
+    const release = await openElsewhere(clip);
+    await apply.click();
+    await expect(app.page.getByText(messages.inUse)).toBeVisible();
+    await picture("in-use");
+    await release();
+    expect(await hash(clip)).toBe(original);
+
     await apply.click();
     await expect(app.page.getByText(messages.early)).toBeVisible();
     await picture("early");
@@ -55,6 +97,18 @@ for (const [locale, messages] of Object.entries(MESSAGES)) {
 
     await app.page.keyboard.press("Control+z");
     await expect.poll(() => hash(clip).catch(() => "")).toBe(original);
-    expect(await readdir(folder)).toEqual([".quick-media-organizer", "match.mp4"]);
+    expect(await readdir(folder)).toEqual([".quick-media-organizer", "match.mov"]);
+
+    // Edited in another program after trimming: undo must not lose it.
+    await expect.poll(() => end.inputValue().then(Number)).toBeGreaterThan(29);
+    await start.fill("14");
+    await apply.click();
+    await expect(app.page.getByText(messages.early)).toBeVisible();
+    await writeFile(clip, "edited elsewhere");
+    await app.page.keyboard.press("Control+z");
+    await expect(app.page.getByText(messages.kept)).toBeVisible();
+    await picture("kept");
+    expect(await hash(clip)).toBe(original);
+    expect(await readFile(join(folder, "match (2).mov"), "utf8")).toBe("edited elsewhere");
   });
 }

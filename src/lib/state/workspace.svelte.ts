@@ -138,6 +138,7 @@ export class Workspace {
 
   undo = () =>
     this.#run(async () => {
+      this.#notices.trim = "";
       try {
         await this.#act("undo_last");
       } catch (error) {
