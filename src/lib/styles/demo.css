@@ -1,0 +1,40 @@
+.screenshot-demo.layout-sidebar .workspace {
+  padding: 0;
+}
+
+.screenshot-demo.layout-sidebar .side-panel {
+  width: 22rem;
+  flex-shrink: 0;
+  padding: 0.65rem 0.75rem 0.65rem 0.65rem;
+}
+
+.screenshot-demo.layout-sidebar .preview-column {
+  padding: 0.65rem 0 0.65rem 0.75rem;
+}
+
+.screenshot-demo.layout-sidebar .preview-stage {
+  padding: 0.5rem 1rem;
+}
+
+.screenshot-demo .shortcut-bar-vertical {
+  margin-top: 0.25rem;
+}
+
+.screenshot-demo .shortcut-bar-vertical .shortcut-row {
+  gap: 0.35rem;
+}
+
+.screenshot-demo .preview-media {
+  max-height: 100%;
+  width: auto;
+  border-radius: 10px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
+}
+
+.screenshot-demo .toolbar-actions .locale-switch {
+  display: none;
+}
+
+.screenshot-demo .toolbar-actions .primary-btn {
+  display: none;
+}

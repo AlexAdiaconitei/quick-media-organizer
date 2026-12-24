@@ -1,0 +1,237 @@
+.workspace {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  overflow: hidden;
+}
+
+.layout-bottom .workspace {
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 0.75rem 1rem 0;
+}
+
+.layout-sidebar .workspace {
+  flex-direction: row;
+}
+
+.side-panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  gap: 0.65rem;
+}
+
+.layout-sidebar .side-panel {
+  width: min(22rem, 34vw);
+  flex-shrink: 0;
+  border-left: 1px solid var(--border);
+  background: rgba(8, 8, 10, 0.92);
+  backdrop-filter: blur(16px);
+  padding: 0.75rem;
+  overflow-y: auto;
+}
+
+.layout-bottom .side-panel {
+  flex-shrink: 0;
+  padding: 0 1rem;
+}
+
+.control-panel {
+  flex-shrink: 0;
+  display: grid;
+  gap: 0.55rem;
+}
+
+.rename-row {
+  display: grid;
+  gap: 0.4rem;
+}
+
+.rename-input-wrap {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.rename-input {
+  flex: 1;
+  min-width: 0;
+  padding: 0.78rem 0.95rem;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
+  color: var(--text);
+  outline: none;
+  transition:
+    border-color 140ms ease,
+    box-shadow 140ms ease,
+    background 140ms ease;
+}
+
+.rename-input:focus {
+  border-color: var(--border-strong);
+  background: #141418;
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.05);
+}
+
+.folder-badge {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  max-width: 100%;
+  min-width: 0;
+  padding: 0.45rem 0.7rem;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  border: 1px solid var(--border);
+  color: var(--accent);
+  font-size: 0.78rem;
+}
+
+.folder-badge-label {
+  flex-shrink: 0;
+}
+
+.folder-badge-path {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.session-stats-line {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.88rem;
+  line-height: 1.5;
+}
+
+.metadata-panel {
+  padding: 0.55rem 0.85rem;
+  border-radius: var(--radius);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+
+.metadata-toggle {
+  width: 100%;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 140ms ease,
+    background 140ms ease;
+}
+
+.metadata-toggle:hover {
+  background: var(--surface-hover);
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+.layout-sidebar .metadata-grid {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.45rem;
+}
+
+.metadata-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.85rem;
+}
+
+/* --- Side panel tabs ---------------------------------------------------- */
+
+.panel-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.panel-tabs button {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0.4rem 0.75rem;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.8rem;
+  letter-spacing: 0.04em;
+}
+
+.panel-tabs button:hover {
+  color: var(--text);
+}
+
+.panel-tabs button.active {
+  background: var(--accent-soft);
+  color: var(--text);
+}
+
+/* Marks a pending trim while the user is on the rename tab. */
+.tab-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.panel-tab-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.panel-tab-body.hidden {
+  display: none;
+}
+
+/* --- Quick optimize (side panel) ---------------------------------------- */
+
+.quick-optimize {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.quick-preset-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.quick-preset {
+  padding: 0.3rem 0.65rem;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.quick-preset:hover:not(:disabled) {
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+
+.quick-preset.active {
+  color: var(--text);
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.quick-actions {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}

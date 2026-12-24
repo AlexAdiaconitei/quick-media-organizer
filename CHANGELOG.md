@@ -9,6 +9,24 @@ entries out of `Unreleased` and into a `## [x.y.z]` section.
 
 - Added a landing page and documentation site, published to GitHub Pages from
   `gh-pages/` and linked from the README.
+- Added `QMO_DATA_DIR`, which keeps settings, logs, caches and the WebView2
+  profile in a folder of your choice, separate from the installed app.
+- Added a "Detect again" button to the batch video settings, for when the
+  graphics driver or FFmpeg has changed.
+
+### Changed
+
+- The window no longer freezes while a folder is scanned, a video is trimmed or
+  previewed, or FFmpeg is checked.
+- Starting the app no longer runs test encodes. Video encoders are checked the
+  first time batch optimization is opened, all vendors at once, and the result
+  is remembered until FFmpeg changes.
+- An interrupted batch job is restored after the window appears.
+
+### Fixed
+
+- A video preview interrupted halfway is no longer reused as if it were
+  complete.
 
 ## [0.2.0] - 2026-08-29
 

@@ -2,6 +2,9 @@ use std::path::{Component, Path, PathBuf};
 
 pub const APP_FOLDER_NAME: &str = ".quick-media-organizer";
 pub const LEGACY_APP_FOLDER_NAME: &str = ".quick-photo-organizer";
+/// Half-written results that sit next to the user's files while ffmpeg works.
+pub const TRIM_TEMP_PREFIX: &str = ".trim-tmp-";
+pub const BATCH_TEMP_PREFIX: &str = ".qmo-tmp-";
 pub const IGNORED_FOLDER_NAMES: &[&str] = &["_deleted", APP_FOLDER_NAME, LEGACY_APP_FOLDER_NAME];
 
 pub fn normalize_rel_folder(input: &str) -> String {
