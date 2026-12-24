@@ -134,8 +134,9 @@ impl FfmpegEncoder {
         })
     }
 
+    #[cfg(test)]
     pub fn capabilities(&self) -> crate::batch::FfmpegCapabilities {
-        self.tools.capabilities()
+        self.tools.detect_capabilities().capabilities
     }
 }
 

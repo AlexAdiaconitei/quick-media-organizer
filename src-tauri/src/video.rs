@@ -1,19 +1,19 @@
-use std::collections::hash_map::DefaultHasher;
+use std::collections::hash_map::{DefaultHasher, HashMap};
 use std::fs;
 use std::hash::{Hash, Hasher};
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{mpsc, Mutex, OnceLock};
+use std::sync::{mpsc, Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use crate::batch::video_backend::{detect_video_backends, VideoEncodeAttempt};
-use crate::batch::{FfmpegCapabilities, VideoBackendCapability};
+use crate::batch::FfmpegCapabilities;
+use crate::capabilities::{Detection, FfmpegIdentity};
 use crate::models::{VideoPreviewInfo, VideoPreviewMode};
 
 const WEB_NATIVE_EXTENSIONS: &[&str] = &["mp4", "mov", "m4v"];
-static VIDEO_BACKENDS: OnceLock<Vec<VideoBackendCapability>> = OnceLock::new();
 
 pub struct EncodeRequest<'a> {
     pub input: &'a Path,
@@ -274,41 +274,74 @@ impl FfmpegTools {
         Err(format!("ffmpeg failed: {}", stderr_tail.trim()))
     }
 
+    /// Which ffmpeg this is, without asking what it can do.
+    pub fn identity(&self) -> Result<FfmpegIdentity, String> {
+        let version = self
+            .version()
+            .ok_or_else(|| "ffmpeg did not report its version.".to_string())?;
+        let path = resolve_on_path(&self.ffmpeg);
+        let metadata = fs::metadata(&path).ok();
+        Ok(FfmpegIdentity {
+            size: metadata.as_ref().map_or(0, fs::Metadata::len),
+            modified_ms: metadata
+                .and_then(|metadata| metadata.modified().ok())
+                .and_then(|modified| modified.duration_since(UNIX_EPOCH).ok())
+                .map_or(0, |elapsed| elapsed.as_millis() as u64),
+            path,
+            version,
+        })
+    }
+
+    fn version(&self) -> Option<String> {
+        self.run_text(&["-hide_banner", "-version"])
+            .and_then(|text| text.lines().next().map(|line| line.trim().to_string()))
+    }
+
     /// Which encoders/decoders this ffmpeg build actually ships, so the UI can
     /// hide codecs that would fail and warn about HEIC before starting a job.
-    pub fn capabilities(&self) -> FfmpegCapabilities {
-        let encoders = self
-            .run_text(&["-hide_banner", "-encoders"])
-            .unwrap_or_default();
-        let decoders = self
-            .run_text(&["-hide_banner", "-decoders"])
-            .unwrap_or_default();
-        let demuxers = self
-            .run_text(&["-hide_banner", "-demuxers"])
-            .unwrap_or_default();
-        let version = self
-            .run_text(&["-hide_banner", "-version"])
-            .and_then(|text| text.lines().next().map(|l| l.trim().to_string()));
-        let video_backends = VIDEO_BACKENDS
-            .get_or_init(|| {
-                detect_video_backends(&encoders, &|attempt| {
-                    self.probe_video_encoder(attempt, PROBE_TIMEOUT)
-                })
-            })
-            .clone();
+    ///
+    /// Takes seconds: go through [`crate::capabilities::CapabilityStore`].
+    pub fn detect_capabilities(&self) -> Detection {
+        let list = |what: &'static str| move || self.run_text(&["-hide_banner", what]);
+        let (encoders, decoders, demuxers) = std::thread::scope(|scope| {
+            let encoders = scope.spawn(list("-encoders"));
+            let decoders = scope.spawn(list("-decoders"));
+            let demuxers = scope.spawn(list("-demuxers"));
+            (
+                encoders.join().ok().flatten(),
+                decoders.join().ok().flatten(),
+                demuxers.join().ok().flatten(),
+            )
+        });
+        let listed_everything = encoders.is_some() && decoders.is_some() && demuxers.is_some();
+        let encoders = encoders.unwrap_or_default();
+        let decoders = decoders.unwrap_or_default();
+        let demuxers = demuxers.unwrap_or_default();
 
-        FfmpegCapabilities {
-            available: true,
-            h264: encoders.contains("libx264"),
-            h265: encoders.contains("libx265"),
-            av1: encoders.contains("libsvtav1"),
-            webp: encoders.contains("libwebp"),
-            avif: encoders.contains("libaom-av1"),
-            // HEIC/HEIF files are ISOBMFF: ffmpeg reads them through the mov
-            // demuxer plus the hevc decoder, not through a "heif" demuxer.
-            heic_decode: decoders.contains("hevc") && demuxers.contains("mov,mp4"),
-            video_backends,
-            version,
+        let timed_out = AtomicBool::new(false);
+        let video_backends = detect_video_backends(&encoders, &|attempt| {
+            let result = self.probe_video_encoder(attempt, PROBE_TIMEOUT);
+            if result.as_ref().is_err_and(|error| error == PROBE_TIMED_OUT) {
+                timed_out.store(true, Ordering::Relaxed);
+            }
+            result
+        });
+
+        Detection {
+            capabilities: FfmpegCapabilities {
+                available: true,
+                h264: encoders.contains("libx264"),
+                h265: encoders.contains("libx265"),
+                av1: encoders.contains("libsvtav1"),
+                webp: encoders.contains("libwebp"),
+                avif: encoders.contains("libaom-av1"),
+                // HEIC/HEIF files are ISOBMFF: ffmpeg reads them through the mov
+                // demuxer plus the hevc decoder, not through a "heif" demuxer.
+                heic_decode: decoders.contains("hevc") && demuxers.contains("mov,mp4"),
+                video_backends,
+                version: self.version(),
+            },
+            conclusive: listed_everything && !timed_out.into_inner(),
         }
     }
 
@@ -381,7 +414,7 @@ impl FfmpegTools {
             if started.elapsed() >= timeout {
                 let _ = child.kill();
                 let _ = child.wait();
-                return Err("Hardware encoder probe timed out.".into());
+                return Err(PROBE_TIMED_OUT.into());
             }
             std::thread::sleep(Duration::from_millis(25));
         }
@@ -407,6 +440,8 @@ const PROBE_FALLBACK_SIZE: &str = "1280x720";
 /// asked to encode, and a probe that times out looks exactly like missing
 /// hardware to the user.
 const PROBE_TIMEOUT: Duration = Duration::from_secs(15);
+
+const PROBE_TIMED_OUT: &str = "Hardware encoder probe timed out.";
 
 /// Whether a probe failed because the frame was too small for the encoder,
 /// rather than because the device is missing.
@@ -480,6 +515,32 @@ fn cache_binary(name: &str, path: &Path) {
         entries.retain(|(cached, _)| cached != name);
         entries.push((name.to_string(), path.to_path_buf()));
     }
+}
+
+/// Makes the next lookup search again, e.g. after installing another ffmpeg.
+pub fn forget_binaries() {
+    if let Ok(mut guard) = RESOLVED.lock() {
+        *guard = None;
+    }
+}
+
+/// The file a bare command name stands for. Paths, and names that cannot be
+/// found, come back as they are.
+fn resolve_on_path(program: &Path) -> PathBuf {
+    if program.components().count() > 1 {
+        return program.to_path_buf();
+    }
+    let file_name = if program.extension().is_some() {
+        program.to_path_buf()
+    } else {
+        program.with_extension(std::env::consts::EXE_EXTENSION)
+    };
+    std::env::var_os("PATH")
+        .iter()
+        .flat_map(std::env::split_paths)
+        .map(|dir| dir.join(&file_name))
+        .find(|candidate| candidate.is_file())
+        .unwrap_or_else(|| program.to_path_buf())
 }
 
 pub(crate) fn find_binary(name: &str) -> Result<PathBuf, String> {
@@ -645,6 +706,9 @@ pub fn resolve_video_preview(source: &Path, cache_dir: &Path) -> VideoPreviewInf
     }
 
     let cache_key = preview_cache_key(source);
+    // Two requests for one video share the work, and neither sees half a file.
+    let building = preview_lock(&cache_key);
+    let _building = building.lock().unwrap_or_else(PoisonError::into_inner);
     let proxy_path = cache_dir.join(format!("{cache_key}.mp4"));
     let poster_path = cache_dir.join(format!("{cache_key}.jpg"));
 
@@ -671,7 +735,7 @@ pub fn resolve_video_preview(source: &Path, cache_dir: &Path) -> VideoPreviewInf
         };
     };
 
-    if tools.remux_for_web_preview(source, &proxy_path).is_ok() {
+    if build_preview_proxy(&tools, source, &proxy_path).is_ok() {
         let _ = tools.capture_poster_frame(source, &poster_path);
         prune_preview_cache(cache_dir, PREVIEW_CACHE_MAX_BYTES);
         return VideoPreviewInfo {
@@ -693,6 +757,32 @@ pub fn resolve_video_preview(source: &Path, cache_dir: &Path) -> VideoPreviewInf
     }
 }
 
+/// The proxy's name means "finished": an interrupted remux must not leave a
+/// truncated file that later looks like a good one.
+fn build_preview_proxy(
+    tools: &FfmpegTools,
+    source: &Path,
+    proxy_path: &Path,
+) -> Result<(), String> {
+    let partial = proxy_path.with_extension("part.mp4");
+    let built = tools
+        .remux_for_web_preview(source, &partial)
+        .and_then(|()| fs::rename(&partial, proxy_path).map_err(|error| error.to_string()));
+    if built.is_err() {
+        let _ = fs::remove_file(&partial);
+    }
+    built
+}
+
+/// One lock per cached preview.
+fn preview_lock(cache_key: &str) -> Arc<Mutex<()>> {
+    static LOCKS: Mutex<Option<HashMap<String, Arc<Mutex<()>>>>> = Mutex::new(None);
+    let mut guard = LOCKS.lock().unwrap_or_else(PoisonError::into_inner);
+    let locks = guard.get_or_insert_with(HashMap::new);
+    locks.retain(|_, lock| Arc::strong_count(lock) > 1);
+    Arc::clone(locks.entry(cache_key.to_string()).or_default())
+}
+
 /// Proxies are disposable — rebuilding one costs a single remux — so the cache
 /// is capped and the least recently used files are dropped. Without this it
 /// grows by one copy of every non-MP4 video the user ever looked at.
@@ -707,7 +797,9 @@ fn prune_preview_cache(cache_dir: &Path, max_bytes: u64) {
         .filter_map(Result::ok)
         .filter_map(|entry| {
             let meta = entry.metadata().ok()?;
-            if !meta.is_file() {
+            // Another preview may still be writing its partial file.
+            let is_partial = entry.path().to_string_lossy().ends_with(".part.mp4");
+            if !meta.is_file() || (is_partial && modified_recently(&meta)) {
                 return None;
             }
             Some((
@@ -732,6 +824,13 @@ fn prune_preview_cache(cache_dir: &Path, max_bytes: u64) {
             total = total.saturating_sub(len);
         }
     }
+}
+
+fn modified_recently(meta: &fs::Metadata) -> bool {
+    meta.modified()
+        .ok()
+        .and_then(|modified| modified.elapsed().ok())
+        .is_none_or(|age| age < Duration::from_secs(600))
 }
 
 fn maybe_poster(tools: &FfmpegTools, source: &Path, poster_path: &Path) -> Option<String> {
@@ -801,6 +900,21 @@ mod tests {
         assert!(!is_frame_size_failure(
             "[h264_qsv @ 0x1] Error creating a MFX session: -9."
         ));
+    }
+
+    #[test]
+    fn an_ffmpeg_found_through_path_is_identified_by_its_file() {
+        let Ok(tools) = FfmpegTools::locate() else {
+            eprintln!("skipping: ffmpeg not installed");
+            return;
+        };
+        let identity = tools.identity().unwrap();
+        assert!(identity.path.is_absolute(), "{identity:?}");
+        assert!(
+            identity.size > 0 && identity.modified_ms > 0,
+            "{identity:?}"
+        );
+        assert!(identity.version.starts_with("ffmpeg version"));
     }
 
     #[test]

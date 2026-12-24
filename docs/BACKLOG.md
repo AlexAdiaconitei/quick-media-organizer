@@ -246,6 +246,9 @@ Aceptación:
 - [ ] Ningún archivo nuevo supera 400 líneas y `+page.svelte` baja de 300.
 
 #### F3. Dividir el backend y sacar trabajo del hilo principal (L)
+**Estado: integrada en `35f7b4e`.** `capabilities.json` y su clave en `capabilities.rs`; el recorte vive
+en `trim.rs`, fuera del mutex. Sin verificar: primera imagen con un lote interrumpido real (U2).
+
 Depende de: nada. Resuelve: H5, H6.
 
 - `commands.rs` pasa a `commands/{workspace,organize,video,batch,settings,system}.rs`. El
@@ -258,9 +261,9 @@ Depende de: nada. Resuelve: H5, H6.
 - `resume_interrupted_batch_job` no retrasa la primera imagen de la ventana.
 
 Aceptación:
-- [ ] Un test prueba que otro comando responde mientras corre una operación lenta.
-- [ ] Un arranque normal no lanza ninguna codificación de prueba.
-- [ ] Los nombres de comandos y sus respuestas no cambian.
+- [x] Un test prueba que otro comando responde mientras corre una operación lenta.
+- [x] Un arranque normal no lanza ninguna codificación de prueba.
+- [x] Los nombres de comandos y sus respuestas no cambian.
 
 ### Fase S: workspaces y almacenamiento
 

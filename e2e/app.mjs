@@ -122,8 +122,7 @@ export class App {
     await this.page.getByRole("button", { name: OPEN_FOLDER }).first().waitFor();
 
     // The page draws the welcome screen until Rust answers with the settings.
-    // Acting before that races with the app's own startup, and the answer can
-    // take seconds because probing ffmpeg blocks the main thread.
+    // Acting before that races with the app's own startup.
     const stored = await this.settings().catch(() => null);
     if (stored?.first_run_completed) {
       await this.page

@@ -10,7 +10,6 @@ export default defineConfig({
   workers: 1,
   // Generous: on a machine that is also compiling, starting the app can take long.
   timeout: 120_000,
-  // Commands share the main thread with ffmpeg probing, so replies can lag.
   expect: { timeout: 15_000 },
   forbidOnly: !!process.env.CI,
   reporter: "list",

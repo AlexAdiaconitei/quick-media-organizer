@@ -44,6 +44,7 @@ describe("message tables", () => {
       "action.notAVideo",
       "action.trimTooShort",
       "action.trimNothing",
+      "action.trimInterrupted",
       "action.undoUnavailable",
       "action.undoHistoryTrimmed",
     ];

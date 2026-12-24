@@ -5,9 +5,12 @@
 
 mod app_paths;
 mod batch;
+mod capabilities;
 mod commands;
 mod error_log;
 mod fs_util;
+#[cfg(test)]
+mod ipc_tests;
 mod media;
 mod metadata;
 mod models;
@@ -15,12 +18,92 @@ mod path_util;
 mod rename;
 mod session;
 mod state;
+mod trim;
 mod video;
 
+use batch::desktop::JobGate;
 use batch::{BatchRunner, SharedBatchState};
+use capabilities::{CapabilityStore, InstalledFfmpeg};
+use commands::StateQueue;
 use error_log::{ErrorLog, SharedErrorLog};
 use state::{AppState, SharedState};
-use tauri::Manager;
+use std::path::PathBuf;
+use tauri::{AppHandle, Manager, Runtime};
+
+/// Every command the window can call. A macro so the tests drive the same list
+/// on the mock runtime.
+macro_rules! command_handler {
+    () => {
+        tauri::generate_handler![
+            // Workspace
+            $crate::commands::workspace::pick_folder,
+            $crate::commands::workspace::open_folder,
+            $crate::commands::workspace::get_state,
+            $crate::commands::workspace::dismiss_session_complete,
+            $crate::commands::workspace::restart_queue,
+            $crate::commands::workspace::set_options,
+            $crate::commands::workspace::list_queue_items,
+            // Organize
+            $crate::commands::organize::rename_current,
+            $crate::commands::organize::trash_current,
+            $crate::commands::organize::move_current_to_folder,
+            $crate::commands::organize::skip_current,
+            $crate::commands::organize::undo_last,
+            $crate::commands::organize::set_armed_folder,
+            $crate::commands::organize::toggle_favorite_folder,
+            // Video
+            $crate::commands::video::resolve_video_preview,
+            $crate::commands::video::diagnose_media_file,
+            $crate::commands::video::trim_current_video,
+            $crate::commands::video::probe_video_duration,
+            // Batch
+            $crate::commands::batch::describe_media_paths,
+            $crate::commands::batch::pick_media_files,
+            $crate::commands::batch::get_batch_presets,
+            $crate::commands::batch::save_batch_preset,
+            $crate::commands::batch::delete_batch_preset,
+            $crate::commands::batch::get_last_batch_settings,
+            $crate::commands::batch::estimate_batch_size,
+            $crate::commands::batch::start_batch_job,
+            $crate::commands::batch::cancel_batch_job,
+            $crate::commands::batch::get_batch_job,
+            $crate::commands::batch::finalize_batch_job,
+            $crate::commands::batch::scan_folder_media,
+            $crate::commands::batch::get_active_batch_job,
+            // Settings
+            $crate::commands::settings::get_app_settings,
+            $crate::commands::settings::complete_first_run,
+            $crate::commands::settings::set_locale,
+            $crate::commands::settings::set_ui_preferences,
+            // System
+            $crate::commands::system::check_ffmpeg,
+            $crate::commands::system::report_error,
+            $crate::commands::system::get_error_log,
+            $crate::commands::system::get_error_log_path,
+            $crate::commands::system::clear_error_log,
+            $crate::commands::system::get_ffmpeg_capabilities,
+            $crate::commands::system::redetect_ffmpeg_capabilities,
+            $crate::commands::system::get_update_context,
+        ]
+    };
+}
+#[cfg(test)]
+use command_handler;
+
+/// Everything the commands expect to find. Nothing here starts a process.
+fn manage_state<R: Runtime>(
+    app: &AppHandle<R>,
+    app_data_dir: PathBuf,
+    capabilities: CapabilityStore,
+) {
+    let error_log = ErrorLog::new(&app_data_dir, app_paths::debug_log_dir());
+    app.manage(SharedErrorLog::new(error_log));
+    app.manage(SharedState::new(AppState::new(app_data_dir)));
+    app.manage(StateQueue::default());
+    app.manage(SharedBatchState::new(BatchRunner::new()));
+    app.manage(JobGate::default());
+    app.manage(capabilities);
+}
 
 #[cfg(desktop)]
 fn updater_is_configured(config: Option<&serde_json::Value>) -> bool {
@@ -43,59 +126,15 @@ pub fn run() {
             }
 
             let app_data_dir = app_paths::data_dir(app)?;
-            let error_log = ErrorLog::new(&app_data_dir, app_paths::debug_log_dir());
-            app.manage(SharedErrorLog::new(error_log));
-            app.manage(SharedState::new(AppState::new(app_data_dir)));
-            app.manage(SharedBatchState::new(BatchRunner::new()));
-            if let Err(error) = commands::resume_interrupted_batch_job(app.handle()) {
-                eprintln!("[QMO][batch] Could not restore batch checkpoint: {error}");
-            }
+            let capabilities = CapabilityStore::new(
+                capabilities::capabilities_file(app.handle())?,
+                Box::new(InstalledFfmpeg),
+            );
+            manage_state(app.handle(), app_data_dir, capabilities);
+            batch::desktop::resume_in_background(app.handle());
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![
-            commands::get_app_settings,
-            commands::complete_first_run,
-            commands::set_locale,
-            commands::set_ui_preferences,
-            commands::pick_folder,
-            commands::open_folder,
-            commands::get_state,
-            commands::rename_current,
-            commands::trash_current,
-            commands::move_current_to_folder,
-            commands::skip_current,
-            commands::dismiss_session_complete,
-            commands::restart_queue,
-            commands::undo_last,
-            commands::set_armed_folder,
-            commands::toggle_favorite_folder,
-            commands::set_options,
-            commands::check_ffmpeg,
-            commands::resolve_video_preview,
-            commands::diagnose_media_file,
-            commands::trim_current_video,
-            commands::report_error,
-            commands::get_error_log,
-            commands::get_error_log_path,
-            commands::clear_error_log,
-            commands::list_queue_items,
-            commands::describe_media_paths,
-            commands::pick_media_files,
-            commands::get_ffmpeg_capabilities,
-            commands::get_batch_presets,
-            commands::save_batch_preset,
-            commands::delete_batch_preset,
-            commands::get_last_batch_settings,
-            commands::estimate_batch_size,
-            commands::start_batch_job,
-            commands::cancel_batch_job,
-            commands::get_batch_job,
-            commands::finalize_batch_job,
-            commands::probe_video_duration,
-            commands::scan_folder_media,
-            commands::get_active_batch_job,
-            commands::get_update_context,
-        ])
+        .invoke_handler(command_handler!())
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
