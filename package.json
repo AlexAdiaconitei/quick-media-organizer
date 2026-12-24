@@ -8,7 +8,7 @@
     "node": ">=22.13"
   },
   "scripts": {
-    "dev": "tauri dev",
+    "dev": "node scripts/dev.mjs",
     "dev:web": "vite dev",
     "build": "tauri build",
     "build:full": "node scripts/fetch-ffmpeg.mjs && tauri build --config src-tauri/tauri.bundled-ffmpeg.conf.json",
