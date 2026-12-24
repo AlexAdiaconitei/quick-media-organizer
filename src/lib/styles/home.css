@@ -1,0 +1,24 @@
+.empty-state,
+.welcome-screen {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  overflow: auto;
+}
+
+.welcome-screen {
+  padding: 2rem;
+}
+
+.welcome-steps {
+  display: grid;
+  gap: 0.85rem;
+  margin: 1.25rem 0 1.5rem;
+}
+
+.welcome-step {
+  padding: 0.9rem 1rem;
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--muted);
+}

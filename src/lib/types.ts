@@ -45,7 +45,7 @@ export interface FrontendState {
 
 export interface ActionResult {
   success: boolean;
-  /// Names a message in i18n.ts; the backend never sends wording.
+  /// Names a message in i18n/; the backend never sends wording.
   message_key: string;
   message_args: Record<string, string>;
   undo_history_trimmed: boolean;

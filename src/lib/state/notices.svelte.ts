@@ -1,0 +1,56 @@
+import { getErrorLog, getErrorLogPath } from "../errorReporter";
+
+export interface ConfirmPrompt {
+  message: string;
+  onConfirm: () => void;
+}
+
+/// Everything the app tells the user in passing: the toast, the pending yes/no
+/// question, the note under the trim panel and the highlighted shortcut.
+export class Notices {
+  message = $state("");
+  isError = $state(false);
+  /// Pending yes/no question, rendered by `ConfirmDialog`.
+  confirm = $state<ConfirmPrompt | null>(null);
+  trim = $state("");
+  /// Label of the shortcut that was just used, so the bar can light it up.
+  activeKey = $state("");
+  errorLogCount = $state(0);
+  errorLogPath = $state("logs/app-errors.jsonl");
+
+  show(message: string, error = false, duration = 2200) {
+    this.message = message;
+    this.isError = error;
+    if (duration <= 0) return;
+    setTimeout(() => {
+      if (this.message === message) this.message = "";
+    }, duration);
+  }
+
+  fail(error: unknown, duration = 8000) {
+    this.show(String(error), true, duration);
+  }
+
+  dismiss = () => {
+    this.message = "";
+  };
+
+  showTrim(message: string) {
+    this.trim = message;
+    setTimeout(() => {
+      if (this.trim === message) this.trim = "";
+    }, 12000);
+  }
+
+  flashKey(key: string) {
+    this.activeKey = key;
+    setTimeout(() => {
+      if (this.activeKey === key) this.activeKey = "";
+    }, 200);
+  }
+
+  async refreshErrorLog() {
+    this.errorLogCount = (await getErrorLog()).length;
+    this.errorLogPath = await getErrorLogPath();
+  }
+}
