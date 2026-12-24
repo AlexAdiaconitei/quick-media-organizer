@@ -64,6 +64,21 @@ describe("message tables", () => {
       "action.trimInterrupted",
       "action.undoUnavailable",
       "action.undoHistoryTrimmed",
+      "storage.alreadyRegistered",
+      "storage.busy",
+      "storage.closeSaveFailed",
+      "storage.leftovers",
+      "storage.legacySessionKept",
+      "storage.newerVersion",
+      "storage.registryCorrupt",
+      "storage.saveFailed",
+      "storage.sessionCorrupt",
+      "storage.settingsCorrupt",
+      "storage.settingsNewer",
+      "storage.settingsUnreadable",
+      "storage.unavailable",
+      "storage.unknownWorkspace",
+      "storage.unreadable",
     ];
 
     for (const key of fromBackend) {

@@ -25,6 +25,7 @@ export interface SessionStats {
 }
 
 export interface FrontendState {
+  workspace_id?: string | null;
   folder_path?: string | null;
   current_index: number;
   total: number;
@@ -60,6 +61,31 @@ export interface AppSettings {
   show_metadata?: boolean;
   video_with_sound?: boolean;
   last_folder_path?: string | null;
+}
+
+/// Something about the saved data the user has to know, not tied to a command.
+export interface StorageNotice {
+  /// Names a message in i18n/storage.ts.
+  key: string;
+  args: Record<string, string>;
+}
+
+export interface WorkspaceInfo {
+  id: string;
+  path: string;
+  name: string;
+  last_opened_at?: string | null;
+  pinned: boolean;
+  /// Missing until the folder is opened for the first time.
+  summary?: { total: number; pending: number; stats: SessionStats } | null;
+  availability: "available" | "unavailable" | "unknown";
+}
+
+export interface Bootstrap {
+  settings: AppSettings;
+  state: FrontendState;
+  workspaces: WorkspaceInfo[];
+  notices: StorageNotice[];
 }
 
 export type Locale = "en" | "es";

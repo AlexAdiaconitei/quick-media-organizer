@@ -11,11 +11,19 @@ entries out of `Unreleased` and into a `## [x.y.z]` section.
   `gh-pages/` and linked from the README.
 - Added `QMO_DATA_DIR`, which keeps settings, logs, caches and the WebView2
   profile in a folder of your choice, separate from the installed app.
+- The app now remembers every folder you work on, with its position, counters and
+  undo history. A folder that was moved or changed drive letter can be pointed
+  to its new place without losing any of it.
 - Added a "Detect again" button to the batch video settings, for when the
   graphics driver or FFmpeg has changed.
 
 ### Changed
 
+- Queue position and undo history are now kept with the app's own data instead
+  of a `.quick-media-organizer` folder inside each album. Existing sessions are
+  moved the first time each folder is opened. Only `_deleted` and the backups
+  of replaced files stay in the album.
+- Video previews moved from the roaming profile to the local cache folder.
 - The window no longer freezes while a folder is scanned, a video is trimmed or
   previewed, or FFmpeg is checked.
 - Starting the app no longer runs test encodes. Video encoders are checked the
@@ -25,6 +33,13 @@ entries out of `Unreleased` and into a `## [x.y.z]` section.
 
 ### Fixed
 
+- Opening a folder that fails no longer erases the undo history and counters of
+  the folder that was open.
+- A folder with nothing left to review opens as finished instead of failing, and
+  one that is missing or disconnected says so.
+- Moving an album no longer breaks its position, processed files and undo.
+- Failing to save progress is now shown and retried instead of ignored, and a
+  damaged session file is kept as a copy instead of being overwritten.
 - A video preview interrupted halfway is no longer reused as if it were
   complete.
 
