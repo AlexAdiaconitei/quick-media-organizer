@@ -108,6 +108,10 @@ macro_rules! command_handler {
             $crate::commands::video::probe_video_duration,
             $crate::commands::video::probe_media,
             $crate::commands::video::keyframe_before,
+            // Editor
+            $crate::commands::edits::pick_video,
+            $crate::commands::edits::open_video_edit,
+            $crate::commands::edits::save_video_edit,
             // Thumbnails
             $crate::commands::thumbnails::request_thumbnails,
             $crate::commands::thumbnails::resolve_photo_preview,
