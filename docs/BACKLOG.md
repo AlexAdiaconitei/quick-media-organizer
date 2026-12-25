@@ -516,6 +516,8 @@ Aceptación:
       anotan tiempos antes y después.
 
 #### O2. Cuadrícula de exploración (L)
+**Estado: integrada en `4f7d5d2`.** 431 pruebas de Rust, 381 de frontend, 12 de la línea de tiempo y 62 e2e, tres de ellas con sustitutos de PowerShell (ver V6); otras 2 solo hacen capturas y se omiten. Con 5.000 archivos en compilación de depuración: 63 miniaturas como máximo y 58,8 fps a 900×600; 180 y 60,1 fps a 1920×1080. El orden y el tamaño de miniatura se recuerdan; los filtros, no. Las acciones en grupo son de O3. Un aviso puede tapar un momento los filtros a 900×600: queda para U1. Sin verificar: un álbum real, Live Photos reales, lector de pantalla y macOS.
+
 Depende de: F2, S1, O1. Resuelve: H24.
 
 - Cambio entre Revisar (uno a uno, como hoy) y Cuadrícula con `G`, conservando posición.
@@ -528,8 +530,8 @@ Depende de: F2, S1, O1. Resuelve: H24.
 - El lote reutiliza esta cuadrícula y se elimina `BatchSelectGrid`.
 
 Aceptación:
-- [ ] Con 5.000 elementos, menos de 300 miniaturas en el DOM y desplazamiento a 50 fps o más.
-- [ ] Filtrar u ordenar no cambia qué archivo recibe una acción. Hay un test.
+- [x] Con 5.000 elementos, menos de 300 miniaturas en el DOM y desplazamiento a 50 fps o más.
+- [x] Filtrar u ordenar no cambia qué archivo recibe una acción. Hay un test.
 
 #### O3. Acciones en bloque y arrastre (L)
 Depende de: O2. Resuelve: D3.

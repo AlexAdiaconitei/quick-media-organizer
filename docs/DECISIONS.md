@@ -295,3 +295,21 @@ Tarea: V4 · Commit: 8db63b6 · Revisar: no
 Motivo: cerrar con un corte a medio guardar lo perdía. Se espera hasta 10 segundos; si no se pudo guardar, se avisa y no se cierra, y un segundo intento sí la cierra (como en la decisión 20).
 Descartado: cerrar sin mirar; no dejar cerrar nunca.
 Para cambiarlo: `WINDOW_WAIT` en `src-tauri/src/shutdown.rs`.
+
+## 47. En la cuadrícula no se borra, salta ni deshace hasta que existan las acciones en grupo
+Tarea: O2 · Commit: 4f7d5d2 · Revisar: no
+Motivo: esas teclas actuarían sobre el archivo en revisión, que ahí no se ve. O3 las añade para lo seleccionado.
+Descartado: aplicarlas al archivo oculto.
+Para cambiarlo: el contexto `grid` de `src/lib/keyboard/contexts.ts`.
+
+## 48. Lo seleccionado que un filtro oculta sigue seleccionado
+Tarea: O2 · Commit: 4f7d5d2 · Revisar: sí
+Motivo: así se puede buscar varias veces e ir sumando archivos. Se dice cuántos quedan ocultos. En «Optimizar en lote», esos archivos también se convierten.
+Descartado: quitarlos de la selección al filtrar.
+Para cambiarlo: `selectedItems` en `src/lib/state/mediaBrowser.svelte.ts`.
+
+## 49. `G` abre la cuadrícula; mientras se escribe un nombre es `Alt+G`
+Tarea: O2 · Commit: 4f7d5d2 · Revisar: no
+Motivo: dentro del nombre, `G` es una letra. Es la misma regla que `E` y `Alt+E` para el editor, y también hay un botón en la cabecera.
+Descartado: una tecla distinta de la que pedía el backlog.
+Para cambiarlo: `isGridKey` e `isAltGridKey` en `src/lib/keyboard/contexts.ts`.
