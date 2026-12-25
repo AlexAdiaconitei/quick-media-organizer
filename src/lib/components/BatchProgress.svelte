@@ -1,7 +1,7 @@
 <script lang="ts">
   import { openPath } from "@tauri-apps/plugin-opener";
   import { format, t, type Locale } from "../i18n";
-  import { formatFailureReport, formatSize, savingsPercent } from "../batch";
+  import { formatFailureReport, formatSize, formatTimeLeft, savingsPercent } from "../batch";
   import type { BatchItemStatus, BatchJobStatus, VideoBackend } from "../types";
 
   let {
@@ -14,7 +14,8 @@
     locale: Locale;
     job: BatchJobStatus;
     cancelling?: boolean;
-    onCancel: () => void;
+    /// Without it there is no button here.
+    onCancel?: () => void;
     onError?: (message: string) => void;
   } = $props();
 
@@ -28,13 +29,33 @@
   }
 
   const finished = $derived(job.total - job.items.filter(isPending).length);
-  const percent = $derived(job.total === 0 ? 0 : (finished / job.total) * 100);
-  const failures = $derived(job.items.filter((item) => item.state === "failed"));
+  const percent = $derived(Math.floor(job.progress * 100));
+  const failures = $derived(job.items.filter(isProblem));
+  /// Percentage, speed and time left, as far as they are known.
+  const pace = $derived(
+    [
+      `${percent}%`,
+      job.speed != null &&
+        format(locale, "batch.run.speed", {
+          speed: job.speed.toLocaleString(locale, { maximumSignificantDigits: 2 }),
+        }),
+      job.seconds_left != null &&
+        format(locale, "batch.run.timeLeft", { time: formatTimeLeft(job.seconds_left) }),
+    ]
+      .filter(Boolean)
+      .join(" · "),
+  );
   const savings = $derived(savingsPercent(job.bytes_before, job.bytes_after));
   let failuresCopied = $state(false);
 
   function isPending(item: BatchItemStatus): boolean {
     return item.state === "pending" || item.state === "running";
+  }
+
+  /// Skipping is a problem only when it was not by choice: another job had
+  /// the file.
+  function isProblem(item: BatchItemStatus): boolean {
+    return item.state === "failed" || item.error === "jobs.fileInUse";
   }
 
   function stateLabel(item: BatchItemStatus): string {
@@ -55,7 +76,9 @@
 
   async function copyFailures() {
     try {
-      await navigator.clipboard.writeText(formatFailureReport(failures));
+      await navigator.clipboard.writeText(formatFailureReport(
+          failures.map((item) => ({ ...item, error: item.error && t(locale, item.error) })),
+        ));
       failuresCopied = true;
       window.setTimeout(() => (failuresCopied = false), 1800);
     } catch (error) {
@@ -65,12 +88,26 @@
 </script>
 
 <div class="batch-progress">
-  <div class="progress-bar batch-progress-bar">
+  <div
+    class="progress-bar batch-progress-bar"
+    role="progressbar"
+    aria-label={t(locale, "batch.stepRun")}
+    aria-valuenow={percent}
+    aria-valuemin="0"
+    aria-valuemax="100"
+  >
     <div class="progress-fill" style={`width:${percent}%`}></div>
   </div>
   <div class="batch-progress-head">
-    <span>{format(locale, "batch.run.running", { done: finished, total: job.total })}</span>
-    {#if job.running}
+    <span class="batch-pace">
+      {#if job.queued}
+        {t(locale, "batch.run.queued")}
+      {:else}
+        {format(locale, "batch.run.running", { done: finished, total: job.total })}
+        {#if job.running}· {pace}{/if}
+      {/if}
+    </span>
+    {#if job.running && onCancel}
       <button type="button" class="ghost-btn" disabled={cancelling} onclick={onCancel}>
         {cancelling ? t(locale, "batch.run.cancelling") : t(locale, "batch.run.cancel")}
       </button>
@@ -88,7 +125,7 @@
           failed: job.failed,
         })}
       </p>
-      <p class="batch-summary-savings">
+      <p class="batch-summary-savings" hidden={job.kind === "cut"}>
         {#if job.bytes_before > 0 && job.bytes_after < job.bytes_before}
           {format(locale, "batch.run.savings", {
             before: formatSize(job.bytes_before),
@@ -150,7 +187,7 @@
       </button>
       <ul>
         {#each failures as item (item.id)}
-          <li><strong>{item.file_name}</strong> — {item.error}</li>
+          <li><strong>{item.file_name}</strong> — {t(locale, item.error ?? "")}</li>
         {/each}
       </ul>
     </details>

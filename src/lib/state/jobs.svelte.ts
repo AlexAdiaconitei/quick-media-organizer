@@ -1,10 +1,35 @@
-import { builtInPresets, defaultBatchSettings, matchingPreset } from "../batch";
-import type { BatchJobStatus, BatchSettings, MediaItem } from "../types";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
-/// The batch panel and the job it runs, as the rest of the app sees them.
+import {
+  builtInPresets,
+  cancelJob,
+  defaultBatchSettings,
+  isTauriAvailable,
+  listJobs,
+  matchingPreset,
+  shouldFinalizeRecoveredJob,
+  startJob,
+} from "../batch";
+import type {
+  BatchJobStatus,
+  BatchProgressSummary,
+  BatchSettings,
+  JobItemUpdate,
+  MediaItem,
+} from "../types";
+
+/// The queue of conversions and cuts, and the batch panel, as the rest of the
+/// app sees them. Jobs never stop the user from organizing: the backend only
+/// refuses to touch the files that one is using.
 export class Jobs {
   panelOpen = $state(false);
-  running = $state(false);
+  /// In the order they run. Includes the last ones that are over.
+  list = $state<BatchJobStatus[]>([]);
+  readonly pending = $derived(this.list.filter((job) => job.running));
+  readonly running = $derived(this.pending.length > 0);
+  /// Records a job that is over in the open workspace. Set by `Workspace`.
+  finalize: (job: BatchJobStatus) => Promise<void> = async () => {};
+
   /// Files handed to the panel; null means "use the open queue".
   items = $state<MediaItem[] | null>(null);
   autoStart = $state(false);
@@ -16,8 +41,68 @@ export class Jobs {
     matchingPreset(builtInPresets("en"), this.quickSettings)?.id ?? null,
   );
   /// Screenshot mode only.
-  demoJob = $state<BatchJobStatus | null>(null);
   demoStep = $state<"select" | "settings" | "run" | null>(null);
+
+  /// Follows the queue until the returned function is called.
+  follow(): () => void {
+    if (!isTauriAvailable()) return () => {};
+    const listeners: Promise<UnlistenFn>[] = [
+      listen<JobItemUpdate>("batch://item", ({ payload }) => this.applyItem(payload)),
+      listen<BatchProgressSummary>("batch://progress", ({ payload }) =>
+        this.applyProgress(payload),
+      ),
+      listen<BatchJobStatus>("batch://done", ({ payload }) => void this.applyDone(payload)),
+    ];
+    // Jobs of the last run, or from before the window was reloaded. Asked for
+    // once nothing can be missed.
+    void Promise.all(listeners).then(() => this.refresh());
+    return () => {
+      for (const listener of listeners) void listener.then((stop) => stop());
+    };
+  }
+
+  find(id: string | null): BatchJobStatus | null {
+    return this.list.find((job) => job.job_id === id) ?? null;
+  }
+
+  async start(paths: string[], settings: BatchSettings): Promise<BatchJobStatus> {
+    const job = await startJob(paths, settings);
+    // A short one can be over before this answer arrives.
+    if (!this.find(job.job_id)) this.list.push(job);
+    return job;
+  }
+
+  cancel(id: string): Promise<void> {
+    return cancelJob(id);
+  }
+
+  async refresh() {
+    const known = await listJobs();
+    this.list = known;
+    for (const job of this.list) {
+      if (shouldFinalizeRecoveredJob(job)) await this.finalize(job);
+    }
+  }
+
+  applyItem({ job_id, ...item }: JobItemUpdate) {
+    const items = this.find(job_id)?.items;
+    const index = items?.findIndex((other) => other.id === item.id) ?? -1;
+    if (items && index >= 0) items[index] = item;
+  }
+
+  applyProgress(summary: BatchProgressSummary) {
+    const job = this.find(summary.job_id);
+    if (job) Object.assign(job, summary);
+    else void this.refresh();
+  }
+
+  async applyDone(finished: BatchJobStatus) {
+    const index = this.list.findIndex((job) => job.job_id === finished.job_id);
+    if (index < 0) this.list.push(finished);
+    else this.list[index] = finished;
+    const job = this.find(finished.job_id);
+    if (job && shouldFinalizeRecoveredJob(job)) await this.finalize(job);
+  }
 
   openPanel = () => {
     this.items = null;

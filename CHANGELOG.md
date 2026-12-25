@@ -17,8 +17,17 @@ entries out of `Unreleased` and into a `## [x.y.z]` section.
   camera stream saves it as `.mp4`, or as `.mkv` when MP4 cannot hold it.
 - Added `Alt+[` and `Alt+]` to set the video trim points from any focus,
   including the name field.
+- Several batch jobs can wait in line. They run one after another, and each can
+  be cancelled on its own.
+- A job shows how much of it is done, its speed and the time left.
 
 ### Changed
+
+- You can keep organizing while a job runs. Only the files it is using cannot be
+  renamed, moved, deleted or restored until it is done with them, and the app
+  says so if you try.
+- When a job ends, its new files join the open queue and you stay on the file you
+  were looking at.
 
 - The window no longer freezes while a folder is scanned, a video is trimmed or
   previewed, or FFmpeg is checked.
@@ -57,6 +66,10 @@ entries out of `Unreleased` and into a `## [x.y.z]` section.
 - `[`, `]` and `Esc` work after clicking the video or a button.
 - Pressing the arrows quickly can no longer leave a different file on screen
   from the one the next action applies to.
+- If the app closes just after a batch job replaces a file, reopening it no longer
+  converts that file a second time, and the original can still be restored.
+- A converted file never overwrites one that took its name while the job was
+  running.
 
 ## [0.2.0] - 2026-08-29
 

@@ -162,6 +162,7 @@ function batchItemStatus(
       state === "skipped"
         ? "Only 3% smaller (below the 5% threshold) — original kept."
         : null,
+    notes: [],
   };
 }
 
@@ -185,7 +186,12 @@ export function buildScreenshotBatchJob(finished = false): BatchJobStatus {
 
   return {
     job_id: "demo-job",
+    kind: "convert",
     running: !finished,
+    queued: false,
+    progress: finished ? 1 : 0.71,
+    speed: finished ? null : 3.4,
+    seconds_left: finished ? null : 154,
     cancelled: false,
     total: statuses.length,
     done: done.length,

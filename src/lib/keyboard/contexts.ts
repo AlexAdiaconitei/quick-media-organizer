@@ -163,7 +163,7 @@ export function appShortcuts(app: App): ShortcutContext[] {
     {
       // Modifier shortcuts keep working while a name is being typed.
       id: "file",
-      active: () => workspace.ready && !jobs.running,
+      active: () => workspace.ready,
       shortcuts: [
         { id: "file.undo", matches: mod("z"), run: actions.undo },
         { id: "folderPicker.open", matches: mod("f"), run: actions.folder },

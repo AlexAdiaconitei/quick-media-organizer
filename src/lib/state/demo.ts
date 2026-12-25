@@ -18,10 +18,9 @@ export function applyScreenshotDemo(app: App, mode: ScreenshotMode) {
   if (mode.startsWith("batch-")) {
     workspace.data = buildScreenshotWorkspaceState();
     jobs.items = buildScreenshotBatchItems();
-    jobs.demoJob =
-      mode === "batch-progress" || mode === "batch-done"
-        ? buildScreenshotBatchJob(mode === "batch-done")
-        : null;
+    if (mode === "batch-progress" || mode === "batch-done") {
+      jobs.list = [buildScreenshotBatchJob(mode === "batch-done")];
+    }
     jobs.demoStep = mode === "batch-settings" ? "settings" : null;
     jobs.panelOpen = true;
     return;

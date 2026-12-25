@@ -201,7 +201,6 @@ function normalizePath(path: string): string {
 /// when there is nothing to lose or the editor has moved elsewhere.
 export function shouldReseedQueue(input: {
   hasQueue: boolean;
-  jobRunning: boolean;
   /// A single file handed in by "optimize this file": that file is the source.
   hasInitialItems: boolean;
   itemCount: number;
@@ -211,7 +210,7 @@ export function shouldReseedQueue(input: {
   queueFolder: string | null;
 }): boolean {
   if (input.hasInitialItems) return false;
-  if (input.jobRunning || !input.hasQueue) return false;
+  if (!input.hasQueue) return false;
   if (input.itemCount === 0) return true;
   return input.seededFolder !== input.queueFolder;
 }
@@ -289,8 +288,9 @@ export async function cancelJob(jobId: string): Promise<void> {
   await invokeLogged("cancel_batch_job", { jobId });
 }
 
-export async function activeJob(): Promise<BatchJobStatus | null> {
-  return invokeLogged<BatchJobStatus | null>("get_active_batch_job");
+/// Every job that is not over, and the last ones that are, in order.
+export async function listJobs(): Promise<BatchJobStatus[]> {
+  return invokeLogged<BatchJobStatus[]>("list_jobs");
 }
 
 /// A completion event can be missed while the webview is closed or reloading.
@@ -298,6 +298,16 @@ export async function activeJob(): Promise<BatchJobStatus | null> {
 /// state and the open queue stay in sync.
 export function shouldFinalizeRecoveredJob(job: BatchJobStatus): boolean {
   return !job.running && !job.finalized;
+}
+
+/// `45 s`, `2:05 min` or `1:02 h`.
+export function formatTimeLeft(seconds: number): string {
+  const whole = Math.max(1, Math.round(seconds));
+  const pad = (value: number) => String(value).padStart(2, "0");
+  if (whole < 60) return `${whole} s`;
+  if (whole < 3600) return `${Math.floor(whole / 60)}:${pad(whole % 60)} min`;
+  const minutes = Math.round(whole / 60);
+  return `${Math.floor(minutes / 60)}:${pad(minutes % 60)} h`;
 }
 
 export function formatFailureReport(items: BatchItemStatus[]): string {

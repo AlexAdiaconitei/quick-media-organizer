@@ -28,6 +28,7 @@ export class App {
 
   showOptions = $state(false);
   showHelp = $state(false);
+  #stopFollowing = () => {};
 
   readonly view: AppView = $derived(
     this.preferences.showWelcome || !this.workspace.data.folder_path ? "home" : "workspace",
@@ -46,10 +47,19 @@ export class App {
       applyScreenshotDemo(this, this.screenshotMode);
       return;
     }
-    this.#load().catch((error) => {
-      void reportError(String(error), { phase: "startup" });
-      this.notices.show(t(this.preferences.locale, "startupError"), true, 8000);
-    });
+    this.#load()
+      .catch((error) => {
+        void reportError(String(error), { phase: "startup" });
+        this.notices.show(t(this.preferences.locale, "startupError"), true, 8000);
+      })
+      // Not before: a job that is already over is recorded in the open folder.
+      .finally(() => {
+        this.#stopFollowing = this.jobs.follow();
+      });
+  }
+
+  stop() {
+    this.#stopFollowing();
   }
 
   async #load() {

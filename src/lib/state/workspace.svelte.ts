@@ -1,7 +1,7 @@
 import { invokeLogged, reportError } from "../errorReporter";
 import { format, t, translate } from "../i18n";
 import { modLabel } from "../shortcuts";
-import type { ActionResult, FrontendState } from "../types";
+import type { ActionResult, BatchJobStatus, FrontendState } from "../types";
 import { formatBytes } from "../utils";
 import type { Jobs } from "./jobs.svelte";
 import type { Notices } from "./notices.svelte";
@@ -55,15 +55,14 @@ export class Workspace {
       this.data.total > 0 &&
       !this.data.session_complete,
   );
-  /// No action or job is holding the files.
-  readonly idle = $derived.by(() => !this.actionInFlight && !this.#jobs.running);
+  /// Jobs do not count: each one only holds its own files.
+  readonly idle = $derived(!this.actionInFlight);
   readonly finished = $derived(
     !!this.data.folder_path && (!!this.data.session_complete || this.data.total === 0),
   );
 
   #preferences: Preferences;
   #notices: Notices;
-  #jobs: Jobs;
   /// Settles when the last call that replaces `data` has been answered.
   #lastTurn: Promise<unknown> = Promise.resolve();
   #skipsInFlight = 0;
@@ -71,7 +70,7 @@ export class Workspace {
   constructor(preferences: Preferences, notices: Notices, jobs: Jobs) {
     this.#preferences = preferences;
     this.#notices = notices;
-    this.#jobs = jobs;
+    jobs.finalize = (job) => this.#finalizeJob(job);
   }
 
   focusRename() {
@@ -221,6 +220,16 @@ export class Workspace {
     });
   }
 
+  /// Records what a job did, so that it can be undone, and shows its files.
+  async #finalizeJob(job: BatchJobStatus) {
+    const shown = this.data.item;
+    const args = { jobId: job.job_id };
+    if (!(await this.#replaceState("finalize_batch_job", args))) return;
+    job.finalized = true;
+    const replaced = job.replacements.some((done) => shown?.paths.includes(done.original_path));
+    if (replaced) this.#reloadTrimmedVideo();
+  }
+
   /// Runs calls that replace `data` one after another. Sent together, their
   /// answers could arrive in another order and leave an old file on screen.
   #inTurn<T>(call: () => Promise<T>): Promise<T> {
@@ -247,8 +256,7 @@ export class Workspace {
     }
   }
 
-  /// One action at a time, and none while a job owns the files or while the
-  /// next file is on its way: it would act on one the user has not seen.
+  /// One action at a time, and none while the next file is on its way: it would act on one the user has not seen.
   async #run(action: () => Promise<void>) {
     if (!this.idle || this.skipping) return;
     this.actionInFlight = true;
@@ -263,6 +271,8 @@ export class Workspace {
   #applyResult(result: ActionResult, trim?: ActionResult | null) {
     const { locale } = this.#preferences;
     this.data = result.state;
+    // It was about the file before this action.
+    if (result.success) this.#notices.trim = "";
     let message =
       result.success && trim
         ? t(locale, "trim.savedWithRename")

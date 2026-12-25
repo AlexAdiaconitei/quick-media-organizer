@@ -1,5 +1,9 @@
 export const batch = {
   en: {
+    /// Named by the backend.
+    jobs: {
+      fileInUse: "Another job is using it. Try again when that one is done.",
+    },
     batch: {
       title: "Batch optimize",
       open: "Batch optimize",
@@ -14,7 +18,6 @@ export const batch = {
         "FFmpeg is required for batch conversion. Install it with {command}, then reopen the app.",
       heicWarning:
         "This FFmpeg build cannot read HEIC/HEIF. Those files will fail — install a full FFmpeg build to convert them.",
-      alreadyRunning: "A batch job is already running.",
       select: {
         fromQueue: "Files in the open folder",
         addFolder: "Add folder…",
@@ -147,11 +150,22 @@ export const batch = {
         failuresCopied: "Copied",
         fallbackUsed: "fallback used",
         cancelledNotice: "Cancelled. Files already converted were kept.",
-        backgroundNotice: "The job keeps running in the background if you close this panel.",
+        backgroundNotice:
+          "You can close this panel and keep organizing. Only the files of this job cannot be changed until it is done with them.",
         closeWarning:
-          "The batch is still running. Close the panel and leave it running in the background?",
+          "There is still work in progress. Close the panel and leave it running in the background? You can keep organizing meanwhile.",
+        queued: "Waiting for the job before it",
+        speed: "{speed}× speed",
+        timeLeft: "{time} left",
+        addAnother: "Add another job",
         closeAnyway: "Run in background",
         noSelection: "Select at least one file.",
+      },
+      queue: {
+        title: "Jobs in progress",
+        files: "{count} files",
+        cut: "Cut {name}",
+        cancel: "Cancel {name}",
       },
       replaceConfirm: {
         title: "Replace the original files?",
@@ -169,6 +183,9 @@ export const batch = {
     },
   },
   es: {
+    jobs: {
+      fileInUse: "Otro trabajo lo está usando. Inténtalo cuando termine.",
+    },
     batch: {
       title: "Optimizar en lote",
       open: "Optimizar en lote",
@@ -183,7 +200,6 @@ export const batch = {
         "FFmpeg es necesario para convertir en lote. Instálalo con {command} y vuelve a abrir la app.",
       heicWarning:
         "Esta versión de FFmpeg no puede leer HEIC/HEIF. Esos archivos fallarán — instala una versión completa de FFmpeg para convertirlos.",
-      alreadyRunning: "Ya hay un lote en marcha.",
       select: {
         fromQueue: "Archivos de la carpeta abierta",
         addFolder: "Añadir carpeta…",
@@ -316,11 +332,22 @@ export const batch = {
         failuresCopied: "Copiado",
         fallbackUsed: "se usó alternativa",
         cancelledNotice: "Cancelado. Los archivos ya convertidos se han conservado.",
-        backgroundNotice: "Si cierras este panel el lote sigue en segundo plano.",
+        backgroundNotice:
+          "Puedes cerrar este panel y seguir organizando. Solo los archivos de este trabajo no se pueden cambiar hasta que termine con ellos.",
         closeWarning:
-          "El lote sigue en marcha. ¿Cerrar el panel y dejarlo ejecutándose en segundo plano?",
+          "Aún hay trabajo en marcha. ¿Cerrar el panel y dejarlo en segundo plano? Mientras tanto puedes seguir organizando.",
+        queued: "Esperando a que termine el trabajo anterior",
+        speed: "velocidad {speed}×",
+        timeLeft: "quedan {time}",
+        addAnother: "Añadir otro trabajo",
         closeAnyway: "Seguir en segundo plano",
         noSelection: "Selecciona al menos un archivo.",
+      },
+      queue: {
+        title: "Trabajos en marcha",
+        files: "{count} archivos",
+        cut: "Cortar {name}",
+        cancel: "Cancelar {name}",
       },
       replaceConfirm: {
         title: "¿Reemplazar los archivos originales?",
