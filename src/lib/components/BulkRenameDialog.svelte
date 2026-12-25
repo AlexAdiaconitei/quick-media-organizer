@@ -114,6 +114,12 @@
     gap: 0.75rem;
   }
 
+  .name,
+  .number {
+    display: grid;
+    gap: 0.35rem;
+  }
+
   .name {
     flex: 1;
   }

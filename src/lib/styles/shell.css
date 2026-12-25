@@ -79,6 +79,17 @@
   }
 }
 
+/* The button of an update leaves no room for the name of the folder. */
+@media (max-width: 1500px) {
+  .app-header:has(.view-switch):has(.update-chip) :not(.update-chip) > .optional {
+    display: none;
+  }
+
+  .app-header:has(.view-switch):has(.update-chip) .short {
+    display: inline;
+  }
+}
+
 .progress-bar {
   height: 3px;
   border-radius: 999px;
