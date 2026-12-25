@@ -18,7 +18,19 @@ use std::path::{Path, PathBuf};
 
 const EDITS_DIR: &str = "edits";
 
-/// What the editor needs to go on where it was.
+/// What the user was doing with the video.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum EditMode {
+    /// Removing parts of it.
+    #[default]
+    Parts,
+    /// Taking clips out of it.
+    Clips,
+}
+
+/// What the editor needs to go on where it was. The work of both modes is
+/// here, whichever is being used.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct VideoEdit {
     /// What stays, in order. Two parts may touch.
@@ -31,6 +43,15 @@ pub struct VideoEdit {
     /// They are being exported, or were, over the video itself.
     #[serde(default)]
     pub exported: bool,
+    #[serde(default)]
+    pub mode: EditMode,
+    /// In the order of the user. They may overlap. Without a name of its own,
+    /// one gets it from `clip_names`.
+    #[serde(default)]
+    pub clips: Vec<KeepRange>,
+    /// Template for the names of the clips, if it is not the usual one.
+    #[serde(default)]
+    pub clip_names: Option<String>,
 }
 
 /// Answer to opening a video in the editor.
@@ -39,7 +60,9 @@ pub struct OpenedEdit {
     /// Of the video as it is now. Has to come back with every save.
     pub version: String,
     pub edit: Option<VideoEdit>,
-    /// The cuts were made on another version of the video.
+    /// The cuts were made on another version of the video. If they are
+    /// `exported` too, they are already made in this one, and only the clips
+    /// count.
     pub changed: bool,
 }
 
@@ -124,8 +147,10 @@ impl Storage {
         let renamed = drawers
             .iter()
             .find_map(|drawer| self.edit_of_renamed(drawer, &version));
-        // Exported cuts are of no use for what replaced the video.
-        let older = older.filter(|edit| renamed.is_none() && !edit.exported);
+        // Exported cuts are of no use for what replaced the video, but clips
+        // that were not exported may be: the user has to look at them.
+        let is_useful = |edit: &VideoEdit| !edit.exported || !edit.clips.is_empty();
+        let older = older.filter(|edit| renamed.is_none() && is_useful(edit));
         Ok(OpenedEdit {
             version,
             changed: older.is_some(),
@@ -286,7 +311,64 @@ mod tests {
             playhead_ms: 12_000,
             exact: true,
             exported: false,
+            mode: EditMode::Parts,
+            clips: Vec::new(),
+            clip_names: None,
         }
+    }
+
+    fn clip(start_ms: u64, end_ms: u64, name: Option<&str>) -> KeepRange {
+        KeepRange {
+            start_ms,
+            end_ms,
+            name: name.map(str::to_string),
+        }
+    }
+
+    /// Out of order, overlapping and beside the cuts of the other mode.
+    #[test]
+    fn clips_come_back_as_they_were_next_to_the_cuts() {
+        let bench = Bench::new();
+        let video = bench.video("album/match.mp4", "match");
+        let edit = VideoEdit {
+            mode: EditMode::Clips,
+            clips: vec![clip(30_000, 40_000, Some("goal")), clip(5000, 35_000, None)],
+            clip_names: Some("{n} {video}".into()),
+            ..cuts(1000)
+        };
+        bench.save(&video, &edit);
+        assert_eq!(bench.open(&video), (Some(edit), false));
+    }
+
+    #[test]
+    fn cuts_from_before_there_were_clips_are_still_read() {
+        let bench = Bench::new();
+        let video = bench.video("album/match.mp4", "match");
+        bench.save(&video, &cuts(1000));
+        let folder = bench.dir.path().join("data/edits");
+        let file = fs::read_dir(&folder).unwrap().next().unwrap().unwrap();
+        let text = fs::read(file.path()).unwrap();
+        let mut old: serde_json::Value = serde_json::from_slice(&text).unwrap();
+        for new in ["mode", "clips", "clip_names"] {
+            assert!(old.as_object_mut().unwrap().remove(new).is_some());
+        }
+        fs::write(file.path(), old.to_string()).unwrap();
+        assert_eq!(bench.open(&video), (Some(cuts(1000)), false));
+    }
+
+    /// The cuts are used up. The clips were never exported.
+    #[test]
+    fn clips_survive_replacing_the_video_with_its_cuts() {
+        let bench = Bench::new();
+        let video = bench.video("album/match.mp4", "match");
+        let edit = VideoEdit {
+            exported: true,
+            clips: vec![clip(30_000, 40_000, None)],
+            ..cuts(1000)
+        };
+        bench.save(&video, &edit);
+        fs::write(&video, "shorter").unwrap();
+        assert_eq!(bench.open(&video), (Some(edit), true));
     }
 
     #[test]
