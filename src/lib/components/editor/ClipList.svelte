@@ -246,6 +246,9 @@
               seconds: seconds.format((startMs - start.realMs) / 1000),
             })}
           </p>
+        {:else if startMs > 0}
+          <!-- It is known a moment later: the rows below must not move then. -->
+          <div class="early-room"></div>
         {/if}
       </li>
     {/each}
@@ -396,11 +399,16 @@
     stroke-width: 1.4;
   }
 
-  .early {
+  .early,
+  .early-room {
     grid-column: 1 / -1;
+    height: 1lh;
     margin: 0;
-    color: var(--accent);
     font-size: 0.75rem;
+  }
+
+  .early {
+    color: var(--accent);
     font-variant-numeric: tabular-nums;
   }
 
