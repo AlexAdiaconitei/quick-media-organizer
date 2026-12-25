@@ -181,6 +181,7 @@ fn commands_that_touch_disk_or_spawn_processes_leave_the_main_thread() {
         ("set_armed_folder", json!({ "folder": null })),
         ("toggle_favorite_folder", json!({ "folder": "trip" })),
         ("skip_current", json!({ "delta": 1 })),
+        ("go_to_file", json!({ "path": missing })),
         ("rename_current", json!({ "name": "renamed" })),
         ("undo_last", json!({})),
         (

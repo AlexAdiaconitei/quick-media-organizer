@@ -42,6 +42,21 @@ pub async fn skip_current<R: Runtime>(
     .await
 }
 
+/// `action.fileGone` if the file is not in the queue any more.
+#[tauri::command]
+pub async fn go_to_file<R: Runtime>(
+    app: AppHandle<R>,
+    path: String,
+) -> Result<FrontendState, String> {
+    with_state(&app, "go_to_file", move |state| {
+        if !state.go_to(&path) {
+            return Err("action.fileGone".into());
+        }
+        Ok(state.to_frontend_state())
+    })
+    .await
+}
+
 #[tauri::command]
 pub async fn undo_last<R: Runtime>(app: AppHandle<R>) -> Result<ActionResult, String> {
     with_state(&app, "undo_last", |state| state.undo_last()).await

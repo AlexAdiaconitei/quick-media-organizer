@@ -1,6 +1,6 @@
 use super::{blocking, log_notice, with_state};
 use crate::batch::desktop::{self, JobGate};
-use crate::models::{AppSettings, FrontendState, MediaItem, RenameMode, SortMode};
+use crate::models::{AppSettings, FrontendState, MediaItem, QueueItems, RenameMode, SortMode};
 use crate::shutdown::Closing;
 use crate::state::SharedState;
 use crate::storage::{Folder, Notice, Storage, WorkspaceId};
@@ -256,6 +256,6 @@ pub async fn set_options<R: Runtime>(
 }
 
 #[tauri::command]
-pub async fn list_queue_items<R: Runtime>(app: AppHandle<R>) -> Result<Vec<MediaItem>, String> {
+pub async fn list_queue_items<R: Runtime>(app: AppHandle<R>) -> Result<QueueItems, String> {
     with_state(&app, "list_queue_items", |state| Ok(state.list_items())).await
 }

@@ -56,6 +56,14 @@ pub struct MediaItem {
     pub duration_ms: Option<u64>,
 }
 
+/// Every file of the queue, in its order.
+#[derive(Debug, Clone, Serialize)]
+pub struct QueueItems {
+    pub items: Vec<MediaItem>,
+    /// `id` of the ones the user has already dealt with.
+    pub processed: Vec<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct VideoPreviewInfo {
     pub playback_path: String,

@@ -37,9 +37,11 @@ test("the batch grid shows a small image of every kind of file", async ({ workDi
   const app = await launch("data");
   await app.openFolder(album);
   await expect(app.page.locator(".preview-stage")).toBeVisible();
+  // Only what fits on the screen is made.
+  await app.page.setViewportSize({ width: 1320, height: 1600 });
   await app.page.keyboard.press("Control+b");
 
-  const tile = (/** @type {string} */ name) => app.page.locator(".batch-tile", { hasText: name });
+  const tile = (/** @type {string} */ name) => app.page.locator(".media-tile", { hasText: name });
   for (const name of await readdir(album)) {
     if (name === "IMG_0004.jpg" || name.startsWith(".")) continue;
     const image = tile(name).locator("img");

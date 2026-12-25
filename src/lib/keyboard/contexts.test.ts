@@ -376,3 +376,75 @@ describe("with something on top", () => {
     expect(press("Ctrl+o")).toBeNull();
   });
 });
+
+describe("in the grid", () => {
+  const files = ["a.jpg", "b.jpg"].map((name) => ({
+    ...buildScreenshotVideoWorkspaceState().item!,
+    id: name,
+    paths: [name],
+    file_name: name,
+  }));
+
+  beforeEach(() => {
+    app.openGrid();
+    app.gallery.browser.show(files);
+    app.gallery.browser.cursor = "b.jpg";
+    backend.calls.length = 0;
+  });
+
+  it.each([
+    ["g", "grid.close"],
+    ["Alt+g", "grid.close", "KeyG"],
+    ["e", "grid.edit"],
+    ["Enter", "grid.open"],
+    ["Ctrl+f", "grid.search"],
+    ["?", "grid.help"],
+    ["ArrowDown", "grid.keys"],
+    ["Ctrl+a", "grid.keys"],
+    ["Escape", null],
+    ["Ctrl+b", "batch.open"],
+  ])("%s is %s", (combo, id, code = "") => {
+    expect(press(combo, PAGE, { code })).toBe(id);
+  });
+
+  it.each(["Delete", "Ctrl+d", "Ctrl+z", "Ctrl+ ", "[", "Alt+["])(
+    "%s does nothing to the file under review",
+    async (combo) => {
+      press(combo);
+      await Promise.resolve();
+      expect(backend.calls).toEqual([]);
+    },
+  );
+
+  it("reviews the file that has the cursor", async () => {
+    press("Enter");
+    await Promise.resolve();
+    expect(backend.calls).toEqual(['go_to_file {"path":"b.jpg"}']);
+  });
+
+  it("leaves the keys to whoever has the focus", () => {
+    expect(press("g", { tagName: "INPUT", type: "search" })).toBeNull();
+    expect(press("Enter", BUTTON)).toBeNull();
+    expect(press("ArrowDown", BUTTON)).toBeNull();
+  });
+});
+
+describe("opening the grid", () => {
+  it("is G, or Alt+G while a name is being typed", () => {
+    expect(press("g", RENAME)).toBeNull();
+    expect(app.view).toBe("workspace");
+    expect(press("g", RENAME, { altKey: true, code: "KeyG" })).toBe("review.openGridAnywhere");
+    expect(app.view).toBe("grid");
+  });
+
+  it("works from the end of the queue", () => {
+    app.workspace.data.session_complete = true;
+    expect(press("g")).toBe("review.openGrid");
+    expect(app.view).toBe("grid");
+  });
+});
+
+it("does not save with an Enter that is still held down", () => {
+  expect(press("Enter", RENAME, { repeat: true })).toBeNull();
+  expect(press("Enter", PAGE, { repeat: true })).toBeNull();
+});
