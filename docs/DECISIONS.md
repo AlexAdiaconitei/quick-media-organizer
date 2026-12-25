@@ -356,3 +356,45 @@ Tarea: S3 · Commit: e84853a · Revisar: no
 Motivo: un `.qmo-replacing-*` o `.qmo-undo-*` puede ser la única copia. Los temporales que sí se pueden rehacer se borran al abrir el álbum si llevan más de 10 minutos.
 Descartado: limpiarlos todos al arrancar.
 Para cambiarlo: `is_abandoned` y `give_back` en `src-tauri/src/backups/recovery.rs`.
+
+## 57. Mover, borrar y renombrar en grupo es todo o nada
+Tarea: O3 · Commit: 8f87ca2 · Revisar: no
+Motivo: el plan se escribe en disco antes de mover nada. Si algo falla, se cancela o la app se cierra a mitad, todos los archivos vuelven a su sitio. Es una sola entrada de deshacer.
+Descartado: mover lo que se pueda y listar los fallos.
+Para cambiarlo: `src-tauri/src/block/mod.rs`.
+
+## 58. Un clic en una carpeta del panel mueve la selección sin preguntar
+Tarea: O3 · Commit: 8f87ca2 · Revisar: sí
+Motivo: es lo más rápido, el panel lo dice y se deshace con Ctrl+Z. Sí pregunta si los filtros ocultan parte de la selección o si un trabajo usa alguno de los archivos.
+Descartado: pedir confirmación siempre.
+Para cambiarlo: `activate` en `src/lib/components/FolderPanel.svelte`.
+
+## 59. Borrar varios archivos pide confirmación; borrar uno no
+Tarea: O3 · Commit: 8f87ca2 · Revisar: no
+Motivo: el diálogo dice cuántos son y cuántos ocultan los filtros, con el foco en «Cancelar». Van a `_deleted` y se pueden deshacer.
+Descartado: no preguntar nunca.
+Para cambiarlo: `#start` en `src/lib/state/organizer.svelte.ts`.
+
+## 60. Los archivos laterales acompañan a su foto solo en las acciones en grupo
+Tarea: O3 · Commit: 8f87ca2 · Revisar: sí
+Motivo: `.xmp`, `.aae`, `.thm`, `.lrv` y `.srt` pierden su utilidad si se separan. Las acciones de uno en uno de Revisar siguen como estaban y no los llevan, porque cambiarlo quedaba fuera de la tarea.
+Descartado: tratarlos como archivos sueltos también en grupo.
+Para cambiarlo: `SIDECARS` en `src-tauri/src/block/names.rs`.
+
+## 61. Renombrar en grupo deja cada archivo en su carpeta
+Tarea: O3 · Commit: 8f87ca2 · Revisar: no
+Motivo: solo se ha pedido cambiar el nombre. El renombrado de uno en uno lleva a la raíz los archivos de subcarpetas, como antes.
+Descartado: llevarlos todos a la raíz.
+Para cambiarlo: `Naming::Count` en `src-tauri/src/block/names.rs`.
+
+## 62. Las teclas 1 a 9 no mueven el archivo si hay un nombre a medio escribir
+Tarea: O3 · Commit: 8f87ca2 · Revisar: no
+Motivo: se perdería lo escrito. La app avisa.
+Descartado: aplicar el nombre y mover a la vez.
+Para cambiarlo: `moveCurrent` en `src/lib/state/workspace.svelte.ts`.
+
+## 63. O3 no ha tenido un revisor independiente
+Tarea: O3 · Commit: 8f87ca2 · Revisar: sí
+Motivo: el prompt lo pide, pero hace falta abrir otro agente y Orca no puede mientras PowerShell siga colgado. El único worker disponible es quien la escribió. La ha revisado el coordinador, que devolvió tres puntos ya corregidos.
+Descartado: dejar O3 fuera.
+Para cambiarlo: tras reiniciar Windows, pedir a un worker nuevo que intente romper `src-tauri/src/block/`.
