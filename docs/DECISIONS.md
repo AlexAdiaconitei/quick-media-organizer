@@ -229,3 +229,39 @@ Tarea: S2 · Commit: 669f140 · Revisar: no
 Motivo: es rápido y siempre sale la misma. Si no hay fotos se usa el primer vídeo; las subcarpetas no se miran.
 Descartado: elegirla a mano; recorrer el álbum entero.
 Para cambiarlo: `cover` en `src-tauri/src/workspaces.rs`.
+
+## 36. V2 se integra con una sola revisión independiente; la segunda es del coordinador
+Tarea: V2 · Commit: 4b0583d · Revisar: sí
+Motivo: PowerShell está colgado en el equipo y no se pueden abrir revisores nuevos. La primera revisión fue independiente y todo lo que encontró está corregido con pruebas. La app se cierra en cada paso en disco, una y dos veces, y el original siempre se recupera.
+Descartado: parar todo lo que depende de V2 hasta que vuelva PowerShell.
+Para cambiarlo: repetir la revisión de `src-tauri/src/batch` con un worker nuevo.
+
+## 37. Un trabajo cuyo disco no está espera, y no frena a los demás
+Tarea: V2 · Commit: 4b0583d · Revisar: sí
+Motivo: darlo por fallido perdía la forma de deshacer lo que ya había hecho. Se puede reintentar o cancelar.
+Descartado: cerrarlo con error; parar la cola hasta que vuelva el disco.
+Para cambiarlo: `resume_interrupted_jobs` en `src-tauri/src/batch/desktop.rs`.
+
+## 38. No se puede quitar ni localizar una carpeta con trabajos sin terminar
+Tarea: V2 · Commit: 4b0583d · Revisar: sí
+Motivo: no habría dónde guardar cómo deshacerlos. Inicio lo explica.
+Descartado: cancelar los trabajos al quitarla.
+Para cambiarlo: `without_jobs` en `src-tauri/src/batch/desktop.rs`.
+
+## 39. Si el original cambia mientras espera en la cola, no se toca
+Tarea: V2 · Commit: 4b0583d · Revisar: no
+Motivo: los cortes se eligieron sobre otro archivo. Ese elemento sale como fallido y los demás siguen.
+Descartado: procesar la versión nueva.
+Para cambiarlo: `cutting::run` y `finalize_output` en `src-tauri/src/batch`.
+
+## 40. Si algo está leyendo el archivo, se espera hasta 2 segundos
+Tarea: V2 · Commit: 4b0583d · Revisar: no
+Motivo: Windows no deja renombrar un vídeo mientras se lee, y la propia app lo lee al abrirlo. Es la causa más probable de que una vez `Ctrl+Z` no deshiciera un recorte. A cambio, el aviso de que otro programa lo usa tarda hasta 2 segundos.
+Descartado: fallar a la primera; esperar sin límite.
+Para cambiarlo: `HELD_AT_MOST` en `src-tauri/src/fs_util.rs`.
+
+## 41. Un trabajo a medias de la 0.2.0 continúa sin carpeta asignada
+Tarea: V2 · Commit: 4b0583d · Revisar: no
+Motivo: la 0.2.0 no guardaba a cuál pertenecía. Al terminar se avisa de dónde están las copias, porque no se puede deshacer desde la app.
+Descartado: adivinar la carpeta.
+Para cambiarlo: `import_legacy` en `src-tauri/src/batch/checkpoint.rs`.
