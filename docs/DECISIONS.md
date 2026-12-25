@@ -313,3 +313,21 @@ Tarea: O2 · Commit: 4f7d5d2 · Revisar: no
 Motivo: dentro del nombre, `G` es una letra. Es la misma regla que `E` y `Alt+E` para el editor, y también hay un botón en la cabecera.
 Descartado: una tecla distinta de la que pedía el backlog.
 Para cambiarlo: `isGridKey` e `isAltGridKey` en `src/lib/keyboard/contexts.ts`.
+
+## 50. Un nombre de clip no válido, repetido u ocupado se cambia y se avisa antes de exportar
+Tarea: V5 · Commit: 569eece · Revisar: no
+Motivo: nunca se sobrescribe nada y no hay que volver a la lista a corregirlo. El diálogo enseña el nombre final.
+Descartado: impedir la exportación hasta corregirlo.
+Para cambiarlo: `check_names` en `src-tauri/src/cut/names.rs`.
+
+## 51. «Quitar partes» y «Sacar clips» guardan su trabajo por separado
+Tarea: V5 · Commit: 569eece · Revisar: no
+Motivo: cambiar de modo no puede borrar lo hecho en el otro. Exportar los clips no los gasta, y desde ese modo no se puede reemplazar el original.
+Descartado: convertir los cortes en clips al cambiar de modo.
+Para cambiarlo: `VideoEdit` en `src-tauri/src/storage/edits.rs`.
+
+## 52. Al unir, dos clips seguidos que se tocan se tratan como uno
+Tarea: V5 · Commit: 569eece · Revisar: no
+Motivo: entre ellos no hay nada que cortar, y en rápido se repetiría un trozo.
+Descartado: cortarlos por separado siempre.
+Para cambiarlo: `merge_continued` en `src-tauri/src/cut/ranges.rs`.

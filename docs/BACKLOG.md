@@ -459,6 +459,8 @@ Aceptación:
 - [x] "Ver resultado" no enseña ningún fragmento quitado más de 150 ms.
 
 #### V5. Editor: varios clips (M)
+**Estado: integrada en `569eece`.** 444 pruebas de Rust, 406 de frontend, 12 de la línea de tiempo y 66 e2e, tres de ellas con sustitutos de PowerShell (ver V6); otras 2 solo hacen capturas y se omiten. `CutRequest` gana `any_order` para clips reordenados o solapados; sin ella, la regla de 4.3 no cambia. Límites: tras reiniciar la app no se ofrece reintentar los clips fallidos, y hay que exportarlos otra vez; al unir en rápido, cada tramo puede traer hasta unos 0,2 s de más, así que los siguientes entran algo más tarde (el sonido sigue sincronizado, y con el corte exacto no pasa por esa causa). Sin verificar: vídeos de cámara reales.
+
 Depende de: V4.
 
 - Modo "Sacar clips" sobre la misma línea de tiempo. Aquí los rangos pueden solaparse, así
@@ -470,8 +472,8 @@ Depende de: V4.
 - Progreso por clip. Si uno falla, los demás terminan y se puede reintentar.
 
 Aceptación:
-- [ ] E2E: cinco clips con dos solapados, nombres y duraciones correctos.
-- [ ] E2E: unir tres clips en un orden distinto al original.
+- [x] E2E: cinco clips con dos solapados, nombres y duraciones correctos.
+- [x] E2E: unir tres clips en un orden distinto al original.
 
 El orden de `keep` en 4.3 es ascendente para quitar partes. Para unir clips reordenados o
 solapados, V5 amplía el contrato con una bandera explícita y sus tests.
