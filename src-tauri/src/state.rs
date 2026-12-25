@@ -718,6 +718,8 @@ impl AppState {
         });
     }
 
+    /// [`undo_last_watched`](Self::undo_last_watched) when nobody is watching.
+    #[cfg(test)]
     pub fn undo_last(&mut self) -> Result<ActionResult, String> {
         self.undo_last_watched(&|_| true)
     }
