@@ -11,6 +11,7 @@ mod container;
 #[cfg(test)]
 mod ffmpeg_tests;
 mod files;
+mod names;
 mod note;
 mod probe;
 mod publish;
@@ -19,6 +20,7 @@ mod space;
 mod verify;
 
 pub use files::{move_to_free_name, names_beside, set_aside, Fingerprint, Publication};
+pub use names::{check_names, ChosenName};
 pub use note::{TrimNote, TrimStage};
 pub use publish::PreparedCut;
 pub use space::available as available_space;
@@ -85,8 +87,12 @@ pub enum CutDestination {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CutRequest {
     pub source: String,
-    /// What stays, in order and without overlaps.
+    /// What stays, in order and without overlaps unless `any_order`.
     pub keep: Vec<KeepRange>,
+    /// The pieces are clips: they go as listed, may overlap, and never replace
+    /// the original.
+    #[serde(default)]
+    pub any_order: bool,
     pub output: CutOutput,
     pub precision: CutPrecision,
     pub destination: CutDestination,
@@ -99,6 +105,11 @@ impl CutRequest {
             return Err(CutError::InvalidRanges);
         }
         if let CutDestination::ReplaceOriginal { confirmed } = self.destination {
+            if self.any_order {
+                return Err(CutError::InvalidRequest(
+                    "Clips never replace the original.",
+                ));
+            }
             if self.output != CutOutput::Joined {
                 return Err(CutError::InvalidRequest(
                     "Only a single result can replace the original.",
@@ -143,7 +154,7 @@ pub fn keyframe_before(path: &Path, at_ms: u64) -> Result<u64, String> {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum CutError {
-    /// Empty, out of order or overlapping.
+    /// Empty, or out of order or overlapping when that was not asked for.
     InvalidRanges,
     /// The request contradicts itself, e.g. replacing a file with several.
     InvalidRequest(&'static str),
@@ -384,14 +395,22 @@ fn plan_files(
     source: &SourceInfo,
 ) -> Result<(Vec<PlannedFile>, bool), CutError> {
     let duration_ms = source.media.duration_ms;
-    let mut keep = ranges::normalize(&request.keep, duration_ms)?;
+    let mut keep = if request.any_order {
+        ranges::check_clips(&request.keep, duration_ms)?
+    } else {
+        ranges::normalize(&request.keep, duration_ms)?
+    };
     let joined = request.output == CutOutput::Joined;
-    if joined {
+    // Clips can repeat something on purpose, and leave nothing out.
+    let removes = joined && !request.any_order;
+    if removes {
         keep = ranges::merge_inseparable(keep).0;
+    } else if joined {
+        keep = ranges::merge_continued(keep);
     }
     let mut gap_kept = false;
     if request.precision == CutPrecision::Keyframe {
-        if joined && ranges::complement(&keep, duration_ms).is_empty() {
+        if removes && ranges::complement(&keep, duration_ms).is_empty() {
             return Err(CutError::NothingToCut);
         }
         for piece in &mut keep {
@@ -401,11 +420,11 @@ fn plan_files(
                 .map_err(CutError::Failed)?;
             piece.start_ms = to_ms(keyframe);
         }
-        if joined {
+        if removes {
             (keep, gap_kept) = ranges::merge_inseparable(keep);
         }
     }
-    if joined && ranges::complement(&keep, duration_ms).is_empty() {
+    if removes && ranges::complement(&keep, duration_ms).is_empty() {
         // Either nothing was asked for, or no gap could be removed.
         return Err(if gap_kept || request.precision == CutPrecision::Keyframe {
             CutError::Unreliable("There is no keyframe where the cut starts.".into())

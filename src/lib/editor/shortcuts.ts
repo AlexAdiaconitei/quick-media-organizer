@@ -1,6 +1,7 @@
 import type { Shortcut, ShortcutContext } from "../keyboard/registry";
 import { hasModifier, modKey } from "../shortcuts";
 import type { App } from "../state/app.svelte";
+import type { ClipEditor } from "./clipEditor.svelte";
 import type { TimelineEditor } from "./editor.svelte";
 
 const tagOf = (event: KeyboardEvent) => (event.target as HTMLElement | null)?.tagName ?? "";
@@ -23,12 +24,12 @@ export function timelineShortcuts(editor: TimelineEditor): ShortcutContext[] {
     {
       id: "timeline",
       active: () => true,
-      shortcuts: timelineKeys(editor),
+      shortcuts: [...playbackKeys(editor), ...partKeys(editor), ...editingKeys(editor, editor)],
     },
   ];
 }
 
-function timelineKeys(editor: TimelineEditor): Shortcut[] {
+function playbackKeys(editor: TimelineEditor): Shortcut[] {
   return [
     {
       id: "timeline.play",
@@ -46,24 +47,41 @@ function timelineKeys(editor: TimelineEditor): Shortcut[] {
     { id: "timeline.end", matches: plain("end"), run: () => editor.seek(editor.durationMs) },
     { id: "timeline.markIn", matches: plain("i"), run: () => editor.markIn() },
     { id: "timeline.markOut", matches: plain("o"), run: () => editor.markOut() },
+  ];
+}
+
+/// Mac keyboards have no other delete key.
+const isDelete = (event: KeyboardEvent) => plain("delete")(event) || plain("backspace")(event);
+
+function partKeys(editor: TimelineEditor): Shortcut[] {
+  return [
     { id: "timeline.split", matches: plain("s"), run: () => editor.split() },
-    {
-      // Mac keyboards have no other delete key.
-      id: "timeline.remove",
-      matches: (event) => plain("delete")(event) || plain("backspace")(event),
-      run: () => editor.remove(),
-    },
+    { id: "timeline.remove", matches: isDelete, run: () => editor.remove() },
+  ];
+}
+
+function clipKeys(clips: ClipEditor): Shortcut[] {
+  return [
+    { id: "clips.add", matches: plain("c"), run: () => clips.add() },
+    { id: "clips.duplicate", matches: (event) => modKey(event) === "d", run: () => clips.duplicate() },
+    { id: "clips.remove", matches: isDelete, run: () => clips.remove() },
+  ];
+}
+
+/// `edited` is what the changes are made to: the parts or the clips.
+function editingKeys(editor: TimelineEditor, edited: TimelineEditor | ClipEditor): Shortcut[] {
+  return [
     {
       id: "timeline.redo",
       matches: (event) => (event.shiftKey && modKey(event) === "z") || modKey(event) === "y",
-      run: () => editor.redo(),
+      run: () => edited.redo(),
     },
-    { id: "timeline.undo", matches: (event) => modKey(event) === "z", run: () => editor.undo() },
+    { id: "timeline.undo", matches: (event) => modKey(event) === "z", run: () => edited.undo() },
     {
       id: "timeline.cancelDrag",
       matches: plain("escape"),
-      when: () => editor.dragging !== null,
-      run: () => editor.cancelDrag(),
+      when: () => edited.dragging !== null,
+      run: () => edited.cancelDrag(),
     },
     {
       id: "timeline.clearMarks",
@@ -79,8 +97,11 @@ function timelineKeys(editor: TimelineEditor): Shortcut[] {
 export function editorShortcuts(app: App): Shortcut[] {
   const { editing } = app;
   const timeline = editing?.timeline;
+  const clips = editing?.clipping ? editing.clips : null;
   return [
-    ...(timeline ? timelineKeys(timeline) : []),
+    ...(timeline ? playbackKeys(timeline) : []),
+    ...(clips ? clipKeys(clips) : timeline ? partKeys(timeline) : []),
+    ...(timeline ? editingKeys(timeline, clips ?? timeline) : []),
     { id: "editor.result", matches: plain("p"), run: () => editing?.toggleResult() },
     { id: "editor.export", matches: (event) => modKey(event) === "e", run: () => editing?.export.show() },
     {

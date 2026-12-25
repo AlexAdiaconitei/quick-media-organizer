@@ -64,6 +64,10 @@ export class Jobs {
   /// was asked for: what it says about them is old.
   #changed = new Set<Set<string>>();
 
+  /// What each cut started from this window was asked to do, and on which
+  /// version of the video, to do again what failed.
+  readonly cuts = new Map<string, { request: CutRequest; version: string }>();
+
   /// See `over`.
   #waiting = new Map<string, (job: BatchJobStatus) => void>();
 
@@ -99,8 +103,10 @@ export class Jobs {
     return this.#add(await startJob(paths, settings));
   }
 
-  async startCut(request: CutRequest): Promise<BatchJobStatus> {
-    return this.#add(await startCut(request));
+  async startCut(request: CutRequest, version = ""): Promise<BatchJobStatus> {
+    const job = this.#add(await startCut(request));
+    this.cuts.set(job.job_id, { request, version });
+    return job;
   }
 
   #add(job: BatchJobStatus): BatchJobStatus {

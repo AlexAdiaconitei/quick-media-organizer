@@ -2,6 +2,7 @@ import { commit, createHistory, redo, undo, type History } from "./history";
 import { centerOn, fitView, panBy, pxToTime, reveal, zoomAt, type Scale, type View } from "./scale";
 import {
   createSegments,
+  edgeLimits,
   joinWithNext,
   moveEdge,
   removeRange,
@@ -27,6 +28,18 @@ export interface FramePlayer {
   pause(): void;
 }
 
+/// Whatever has ranges whose edges can be moved on the timeline.
+export interface RangeEditor {
+  readonly fps: number;
+  readonly selected: Segment | null;
+  select(id: number | null): void;
+  /// How far an edge can go.
+  limits(id: number, edge: Edge): Range | null;
+  nudgeEdge(id: number, edge: Edge, frames: number): void;
+  finishNudge(): void;
+  setEdge(id: number, edge: Edge, ms: number): void;
+}
+
 export interface TimelineOptions {
   durationMs: number;
   fps: number;
@@ -45,7 +58,7 @@ const LOOK_AHEAD_MS = 25;
 
 /// The state of one video being edited: what is kept, where the playhead is and
 /// which stretch is on screen. Knows nothing about the DOM nor the backend.
-export class TimelineEditor {
+export class TimelineEditor implements RangeEditor {
   readonly durationMs: number;
   readonly fps: number;
 
@@ -54,8 +67,11 @@ export class TimelineEditor {
   /// Zero while paused, negative backwards.
   rate = $state(0);
   snapping = $state(true);
-  /// Playing only what is kept, as the exported video would.
+  /// Playing only what is kept, as the exported video would, or the ranges of
+  /// `playRanges`.
   showingResult = $state(false);
+  /// The one of `playRanges` that is being played.
+  playingRange = $state.raw<Range | null>(null);
   /// What the edge or playhead being dragged is stuck to.
   snap = $state.raw<Snap | null>(null);
   dragging = $state.raw<{ id: number; edge: Edge } | null>(null);
@@ -68,6 +84,8 @@ export class TimelineEditor {
   #markIn = $state<number | null>(null);
   #markOut = $state<number | null>(null);
   #player: FramePlayer | null = null;
+  /// Those of `playRanges` after the one being played.
+  #next: readonly Range[] = [];
 
   segments = $derived(this.#draft ?? this.#history.present);
   /// Without the change being dragged, which may still be dropped.
@@ -144,7 +162,10 @@ export class TimelineEditor {
   play(rate: number) {
     if (rate > 0 && this.playheadMs >= lastFrameTime(this.durationMs, this.fps)) this.seek(0);
     this.rate = rate;
-    if (rate < 0) this.showingResult = false;
+    if (rate < 0) {
+      this.showingResult = false;
+      this.playingRange = null;
+    }
     this.#player?.play(rate);
   }
 
@@ -158,8 +179,20 @@ export class TimelineEditor {
     this.play(1);
   }
 
+  /// These and nothing else, one after another, wherever they are.
+  playRanges(ranges: readonly Range[]) {
+    const [first, ...next] = ranges;
+    if (!first) return;
+    this.seek(first.startMs);
+    this.playingRange = first;
+    this.#next = next;
+    this.showingResult = true;
+    this.play(1);
+  }
+
   pause() {
     this.showingResult = false;
+    this.playingRange = null;
     if (this.rate === 0) return;
     this.rate = 0;
     this.#player?.pause();
@@ -180,7 +213,9 @@ export class TimelineEditor {
   /// Called by the player as it advances.
   playedTo(ms: number) {
     if (this.rate === 0) return;
-    if (this.showingResult && this.#skipRemoved(ms)) return;
+    if (this.playingRange ? this.#goToNextRange(ms) : this.showingResult && this.#skipRemoved(ms)) {
+      return;
+    }
     const last = lastFrameTime(this.durationMs, this.fps);
     this.playheadMs = Math.min(last, frameTime(frameAt(ms, this.fps), this.fps));
     this.#view = reveal(this.scale, this.playheadMs);
@@ -191,6 +226,27 @@ export class TimelineEditor {
   stopped() {
     this.rate = 0;
     this.showingResult = false;
+    this.playingRange = null;
+  }
+
+  #goToNextRange(ms: number): boolean {
+    const end = this.playingRange?.endMs ?? 0;
+    // The last frame of the video may be the last one to be reported.
+    const last = Math.min(end, lastFrameTime(this.durationMs, this.fps));
+    if (ms + LOOK_AHEAD_MS * this.rate < last) return false;
+    const [next, ...rest] = this.#next;
+    if (!next) {
+      this.pause();
+      return true;
+    }
+    this.playingRange = next;
+    this.#next = rest;
+    this.playheadMs = this.#visibleFrame(toFrame(next.startMs, this.fps));
+    this.#view = reveal(this.scale, this.playheadMs);
+    this.#player?.show(this.playheadMs);
+    // It stops on its own at the end of the video.
+    this.#player?.play(this.rate);
+    return true;
   }
 
   /// Goes on at the next part when what is kept is about to end.
@@ -227,7 +283,7 @@ export class TimelineEditor {
   /// Follows the pointer, so it may stick to an edge or a keyframe.
   scrubTo(ms: number, snap = this.snapping) {
     const edges = this.segments.flatMap((segment) => [segment.startMs, segment.endMs]);
-    this.snap = snap ? this.#snapTo(ms, null, edges) : null;
+    this.snap = snap ? this.snapTo(ms, null, edges) : null;
     this.seek(this.snap?.ms ?? ms);
   }
 
@@ -236,7 +292,7 @@ export class TimelineEditor {
   }
 
   stepFrames(count: number) {
-    this.seek(this.#step(this.playheadMs, count));
+    this.seek(this.step(this.playheadMs, count));
   }
 
   stepSeconds(count: number) {
@@ -313,6 +369,10 @@ export class TimelineEditor {
 
   // --- Edges --------------------------------------------------------------
 
+  limits(id: number, edge: Edge): Range | null {
+    return edgeLimits(this.segments, id, edge, this.durationMs);
+  }
+
   beginDrag(id: number, edge: Edge) {
     this.pause();
     this.select(id);
@@ -328,11 +388,11 @@ export class TimelineEditor {
     const neighbour = edge === "start" ? before[index - 1]?.endMs : before[index + 1]?.startMs;
     const limit = neighbour ?? (edge === "start" ? 0 : this.durationMs);
 
-    const found = snap ? this.#snapTo(ms, this.playheadMs, [limit]) : null;
-    this.#draft = moveEdge(before, id, edge, found?.ms ?? this.#toFrame(ms), this.durationMs);
+    const found = snap ? this.snapTo(ms, this.playheadMs, [limit]) : null;
+    this.#draft = moveEdge(before, id, edge, found?.ms ?? this.toFrame(ms), this.durationMs);
     const at = this.#edgeTime(id, edge);
     this.snap = found?.ms === at ? found : null;
-    this.#player?.show(this.#visibleFrame(at));
+    this.showFrame(at);
   }
 
   endDrag() {
@@ -357,7 +417,7 @@ export class TimelineEditor {
   /// Moves an edge by frames. Presses in a row are undone together, until
   /// `finishNudge`.
   nudgeEdge(id: number, edge: Edge, frames: number) {
-    this.#placeEdge(id, edge, this.#step(this.#edgeTime(id, edge), frames), `${edge} ${id}`);
+    this.#placeEdge(id, edge, this.step(this.#edgeTime(id, edge), frames), `${edge} ${id}`);
   }
 
   finishNudge() {
@@ -365,12 +425,38 @@ export class TimelineEditor {
   }
 
   setEdge(id: number, edge: Edge, ms: number) {
-    this.#placeEdge(id, edge, this.#toFrame(ms));
+    this.#placeEdge(id, edge, this.toFrame(ms));
   }
 
   /// Moves the end of a part.
   setLength(id: number, ms: number) {
     this.setEdge(id, "end", this.#edgeTime(id, "start") + ms);
+  }
+
+  // --- Frames -------------------------------------------------------------
+
+  /// What a time being dragged sticks to, if anything is close enough.
+  snapTo(ms: number, playheadMs: number | null, edges: readonly number[]): Snap | null {
+    const reach = (SNAP_PX * this.view.spanMs) / Math.max(1, this.widthPx);
+    return snapTime(ms, { playheadMs, edges, keyframes: this.shownKeyframes }, reach);
+  }
+
+  /// An edge may sit at the very end, past the start of the last frame.
+  toFrame(ms: number): number {
+    return Math.min(this.durationMs, toFrame(Math.max(0, ms), this.fps));
+  }
+
+  /// From a time between two frames, such as a keyframe or the end of the
+  /// video, the first step back lands on the frame it belongs to.
+  step(ms: number, frames: number): number {
+    const frame = frameAt(ms, this.fps);
+    const between = ms > frameTime(frame, this.fps);
+    return frameTime(Math.max(0, frame + frames + (between && frames < 0 ? 1 : 0)), this.fps);
+  }
+
+  /// Without moving the playhead.
+  showFrame(ms: number) {
+    this.#player?.show(this.#visibleFrame(ms));
   }
 
   // --- View ---------------------------------------------------------------
@@ -432,25 +518,7 @@ export class TimelineEditor {
     return (edge === "start" ? segment?.startMs : segment?.endMs) ?? 0;
   }
 
-  #snapTo(ms: number, playheadMs: number | null, edges: readonly number[]): Snap | null {
-    const reach = (SNAP_PX * this.view.spanMs) / Math.max(1, this.widthPx);
-    return snapTime(ms, { playheadMs, edges, keyframes: this.shownKeyframes }, reach);
-  }
-
-  /// An edge may sit at the very end, past the start of the last frame.
-  #toFrame(ms: number): number {
-    return Math.min(this.durationMs, toFrame(Math.max(0, ms), this.fps));
-  }
-
   #visibleFrame(ms: number): number {
     return Math.min(ms, lastFrameTime(this.durationMs, this.fps));
-  }
-
-  /// From a time between two frames, such as a keyframe or the end of the
-  /// video, the first step back lands on the frame it belongs to.
-  #step(ms: number, frames: number): number {
-    const frame = frameAt(ms, this.fps);
-    const between = ms > frameTime(frame, this.fps);
-    return frameTime(Math.max(0, frame + frames + (between && frames < 0 ? 1 : 0)), this.fps);
   }
 }

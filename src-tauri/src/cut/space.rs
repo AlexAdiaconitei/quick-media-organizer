@@ -6,9 +6,10 @@ use std::path::Path;
 const MARGIN_BYTES: u64 = 64 * 1024 * 1024;
 
 /// Bytes a cut needs while it works. Joining writes everything twice: first
-/// the segments and then the result.
+/// the segments and then the result. Clips can repeat parts of the video, so
+/// `kept_seconds` may be more than it lasts.
 pub fn required(source_bytes: u64, kept_seconds: f64, total_seconds: f64, joins: bool) -> u64 {
-    let share = (kept_seconds / total_seconds.max(0.001)).clamp(0.0, 1.0);
+    let share = (kept_seconds / total_seconds.max(0.001)).max(0.0);
     let result = (source_bytes as f64 * share * 1.02) as u64;
     result * if joins { 2 } else { 1 } + MARGIN_BYTES
 }
@@ -64,6 +65,9 @@ mod tests {
         let two = required(1_000_000_000, 30.0, 60.0, true) - MARGIN_BYTES;
         assert_eq!(one, 510_000_000);
         assert_eq!(two, 1_020_000_000);
+        // Clips that overlap can last longer than the video.
+        let more = required(1_000_000_000, 90.0, 60.0, false) - MARGIN_BYTES;
+        assert_eq!(more, 1_530_000_000);
     }
 
     #[test]

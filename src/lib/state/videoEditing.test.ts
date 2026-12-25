@@ -15,7 +15,7 @@ vi.mock("../errorReporter", () => ({
 vi.mock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 vi.mock("@tauri-apps/api/core", () => ({ convertFileSrc: (path: string) => path }));
 
-import type { VideoEdit } from "../types";
+import type { CutRequest, VideoEdit } from "../types";
 import { Jobs } from "./jobs.svelte";
 import { VideoEditing, type EditorEntry } from "./videoEditing.svelte";
 
@@ -30,10 +30,45 @@ const CUTS: VideoEdit = {
   playhead_ms: 20_000,
   exact: false,
   exported: false,
+  mode: "parts",
+  clips: [],
+  clip_names: null,
 };
 
-async function open(entry: EditorEntry = {}) {
-  const editing = new VideoEditing("D:\\match.mp4", entry, new Jobs(), () => {});
+const WITH_CLIPS: VideoEdit = {
+  ...CUTS,
+  mode: "clips",
+  clips: [
+    { start_ms: 30_000, end_ms: 40_000, name: "goal" },
+    { start_ms: 5000, end_ms: 35_000, name: null },
+    { start_ms: 12_000, end_ms: 15_000, name: "taken" },
+  ],
+  clip_names: "{n} {video}",
+};
+
+/// With three clips and a job that says how each of them ended.
+async function exportClips(states: string[], entry: Partial<VideoEdit> = {}) {
+  backend.answers.open_video_edit = () => ({
+    version: "v1",
+    edit: { ...WITH_CLIPS, ...entry },
+    changed: false,
+  });
+  backend.answers.start_cut_job = () => ({ job_id: "a", kind: "cut", running: true, items: [] });
+  const jobs = new Jobs();
+  const editing = await open({}, jobs);
+  await editing.export.start();
+  const items = states.map((state, index) => ({ id: `${index}`, state, notes: [] }));
+  await jobs.applyDone({ job_id: "a", kind: "cut", running: false, finalized: true, items } as never);
+  return { editing, jobs };
+}
+
+const requests = () =>
+  backend.calls
+    .filter(({ command }) => command === "start_cut_job")
+    .map(({ args }) => args.request as CutRequest);
+
+async function open(entry: EditorEntry = {}, jobs = new Jobs()) {
+  const editing = new VideoEditing("D:\\match.mp4", entry, jobs, () => {});
   await settle();
   return editing;
 }
@@ -44,6 +79,13 @@ beforeEach(() => {
   backend.answers = {
     probe_media: () => ({ duration_ms: 60_000, fps: 25, video_codec: "h264", size_bytes: 6000 }),
     open_video_edit: () => ({ version: "v1", edit: null, changed: false }),
+    check_cut_names: ({ names }) =>
+      (names as string[]).map((name) => ({
+        wanted: name,
+        name: name === "taken" ? "taken (2)" : name,
+        file: `${name}.mp4`,
+        problem: name === "taken" ? "taken" : null,
+      })),
     keyframe_before: ({ atMs }) => Math.floor(Number(atMs) / 10_000) * 10_000,
     resolve_video_preview: () => ({ mode: "native", playback_path: "" }),
   };
@@ -179,6 +221,159 @@ describe("the result", () => {
     backend.answers.open_video_edit = () => ({ version: "v2", edit: null, changed: false });
     await editing.export.start();
     expect(backend.calls.some(({ command }) => command === "start_cut_job")).toBe(false);
+    expect(editing.notice).toBe("changed");
+  });
+});
+
+describe("clips", () => {
+  const times = (editing: VideoEditing) =>
+    editing.clips?.list.map(({ startMs, endMs }) => [startMs, endMs]);
+
+  it("are saved next to the cuts, and neither mode touches the work of the other", async () => {
+    const editing = await open({ keep: { startMs: 12_000, endMs: 60_000 } });
+    editing.setMode("clips");
+    editing.timeline?.seek(30_000);
+    editing.timeline?.markIn();
+    editing.timeline?.seek(40_000);
+    editing.timeline?.markOut();
+    editing.clips?.add();
+    editing.follow();
+    await settle();
+    expect(lastSaved()).toMatchObject({
+      mode: "clips",
+      keep: [{ start_ms: 12_000, end_ms: 60_000 }],
+      clips: [{ start_ms: 30_000, end_ms: 40_000, name: null }],
+      clip_names: null,
+    });
+
+    editing.setMode("parts");
+    editing.startOver();
+    editing.follow();
+    await settle();
+    expect(lastSaved()).toMatchObject({ mode: "parts", clips: [{ start_ms: 30_000 }] });
+    expect(parts(editing)).toEqual([[0, 60_000]]);
+
+    editing.setMode("clips");
+    editing.startOver();
+    editing.follow();
+    await settle();
+    expect(lastSaved()).toBeNull();
+  });
+
+  it("come back in the order they had, overlapping and with their names", async () => {
+    backend.answers.open_video_edit = () => ({ version: "v1", edit: WITH_CLIPS, changed: false });
+    const editing = await open();
+    expect(editing.mode).toBe("clips");
+    expect(times(editing)).toEqual([[30_000, 40_000], [5000, 35_000], [12_000, 15_000]]);
+    expect(editing.clips?.list.map((clip) => editing.clips?.nameOf(clip))).toEqual([
+      "goal",
+      "02 match",
+      "taken",
+    ]);
+    expect(parts(editing)).toEqual([[12_000, 60_000]]);
+  });
+
+  it("are asked about, without the cuts, when the cuts replaced the video", async () => {
+    const edit = { ...WITH_CLIPS, mode: "parts", exported: true };
+    backend.answers.open_video_edit = () => ({ version: "v2", edit, changed: true });
+    const editing = await open({ replaced: true });
+    expect(editing.notice).toBe("clipsMoved");
+    expect(parts(editing)).toEqual([[0, 60_000]]);
+    expect(editing.clips?.list).toHaveLength(3);
+    // Without an answer, it has to be asked again.
+    expect(await editing.leave()).toBe(true);
+    expect(saves()).toEqual([]);
+    editing.dismissNotice();
+    await settle();
+    expect(lastSaved()).toMatchObject({ exported: false, clips: WITH_CLIPS.clips });
+  });
+
+  it("do not keep the cuts of a video being replaced from being used up", async () => {
+    const edit = { ...WITH_CLIPS, exported: true };
+    backend.answers.open_video_edit = () => ({ version: "v1", edit, changed: false });
+    const editing = await open();
+    editing.follow();
+    editing.clips?.remove(1);
+    editing.follow();
+    await settle();
+    expect(lastSaved()?.clips).toHaveLength(2);
+    expect(lastSaved()?.exported).toBe(true);
+  });
+
+  it("are exported as listed, with the names that are free and never over the video", async () => {
+    const { editing } = await exportClips(["done", "done", "done"]);
+    expect(requests()).toEqual([
+      {
+        source: "D:\\match.mp4",
+        keep: [
+          { start_ms: 30_000, end_ms: 40_000, name: "goal" },
+          { start_ms: 5000, end_ms: 35_000, name: "02 match" },
+          { start_ms: 12_000, end_ms: 15_000, name: "taken (2)" },
+        ],
+        any_order: true,
+        output: "separate",
+        precision: { mode: "keyframe" },
+        destination: { mode: "sibling" },
+      },
+    ]);
+    editing.export.destination = "replace";
+    editing.export.show();
+    expect(editing.export.destination).toBe("sibling");
+  });
+
+  it("can be only the chosen ones, joined in the order of the list", async () => {
+    const { editing } = await exportClips(["done", "done", "done"]);
+    const { clips, export: exporting } = editing;
+    clips?.check(1, true);
+    clips?.check(3, true);
+    clips?.move(3, 0);
+    exporting.show();
+    expect(exporting.onlyChecked).toBe(true);
+    exporting.joins = true;
+    exporting.joinedName = " Best ";
+    editing.follow();
+    await settle();
+    // The keyframe before 12 s is at 10 s.
+    expect(editing.finalMs).toBe(5000 + 10_000);
+    await exporting.start();
+    expect(requests()[1]).toMatchObject({
+      keep: [
+        { start_ms: 12_000, end_ms: 15_000, name: "Best" },
+        { start_ms: 30_000, end_ms: 40_000, name: null },
+      ],
+      any_order: true,
+      output: "joined",
+    });
+  });
+
+  it("that failed are tried again alone, even after leaving the editor", async () => {
+    const { editing, jobs } = await exportClips(["done", "failed", "cancelled"]);
+    editing.close();
+    jobs.list[0].items[0].source_path = "D:\\match.mp4";
+    const back = await open({}, jobs);
+    expect(back.export.items).toHaveLength(3);
+    expect(back.export.canRetry).toBe(true);
+    // The list may be another by now. What failed is still the same.
+    back.clips?.startOver();
+    back.export.retryExact();
+    await settle();
+    expect(requests()[1]).toMatchObject({
+      keep: [
+        { start_ms: 5000, end_ms: 35_000, name: "02 match" },
+        { start_ms: 12_000, end_ms: 15_000, name: "taken (2)" },
+      ],
+      any_order: true,
+      output: "separate",
+      precision: { mode: "exact" },
+    });
+  });
+
+  it("are not tried again on a video that changed", async () => {
+    const { editing } = await exportClips(["failed", "done", "done"]);
+    backend.answers.open_video_edit = () => ({ version: "v2", edit: null, changed: false });
+    editing.export.retry();
+    await settle();
+    expect(requests()).toHaveLength(1);
     expect(editing.notice).toBe("changed");
   });
 });

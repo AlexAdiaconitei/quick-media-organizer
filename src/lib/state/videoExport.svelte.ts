@@ -1,9 +1,11 @@
 import { backupFolders, builtInPresetsFor, estimateBatch, defaultBatchSettings } from "../batch";
+import type { Clip, Clips } from "../editor/clips";
 import { joinTouching } from "../editor/fastCut";
 import { invokeLogged } from "../errorReporter";
 import type {
   BatchJobStatus,
   BatchPreset,
+  ChosenName,
   CutDestination,
   CutRequest,
   Locale,
@@ -20,6 +22,14 @@ export class VideoExport {
   open = $state(false);
   /// Without its extension, which depends on what the video holds.
   name = $state("");
+  /// Only those that are checked, instead of all the clips.
+  onlyChecked = $state(false);
+  /// All the clips in one video, instead of one file each.
+  joins = $state(false);
+  /// Of the video with all the clips.
+  joinedName = $state("");
+  /// What the files of the clips will be called.
+  clipNames = $state.raw<readonly ChosenName[]>([]);
   destination = $state<ExportDestination>("sibling");
   folder = $state<string | null>(null);
   compress = $state(false);
@@ -37,31 +47,47 @@ export class VideoExport {
 
   #jobId = $state<string | null>(null);
   readonly job: BatchJobStatus | null = $derived.by(() => this.#jobs.find(this.#jobId));
-  readonly item = $derived(this.job?.items[0] ?? null);
+  readonly items = $derived(this.job?.items ?? []);
+  readonly item = $derived(this.items[0] ?? null);
   readonly running = $derived(this.starting || !!this.job?.running);
   /// Only re-encoding can compress, and then cuts are exact.
   readonly reencodes = $derived.by(() => this.compress || this.#editing.exact);
+
+  /// Those to export, in the order of the list.
+  readonly chosenClips: Clips = $derived.by(() => {
+    const { clips } = this.#editing;
+    return (this.onlyChecked ? clips?.checked : clips?.list) ?? [];
+  });
 
   #editing: VideoEditing;
   #jobs: Jobs;
   #onReplaced: (path: string) => void;
   #estimates = 0;
+  #checks = 0;
 
   constructor(editing: VideoEditing, jobs: Jobs, onReplaced: (path: string) => void) {
     this.#editing = editing;
     this.#jobs = jobs;
     this.#onReplaced = onReplaced;
-    this.name = `${editing.name.replace(/\.[^.]+$/, "")}_cut`;
-    // The user left while it was being exported, and is back.
-    const pending = jobs.pending.find(
-      ({ kind, items }) => kind === "cut" && items[0]?.source_path === editing.path,
+    const stem = editing.name.replace(/\.[^.]+$/, "");
+    this.name = `${stem}_cut`;
+    this.joinedName = `${stem}_clips`;
+    // The user left while it was being exported, and is back. If something
+    // failed meanwhile, it can still be tried again.
+    const unfinished = jobs.list.findLast(
+      ({ job_id, kind, items, running }) =>
+        kind === "cut" &&
+        items[0]?.source_path === editing.path &&
+        (running || (jobs.cuts.has(job_id) && items.some(({ state }) => state !== "done"))),
     );
-    if (pending) void this.#follow(pending.job_id);
+    if (unfinished) void this.#follow(unfinished.job_id);
   }
 
   async #follow(id: string) {
     this.#jobId = id;
     const { items, replaces_originals } = await this.#jobs.over(id);
+    // Clips say nothing about the cuts of the other mode.
+    if (this.#jobs.cuts.get(id)?.request.any_order || items.length > 1) return;
     const [item] = items;
     if (item?.state !== "done") this.#editing.markExported(false);
     else if (replaces_originals && item.output_path) this.#onReplaced(item.output_path);
@@ -78,9 +104,15 @@ export class VideoExport {
     if (!this.#editing.canExport) return;
     this.#editing.timeline?.pause();
     this.error = null;
+    if (this.#editing.clipping) {
+      const { checked = [], list = [] } = this.#editing.clips ?? {};
+      this.onlyChecked = checked.length > 0 && checked.length < list.length;
+      if (this.destination === "replace") this.destination = "sibling";
+    } else {
+      void this.#findBackupFolder();
+    }
     this.open = true;
     this.estimate();
-    void this.#findBackupFolder();
     invokeLogged<BatchPreset[]>("get_batch_presets")
       .then((presets) => (this.savedPresets = presets))
       // The ones that come with the app are enough.
@@ -118,6 +150,31 @@ export class VideoExport {
     this.estimate();
   }
 
+  #wantedNames(): string[] {
+    const { clips } = this.#editing;
+    if (this.joins) return [this.joinedName.trim()];
+    return this.chosenClips.map((clip: Clip) => clips?.nameOf(clip) ?? "");
+  }
+
+  /// Which names the files will really have, given what is in the folder. Call
+  /// it from an effect: it depends on nearly every choice.
+  checkNames() {
+    const ticket = ++this.#checks;
+    if (!this.#editing.clipping) return;
+    this.#findNames(this.#wantedNames(), this.reencodes)
+      .then((names) => {
+        if (ticket === this.#checks) this.clipNames = names;
+      })
+      .catch((error) => {
+        if (ticket === this.#checks) this.error = String(error);
+      });
+  }
+
+  #findNames(names: string[], exact: boolean): Promise<ChosenName[]> {
+    const folder = this.destination === "folder" ? this.folder : null;
+    return invokeLogged("check_cut_names", { path: this.#editing.path, folder, exact, names });
+  }
+
   /// A copy keeps the size of each second. Re-encoding has to be tried out on
   /// some samples of the video.
   estimate() {
@@ -153,6 +210,27 @@ export class VideoExport {
     };
   }
 
+  #precision(): CutRequest["precision"] {
+    return this.reencodes ? { mode: "exact", video: this.#videoSettings() } : { mode: "keyframe" };
+  }
+
+  /// The names are the ones that were found free just now.
+  #clipsRequest(names: readonly ChosenName[]): CutRequest {
+    return {
+      source: this.#editing.path,
+      keep: this.chosenClips.map(({ startMs, endMs }, index) => ({
+        start_ms: startMs,
+        end_ms: endMs,
+        name: names[index]?.name ?? null,
+      })),
+      any_order: true,
+      output: this.joins ? "joined" : "separate",
+      precision: this.#precision(),
+      destination:
+        this.destination === "folder" ? { mode: "folder", path: this.folder ?? "" } : { mode: "sibling" },
+    };
+  }
+
   request(): CutRequest {
     const keep = joinTouching(this.#editing.parts).map(({ startMs, endMs }) => ({
       start_ms: startMs,
@@ -169,29 +247,38 @@ export class VideoExport {
       source: this.#editing.path,
       keep,
       output: "joined",
-      precision: this.reencodes
-        ? { mode: "exact", video: this.#videoSettings() }
-        : { mode: "keyframe" },
+      precision: this.#precision(),
       destination: destinations[this.destination],
     };
   }
 
   /// Replacing has to be confirmed before calling this.
-  start = async () => {
+  start = () => {
+    const { clipping, version } = this.#editing;
+    return this.#start(version, async () =>
+      clipping
+        ? this.#clipsRequest(await this.#findNames(this.#wantedNames(), this.reencodes))
+        : this.request(),
+    );
+  };
+
+  /// `chosenOn` is the version of the video that the ranges are for.
+  async #start(chosenOn: string, getRequest: () => Promise<CutRequest> | CutRequest) {
     if (this.running) return;
     this.starting = true;
     this.error = null;
     const editing = this.#editing;
     try {
       const { version } = await invokeLogged<OpenedEdit>("open_video_edit", { path: editing.path });
-      if (editing.version && version !== editing.version) {
+      if (chosenOn && version !== chosenOn) {
         editing.videoChanged(version);
         this.open = false;
         return;
       }
-      const job = await this.#jobs.startCut(this.request());
+      const request = await getRequest();
+      const job = await this.#jobs.startCut(request, version);
       // In what replaces the video, they are already made.
-      editing.markExported(this.destination === "replace");
+      if (!request.any_order) editing.markExported(request.destination.mode === "replace_original");
       void this.#follow(job.job_id);
       if (this.open) this.close();
     } catch (error) {
@@ -199,12 +286,37 @@ export class VideoExport {
     } finally {
       this.starting = false;
     }
+  }
+
+  /// The clips that were not exported can be asked for again. Not after a
+  /// restart: then nobody knows what they were.
+  get canRetry(): boolean {
+    const job = this.job;
+    return !!job && !job.running && !!this.#jobs.cuts.get(job.job_id)?.request.any_order;
+  }
+
+  /// Only the ones that failed or were cancelled: the others are done.
+  retry = (exact = false) => {
+    const job = this.job;
+    const cut = job && this.#jobs.cuts.get(job.job_id);
+    if (!cut) return;
+    if (exact) this.#editing.exact = true;
+    const { request, version } = cut;
+    const separate = request.output === "separate";
+    void this.#start(version, () => ({
+      ...request,
+      keep: request.keep.filter((_, index) => !separate || job.items[index]?.state !== "done"),
+      precision: exact ? this.#precision() : request.precision,
+    }));
   };
 
   /// The fast cut was refused: the same one, re-encoding.
   retryExact = () => {
+    if (this.canRetry) return this.retry(true);
     this.#editing.exact = true;
-    void this.start();
+    // It may have been of clips that nobody remembers after a restart.
+    if (this.#editing.clipping || !this.#jobs.cuts.has(this.#jobId ?? "")) this.show();
+    else void this.start();
   };
 
   cancel = () => {
@@ -213,6 +325,7 @@ export class VideoExport {
 
   /// Takes the outcome off the screen.
   dismiss = () => {
+    if (this.#jobId) this.#jobs.cuts.delete(this.#jobId);
     this.#jobId = null;
     this.error = null;
   };

@@ -1,4 +1,6 @@
 <script lang="ts">
+  import type { ClipEditor } from "$lib/editor/clipEditor.svelte";
+  import { clipLanes } from "$lib/editor/clips";
   import type { TimelineEditor } from "$lib/editor/editor.svelte";
   import { TimelineDrag } from "$lib/editor/drag";
   import { pxToTime, rulerTicks, timeToPx } from "$lib/editor/scale";
@@ -15,6 +17,7 @@
   let {
     locale,
     editor,
+    clips = null,
     frames = [],
     sound = null,
     leadIns = [],
@@ -22,6 +25,8 @@
   }: {
     locale: Locale;
     editor: TimelineEditor;
+    /// Shown and edited instead of the parts, if there are.
+    clips?: ClipEditor | null;
     /// Pictures of the video, in order. They may arrive little by little.
     frames?: TimelineFrame[];
     sound?: TimelineSound | null;
@@ -34,6 +39,8 @@
   const pictured = $derived(frames.length > 0 || !!sound?.peaks.length);
 
   const MIN_RESTORE_PX = 34;
+  /// Low enough for four rows in the usual height.
+  const MIN_LANE_PX = 18;
 
   let root: HTMLElement;
   let stage: HTMLElement;
@@ -60,10 +67,15 @@
   const playheadPx = $derived(px(editor.playheadMs));
   const playheadInView = $derived(playheadPx >= -1 && playheadPx <= editor.widthPx + 1);
 
+  /// What the pointer and the keyboard change.
+  const edited = $derived(clips ?? editor);
+  const ranges = $derived(clips?.list ?? editor.segments);
+  const rows = $derived(clipLanes(clips?.list ?? []));
+
   const draggedMs = $derived.by(() => {
-    if (!editor.dragging) return null;
-    const { id, edge } = editor.dragging;
-    const segment = editor.segments.find((candidate) => candidate.id === id);
+    if (!edited.dragging) return null;
+    const { id, edge } = edited.dragging;
+    const segment = ranges.find((candidate) => candidate.id === id);
     return (edge === "start" ? segment?.startMs : segment?.endMs) ?? null;
   });
 
@@ -88,10 +100,17 @@
       handle.focus({ preventScroll: true });
       const id = Number(handle.dataset.id);
       const edge = handle.dataset.edge as Edge;
-      const segment = editor.segments.find((candidate) => candidate.id === id);
+      const segment = ranges.find((candidate) => candidate.id === id);
       if (!segment) return;
       const at = px(edge === "start" ? segment.startMs : segment.endMs);
-      drag = new TimelineDrag(editor, { ...grab, edge: { id, edge, x: at } });
+      edited.beginDrag(id, edge);
+      drag = new TimelineDrag(editor, { ...grab, target: { drags: edited, x: at } });
+    } else if (clips && target.closest(".track")) {
+      focusTimeline();
+      const under = target.closest<HTMLElement>("[data-id]");
+      clips.select(under ? Number(under.dataset.id) : null);
+      clips.beginDraw(pxToTime(editor.scale, x));
+      drag = new TimelineDrag(editor, { ...grab, target: { drags: clips, x } });
     } else {
       focusTimeline();
       if (target.closest(".track")) {
@@ -136,7 +155,7 @@
 </script>
 
 <section class="timeline" bind:this={root} tabindex="-1" aria-label={t(locale, "timeline.title")}>
-  <TimelineToolbar {locale} {editor} {summary} onDone={focusTimeline} />
+  <TimelineToolbar {locale} {editor} {clips} {summary} onDone={focusTimeline} />
 
   <!-- The pointer's side of controls that the keyboard reaches one by one. -->
   <div
@@ -160,12 +179,15 @@
       {/each}
     </div>
 
-    <div class={["track", { pictured }]}>
+    <div
+      class={["track", { pictured, drawable: clips }]}
+      style:height="{Math.max(64, rows.count * MIN_LANE_PX)}px"
+    >
       {#if pictured}
         <TimelineBackdrop scale={editor.scale} {frames} {sound} />
       {/if}
 
-      {#each gaps as gap (gap.startMs)}
+      {#each clips ? [] : gaps as gap (gap.startMs)}
         <div class="gap" style:left="{gap.left}px" style:width="{gap.width}px">
           {#if gap.width >= MIN_RESTORE_PX}
             {@const label = format(locale, "timeline.restoreRange", {
@@ -185,17 +207,21 @@
         </div>
       {/each}
 
-      {#each leadIns as { realMs, startMs } (startMs)}
+      {#each clips ? [] : leadIns as { realMs, startMs } (startMs)}
         {@const { left, width } = box(realMs, startMs)}
         <div class="lead-in" style:left="{left}px" style:width="{width}px"></div>
       {/each}
 
-      {#each editor.segments as segment, index (segment.id)}
+      {#each ranges as segment, index (segment.id)}
         <TimelinePart
           {locale}
-          {editor}
+          editor={edited}
           {segment}
           number={index + 1}
+          noun={clips ? "clips.clip" : "timeline.part"}
+          label={clips ? `${index + 1} · ${clips.nameOf(segment)}` : segment.name}
+          lane={rows.lanes.get(segment.id)}
+          lanes={clips ? rows.count : undefined}
           {...box(segment.startMs, segment.endMs)}
           onReveal={(ms) => !drag && editor.reveal(ms)}
         />
@@ -241,7 +267,7 @@
     {/if}
   </div>
 
-  <TimelineMinimap {editor} />
+  <TimelineMinimap {editor} {ranges} />
 </section>
 
 <style>
@@ -297,7 +323,6 @@
 
   .track {
     position: relative;
-    height: 64px;
     border-radius: 6px;
     background: var(--preview-bg);
     overflow: clip;
@@ -308,6 +333,13 @@
     --part: transparent;
     --part-selected: rgba(245, 243, 239, 0.12);
     --part-label-shadow: 0 0 3px #000, 0 0 6px #000;
+  }
+
+  .track.drawable {
+    --part: rgba(212, 207, 199, 0.3);
+    --part-selected: rgba(212, 207, 199, 0.5);
+    --part-label-shadow: 0 0 3px #000, 0 0 6px #000;
+    cursor: crosshair;
   }
 
   .pictured .gap {
@@ -370,6 +402,11 @@
     border-inline: 2px solid var(--accent-strong);
     background: rgba(255, 107, 107, 0.28);
     pointer-events: none;
+  }
+
+  /* In this mode it is what will be kept, not what will go. */
+  .drawable .marked {
+    background: rgba(212, 207, 199, 0.35);
   }
 
   .guide,
