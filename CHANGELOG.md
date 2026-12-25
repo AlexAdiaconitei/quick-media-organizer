@@ -51,6 +51,9 @@ entries out of `Unreleased` and into a `## [x.y.z]` section.
   viewers to turn them.
 - Converting a TIFF photo no longer stops the whole batch when it keeps its
   metadata.
+- Batch conversion can limit the size of HEIC photos taken with a phone, which
+  always failed. A version of FFmpeg that only reads a piece of them is reported
+  as an error instead.
 - Trimming a video no longer leaves seconds of sound without a picture at the
   start.
 - A trimmed video that is too long, out of sync or does not play is discarded

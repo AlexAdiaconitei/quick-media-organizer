@@ -227,19 +227,11 @@ fn photo_as_jpeg(
     let jpeg = run_ffmpeg(priority, cancel, |command| {
         command.arg("-i").arg(source).args(["-q:v", "2"]);
     })?;
-    if let Some(expected) = heif::displayed_size(source) {
-        let (width, height) = ImageReader::new(Cursor::new(&jpeg))
-            .with_guessed_format()?
-            .into_dimensions()
-            .map_err(Failure::unreadable)?;
-        // Chroma subsampling can round an odd side.
-        if width.abs_diff(expected.0) > 2 || height.abs_diff(expected.1) > 2 {
-            return Err(Failure::unreadable(format!(
-                "This ffmpeg decodes {width}x{height} of a {}x{} photo.",
-                expected.0, expected.1
-            )));
-        }
-    }
+    let size = ImageReader::new(Cursor::new(&jpeg))
+        .with_guessed_format()?
+        .into_dimensions()
+        .map_err(Failure::unreadable)?;
+    heif::check_whole(source, size, None).map_err(Failure::Unreadable)?;
     Ok(jpeg)
 }
 
@@ -332,7 +324,7 @@ mod tests {
 
     const RED: [u8; 3] = [255, 0, 0];
     const BLUE: [u8; 3] = [0, 0, 255];
-    const WANTED: AtomicBool = AtomicBool::new(false);
+    static WANTED: AtomicBool = AtomicBool::new(false);
 
     /// `size` split in two halves, the first one red: left and right, or
     /// above and below.

@@ -51,6 +51,32 @@ pub fn displayed_size(path: &Path) -> Option<(u32, u32)> {
     })
 }
 
+/// Refuses a conversion of `source` that is not the whole photo. `max_edge` is
+/// the limit the conversion was given for the longest side.
+///
+/// Files that are not HEIF, or do not say their size, are not judged.
+pub fn check_whole(
+    source: &Path,
+    converted: (u32, u32),
+    max_edge: Option<u32>,
+) -> Result<(), String> {
+    let Some((width, height)) = displayed_size(source) else {
+        return Ok(());
+    };
+    let longest = width.max(height);
+    let scale = max_edge.map_or(1.0, |edge| (f64::from(edge) / f64::from(longest)).min(1.0));
+    // Resizing rounds to an even side, and chroma subsampling an odd one.
+    let close =
+        |side: u32, converted: u32| (f64::from(side) * scale - f64::from(converted)).abs() <= 2.0;
+    if close(width, converted.0) && close(height, converted.1) {
+        return Ok(());
+    }
+    Err(format!(
+        "This version of FFmpeg only decoded a part of the photo ({}x{} of {width}x{height}). Update FFmpeg to convert it.",
+        converted.0, converted.1
+    ))
+}
+
 fn read_meta(file: &mut File) -> Option<Vec<u8>> {
     loop {
         let mut header = [0; 8];
@@ -187,6 +213,27 @@ mod tests {
     fn a_quarter_turn_swaps_the_sides() {
         assert_eq!(size_of(&tiled_and_rotated(1)), Some((1400, 2048)));
         assert_eq!(size_of(&tiled_and_rotated(2)), Some((2048, 1400)));
+    }
+
+    #[test]
+    fn only_the_whole_photo_is_accepted() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("photo.heic");
+        std::fs::write(&path, tiled_and_rotated(1)).unwrap(); // 1400x2048
+        let check = |converted, max_edge| check_whole(&path, converted, max_edge).is_ok();
+
+        assert!(check((1400, 2048), None));
+        assert!(check((1400, 2048), Some(4000)), "never enlarged");
+        assert!(check((684, 1000), Some(1000)));
+        assert!(check((682, 1000), Some(1000)), "rounded the other way");
+
+        assert!(!check((512, 512), None), "one tile");
+        assert!(!check((512, 512), Some(1000)), "one tile");
+        assert!(!check((2048, 1400), None), "not turned");
+        assert!(!check((1000, 684), Some(1000)), "not turned");
+
+        std::fs::write(&path, b"not a HEIC").unwrap();
+        assert!(check((512, 512), None));
     }
 
     #[test]

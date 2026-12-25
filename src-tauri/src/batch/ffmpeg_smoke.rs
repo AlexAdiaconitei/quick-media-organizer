@@ -19,7 +19,8 @@ use super::{
     HardwareAcceleration, ImageFormat, OutputMode, VideoBackend, VideoCodec,
 };
 use crate::metadata::fixtures;
-use crate::video::{find_binary, no_window_command};
+use crate::thumbnails::heif;
+use crate::video::{find_binary, no_window_command, EncodeRequest};
 
 struct SilentEvents;
 
@@ -484,6 +485,93 @@ fn a_tiff_converts_with_its_details_and_without_stopping_the_batch() {
         assert_eq!(fixtures::read_exif(&output).make.as_deref(), Some("QMO"));
         assert!(fs::metadata(&output).unwrap().len() < 64 * 1024);
     }
+}
+
+/// Phones store a HEIC as tiles, which ffmpeg joins with a filter graph of its
+/// own, and refuses a simple `-vf` on top of it.
+#[test]
+fn a_tiled_heic_is_resized_whole_and_upright() {
+    if !ffmpeg_available() {
+        eprintln!("skipping: ffmpeg not installed");
+        return;
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    // Red above and blue below; a turn to the left leaves the red on the left.
+    // Phones write the turn twice, and only the one outside the EXIF counts.
+    let mut turned = heif::tiled_and_rotated(1);
+    let exif = turned.windows(4).position(|bytes| bytes == b"II*\0");
+    let entry = exif.expect("the EXIF of the fixture") + 10;
+    turned[entry..entry + 12].copy_from_slice(&[0x12, 1, 3, 0, 1, 0, 0, 0, 8, 0, 0, 0]);
+    let cases = [
+        ("straight", heif::TILED.to_vec(), (1000, 684)),
+        ("turned", turned, (684, 1000)),
+    ];
+    for (name, content, expected) in cases {
+        let source = dir.path().join(format!("{name}.heic"));
+        fs::write(&source, &content).unwrap();
+        for format in [ImageFormat::Jpeg, ImageFormat::Webp, ImageFormat::Avif] {
+            let mut settings = lenient(out_dir(dir.path()));
+            settings.image.format = format;
+            settings.image.max_edge = Some(1000);
+            settings.image.keep_metadata = true;
+
+            let job = run(vec![source.to_string_lossy().to_string()], settings);
+
+            assert_eq!(job.failed, 0, "{name}: {:?}", job.items[0].error);
+            let output = PathBuf::from(job.items[0].output_path.clone().unwrap());
+            assert_eq!(dimensions(&output), expected, "{name}");
+            if format == ImageFormat::Avif {
+                continue; // Nothing here decodes it.
+            }
+            let orientation = fixtures::read_exif(&output).orientation;
+            assert!(
+                matches!(orientation, None | Some(1)),
+                "{name}: {orientation:?}"
+            );
+            let pixels = image::open(&output).unwrap().into_rgb8();
+            let (width, height) = pixels.dimensions();
+            let last = if name == "straight" {
+                (width / 2, height - 20)
+            } else {
+                (width - 20, height / 2)
+            };
+            let first = pixels.get_pixel(20, 20);
+            let last = pixels.get_pixel(last.0, last.1);
+            assert!(first[0] > 180 && first[2] < 80, "{name}: {first:?}");
+            assert!(last[2] > 180 && last[0] < 80, "{name}: {last:?}");
+        }
+        assert_eq!(fs::read(&source).unwrap(), content, "the original changed");
+    }
+}
+
+/// What an ffmpeg that does not join tiles does: one of them, and success.
+#[test]
+fn a_single_tile_is_not_taken_for_the_photo() {
+    if !ffmpeg_available() {
+        eprintln!("skipping: ffmpeg not installed");
+        return;
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("photo.heic");
+    fs::write(&source, heif::TILED).unwrap();
+    let output = dir.path().join("photo.jpg");
+    let flags = ["-frames:v", "1", "-filter_complex", "crop=512:512:0:0"].map(String::from);
+
+    let result = FfmpegEncoder::locate().unwrap().encode(EncodeRequest {
+        input: &source,
+        output: &output,
+        input_flags: &[],
+        output_flags: &flags,
+        total_duration: None,
+        cancel: &AtomicBool::new(false),
+        on_progress: &|_| {},
+    });
+
+    assert_eq!(dimensions(&output), (512, 512));
+    let error = result.unwrap_err();
+    assert!(error.contains("512x512 of 2048x1400"), "{error}");
 }
 
 /// Optional bulk HEIC validation for release machines that provide a real
