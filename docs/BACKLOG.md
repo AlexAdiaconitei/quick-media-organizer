@@ -311,6 +311,8 @@ Aceptación:
 - [x] Abrir y organizar sin borrar ni reemplazar no crea nada dentro del álbum.
 
 #### S2. Splash, Inicio y primera ejecución (L)
+**Estado: integrada en `669f140`.** 369 pruebas de Rust, 276 de frontend, 12 de la línea de tiempo y 43 e2e, tres de ellas con sustitutos de PowerShell (ver V6). La app abre siempre en Inicio y el arranque no enseña las reglas si hay carpetas (la e2e mira cada frame). Queda cerca de 1 s de fondo oscuro liso mientras carga WebView2: el logo no puede salir antes. Soltar carpetas está probado con el evento de Tauri, no arrastrando desde el explorador. La captura de bienvenida de la web y `docs/screenshots` es la antigua: queda para U2. Sin verificar: macOS y Linux.
+
 Depende de: F2, S1. Resuelve: H1, H2, H3.
 
 - Splash en `app.html` con HTML y CSS en línea: logo y spinner desde la primera imagen, con
@@ -329,10 +331,10 @@ Depende de: F2, S1. Resuelve: H1, H2, H3.
 - Teclado completo: flechas, `Enter`, `Supr` para quitar con confirmación.
 
 Aceptación:
-- [ ] Una e2e graba el arranque con workspaces y comprueba que las reglas no aparecen en
+- [x] Una e2e graba el arranque con workspaces y comprueba que las reglas no aparecen en
       ningún momento.
-- [ ] Diez arranques seguidos terminan en Inicio.
-- [ ] Desconectar la carpeta muestra "no disponible" y ofrece localizarla.
+- [x] Diez arranques seguidos terminan en Inicio.
+- [x] Desconectar la carpeta muestra "no disponible" y ofrece localizarla.
 
 #### S3. Copias y espacio en disco (M)
 Depende de: S1, V1. Resuelve: H8.

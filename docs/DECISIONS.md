@@ -211,3 +211,21 @@ Tarea: V6 · Commit: 3ac088f · Revisar: no
 Motivo: Windows no deja renombrar un archivo que ffmpeg está leyendo. La acción espera 3 s como mucho y la vista previa sigue después.
 Descartado: rechazar la acción hasta que termine la copia.
 Para cambiarlo: `src-tauri/src/readers.rs`.
+
+## 33. La última carpeta ya no se reabre sola, ni en el primer arranque tras actualizar
+Tarea: S2 · Commit: 669f140 · Revisar: sí
+Motivo: es la D1 del backlog. La última carpeta aparece seleccionada en Inicio y `Enter` la abre donde estaba.
+Descartado: una opción para reabrirla; se puede añadir después.
+Para cambiarlo: `#load` en `src/lib/state/app.svelte.ts`.
+
+## 34. Las reglas cuentan como vistas en cuanto se enseñan
+Tarea: S2 · Commit: 669f140 · Revisar: no
+Motivo: así tampoco vuelven si se cierra la ventana sin pulsar nada. Siguen en Ayuda.
+Descartado: marcarlas al pulsar el botón, que era lo que fallaba.
+Para cambiarlo: `introduce` en `src/lib/state/preferences.svelte.ts`.
+
+## 35. La portada de una carpeta es su primera foto por nombre
+Tarea: S2 · Commit: 669f140 · Revisar: no
+Motivo: es rápido y siempre sale la misma. Si no hay fotos se usa el primer vídeo; las subcarpetas no se miran.
+Descartado: elegirla a mano; recorrer el álbum entero.
+Para cambiarlo: `cover` en `src-tauri/src/workspaces.rs`.
