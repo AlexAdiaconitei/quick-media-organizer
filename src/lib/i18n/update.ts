@@ -10,7 +10,7 @@ export const update = {
       viewRelease: "View release on GitHub",
       later: "Not now",
       installing: "Downloading and installing… the app restarts on its own.",
-      failed: "The update could not be installed: {error}",
+      failed: "The update could not be installed: {error} — Check your connection and try again, or download it from GitHub.",
     },
   },
   es: {
@@ -24,7 +24,7 @@ export const update = {
       viewRelease: "Ver la release en GitHub",
       later: "Ahora no",
       installing: "Descargando e instalando… la app se reinicia sola.",
-      failed: "No se ha podido instalar la actualización: {error}",
+      failed: "No se ha podido instalar la actualización: {error} — Comprueba tu conexión y reinténtalo, o descárgala de GitHub.",
     },
   },
 } as const;
