@@ -70,6 +70,12 @@ fn identify(path: &Path) -> Identity {
     identity_from(canonical, volume, index)
 }
 
+/// See [`Identity::file_id`].
+pub fn file_id(path: &Path) -> Option<String> {
+    let (volume, index) = volume_and_index(path);
+    identity_from(None, volume, index).file_id
+}
+
 /// Zero means that the disk does not say. Each number counts on its own: the
 /// root of a memory card (FAT) has a serial number but no index.
 fn identity_from(canonical: Option<String>, volume: u64, index: u64) -> Identity {

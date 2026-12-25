@@ -4,6 +4,7 @@
 //! going to read or change a file claims it first: jobs for as long as they
 //! need it, a rename for the instant it lasts. What nobody claimed is free.
 
+use crate::storage::folder;
 use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
@@ -12,7 +13,14 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 /// Shared by everything that touches the user's files. Clones are the same
 /// set of locks.
 #[derive(Clone, Default)]
-pub struct FileLocks(Arc<Mutex<HashMap<PathBuf, Usage>>>);
+pub struct FileLocks {
+    files: Arc<Mutex<HashMap<PathBuf, Usage>>>,
+    /// By their number in the disk, the folders of those files, so that
+    /// `\\this-pc\photos` and `C:\photos` are the same one.
+    folders: Arc<Mutex<KnownFolders>>,
+}
+
+type KnownFolders = HashMap<String, PathBuf>;
 
 enum Usage {
     /// By this many. None of them changes it.
@@ -44,7 +52,29 @@ impl FileLocks {
     /// others that only read them. Those in `written` can be renamed, replaced
     /// or created, and do not need to exist yet.
     pub fn claim<P: AsRef<Path>>(&self, read: &[P], written: &[P]) -> Result<FileClaim, FileInUse> {
-        let mut identify = Identify::default();
+        self.claim_as(self.identify(), read, written)
+    }
+
+    /// [`claim`](Self::claim) for files of a disk that may not answer. Goes by
+    /// the text of the paths alone.
+    pub fn claim_by_name<P: AsRef<Path>>(
+        &self,
+        read: &[P],
+        written: &[P],
+    ) -> Result<FileClaim, FileInUse> {
+        let identify = Identify {
+            by_name: true,
+            ..self.identify()
+        };
+        self.claim_as(identify, read, written)
+    }
+
+    fn claim_as<P: AsRef<Path>>(
+        &self,
+        mut identify: Identify,
+        read: &[P],
+        written: &[P],
+    ) -> Result<FileClaim, FileInUse> {
         let written: HashMap<PathBuf, &Path> = written
             .iter()
             .map(|path| (identify.key(path.as_ref()), path.as_ref()))
@@ -77,7 +107,11 @@ impl FileLocks {
                 }
             }
         }
-        drop(files);
+        // Someone who let go of the last file may have cleared them.
+        let folders = self.folders.lock();
+        let mut folders = folders.unwrap_or_else(PoisonError::into_inner);
+        folders.extend(identify.used);
+        drop((folders, files));
         Ok(FileClaim {
             locks: self.clone(),
             read: read.into_keys().collect(),
@@ -87,7 +121,7 @@ impl FileLocks {
 
     /// The first of `paths` that someone uses, even just to read it.
     pub fn first_in_use<P: AsRef<Path>>(&self, paths: &[P]) -> Option<FileInUse> {
-        let mut identify = Identify::default();
+        let mut identify = self.identify();
         let keys: Vec<PathBuf> = paths
             .iter()
             .map(|path| identify.key(path.as_ref()))
@@ -103,7 +137,14 @@ impl FileLocks {
     }
 
     fn lock(&self) -> MutexGuard<'_, HashMap<PathBuf, Usage>> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+        self.files.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn identify(&self) -> Identify {
+        Identify {
+            known: Arc::clone(&self.folders),
+            ..Identify::default()
+        }
     }
 }
 
@@ -121,6 +162,11 @@ impl Drop for FileClaim {
                 }
             }
         }
+        if files.is_empty() {
+            // A number can be given to another folder later on.
+            let folders = self.locks.folders.lock();
+            folders.unwrap_or_else(PoisonError::into_inner).clear();
+        }
     }
 }
 
@@ -130,6 +176,10 @@ impl Drop for FileClaim {
 #[derive(Default)]
 struct Identify {
     folders: HashMap<PathBuf, PathBuf>,
+    by_name: bool,
+    known: Arc<Mutex<KnownFolders>>,
+    /// Those of `known` that were needed.
+    used: KnownFolders,
 }
 
 impl Identify {
@@ -141,17 +191,21 @@ impl Identify {
         let real = self
             .folders
             .entry(folder.to_path_buf())
-            .or_insert_with(|| real_folder(folder));
+            .or_insert_with(|| match self.by_name {
+                true => folder.to_path_buf(),
+                false => real_folder(folder, &self.known, &mut self.used),
+            });
         fold_case(&real.join(name))
     }
 }
 
 /// Follows links as far as the folder exists.
-fn real_folder(folder: &Path) -> PathBuf {
+fn real_folder(folder: &Path, known: &Mutex<KnownFolders>, used: &mut KnownFolders) -> PathBuf {
     let mut missing: Vec<&OsStr> = Vec::new();
     let mut existing = folder;
     loop {
-        if let Ok(mut real) = existing.canonicalize() {
+        if let Ok(real) = existing.canonicalize() {
+            let mut real = one_name(real, known, used);
             real.extend(missing.iter().rev());
             return real;
         }
@@ -165,8 +219,35 @@ fn real_folder(folder: &Path) -> PathBuf {
     }
 }
 
+/// The name that `folder`, or the closest folder above it that is known, had
+/// the first time.
+fn one_name(folder: PathBuf, known: &Mutex<KnownFolders>, used: &mut KnownFolders) -> PathBuf {
+    let numbers: Vec<Option<String>> = folder.ancestors().map(folder::file_id).collect();
+    let mut known = known.lock().unwrap_or_else(PoisonError::into_inner);
+    let first = folder
+        .ancestors()
+        .zip(&numbers)
+        .find_map(|(above, number)| {
+            let name = known.get(number.as_ref()?)?;
+            Some(name.join(folder.strip_prefix(above).ok()?))
+        });
+    let name = first.unwrap_or(folder);
+    if let Some(Some(number)) = numbers.into_iter().next() {
+        used.insert(number.clone(), name.clone());
+        known.entry(number).or_insert_with(|| name.clone());
+    }
+    name
+}
+
 /// These systems take `A.jpg` and `a.jpg` for the same file.
+///
+/// `\\?\` goes away: only the paths that the disk was asked about carry it.
 fn fold_case(path: &Path) -> PathBuf {
+    let text = path.to_string_lossy();
+    let share = text.strip_prefix(r"\\?\UNC\");
+    let plain = share.map(|share| PathBuf::from(format!(r"\\{share}")));
+    let plain = plain.or_else(|| text.strip_prefix(r"\\?\").map(PathBuf::from));
+    let path = plain.as_deref().unwrap_or(path);
     if cfg!(any(windows, target_os = "macos")) {
         PathBuf::from(path.to_string_lossy().to_lowercase())
     } else {
@@ -266,6 +347,36 @@ mod tests {
             assert!(locks.is_in_use(&dir.path().join("A.MP4")));
             let slashes = plain.to_string_lossy().replace('\\', "/");
             assert!(locks.is_in_use(Path::new(&slashes)));
+        }
+    }
+
+    /// A share of this same computer, or a letter for it.
+    #[cfg(windows)]
+    #[test]
+    fn a_network_path_to_a_local_folder_is_the_same_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let network = |path: &Path| {
+            let path = path.to_string_lossy().replacen(':', "$", 1);
+            Path::new(r"\\localhost").join(path)
+        };
+        if !network(dir.path()).exists() {
+            return; // It takes an account that can use the shares of the disks.
+        }
+        let output = dir.path().join("_optimized").join("a.mp4");
+        for (one, other) in [
+            (output.clone(), network(&output)),
+            (network(&output), output.clone()),
+        ] {
+            let locks = FileLocks::default();
+            let claim = locks.claim(&[], &[&one]).unwrap();
+            assert!(locks.is_in_use(&other));
+            // Also once the folder that it is written to exists.
+            std::fs::create_dir(output.parent().unwrap()).unwrap();
+            assert!(locks.is_in_use(&other));
+            assert!(!locks.is_in_use(&other.with_file_name("b.mp4")));
+            std::fs::remove_dir(output.parent().unwrap()).unwrap();
+            drop(claim);
+            assert!(!locks.is_in_use(&other));
         }
     }
 
