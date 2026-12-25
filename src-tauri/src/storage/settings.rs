@@ -93,6 +93,7 @@ mod tests {
         assert_eq!(settings.favorite_folders, vec!["D:/camera".to_string()]);
         // Only the values that could not be read fall back.
         assert_eq!(settings.layout_mode, LayoutMode::default());
+        assert!(settings.show_shortcuts, "older versions always had the bar");
         assert!(settings.last_batch_settings.is_none());
         // Nothing was thrown away behind the user's back.
         assert!(!dir.path().join("settings.json.corrupt").exists());

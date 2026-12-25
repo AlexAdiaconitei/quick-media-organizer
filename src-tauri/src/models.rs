@@ -165,6 +165,9 @@ pub struct AppSettings {
     pub show_metadata: bool,
     #[serde(default)]
     pub video_with_sound: bool,
+    /// The bar of shortcuts is unfolded.
+    #[serde(default = "default_show_shortcuts")]
+    pub show_shortcuts: bool,
     /// Room for the copies made to preview videos.
     #[serde(
         default = "default_preview_cache_gb",
@@ -184,6 +187,10 @@ fn current_schema_version() -> u32 {
 }
 
 fn default_show_metadata() -> bool {
+    true
+}
+
+fn default_show_shortcuts() -> bool {
     true
 }
 
@@ -224,6 +231,7 @@ impl Default for AppSettings {
             layout_mode: LayoutMode::default(),
             show_metadata: true,
             video_with_sound: false,
+            show_shortcuts: true,
             preview_cache_gb: default_preview_cache_gb(),
             last_folder_path: None,
             batch_presets: Vec::new(),
