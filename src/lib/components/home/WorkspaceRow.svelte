@@ -67,7 +67,7 @@
 >
   {#if home.renamingId === folder.id}
     <div class="workspace-open">
-      <WorkspaceThumbnail />
+      <WorkspaceThumbnail {folder} />
       <span class="about">
         <input
           type="text"
@@ -92,7 +92,7 @@
       onfocus={() => home.select(folder)}
       oncontextmenu={(event) => openMenu(event, event.currentTarget)}
     >
-      <WorkspaceThumbnail />
+      <WorkspaceThumbnail {folder} />
       <span class="about">
         <span class="name">
           <span class="name-text">{folder.name}</span>

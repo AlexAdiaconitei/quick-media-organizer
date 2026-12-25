@@ -1,12 +1,42 @@
 <script lang="ts">
-  /// The place of the folder's picture. It draws two prints and the diamond of
-  /// the logo until there is a thumbnail to show.
-  let { url = null }: { url?: string | null } = $props();
+  import { invokeLogged } from "../../errorReporter";
+  import { thumbnails } from "../../state/thumbnails.svelte";
+  import type { MediaItem, WorkspaceInfo } from "../../types";
+
+  /// A picture from the folder. Two prints with the diamond of the logo take
+  /// its place until there is one, and in a folder without any.
+  let { folder }: { folder: WorkspaceInfo } = $props();
+
+  let cover = $state.raw<MediaItem | null>(null);
+
+  const available = $derived(folder.availability === "available");
+  /// The list is read again often; only another place means another cover.
+  const place = $derived(available ? folder.path : null);
+  const id = $derived(folder.id);
+  const thumbnail = $derived(available && cover ? thumbnails.get(cover) : undefined);
+  const url = $derived(thumbnail && "url" in thumbnail ? thumbnail.url : null);
+
+  $effect(() => {
+    if (!place) return;
+    let current = true;
+    invokeLogged<MediaItem | null>("get_workspace_cover", { id }).then(
+      (item) => {
+        if (current) cover = item;
+      },
+      // Already in the log. The prints stay.
+      () => {},
+    );
+    return () => (current = false);
+  });
+
+  $effect(() => {
+    if (cover) return thumbnails.want(cover);
+  });
 </script>
 
 <span class="thumbnail" aria-hidden="true">
   {#if url}
-    <img src={url} alt="" decoding="async" />
+    <img src={url} alt="" decoding="async" onerror={() => cover && thumbnails.lost(cover)} />
   {:else}
     <svg viewBox="0 0 56 56" fill="none">
       <rect x="17" y="11" width="26" height="30" rx="3" transform="rotate(9 30 26)" />

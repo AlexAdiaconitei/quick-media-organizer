@@ -191,6 +191,9 @@ for (const locale of ["en", "es"]) {
     const app = await launch("data", { settings: { locale, first_run_completed: true } });
     const { page } = app;
     await expect(page.locator(".workspace-row.unavailable")).toHaveCount(1);
+    // Every folder that is there shows one of its photos.
+    await expect(page.locator(".workspace-row .thumbnail img")).toHaveCount(names.length - 1);
+    await expect(page.locator(".workspace-row.unavailable .thumbnail img")).toHaveCount(0);
     await app.capture(`home-${locale}`);
     const openMenu = () => page.locator(".selected .more").click();
     await app.capture(`menu-${locale}`, openMenu);
@@ -286,12 +289,12 @@ test("work that was interrupted is on Home after the next start", async ({ launc
   await mkdir(folder);
   const clip = join(folder, "clip.mp4");
   await promisify(execFile)(process.env.QMO_FFMPEG || "ffmpeg", [
-    "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=size=1280x720:rate=30:duration=4",
+    "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=size=320x240:rate=30:duration=4",
     "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", clip,
   ]);
-  // Several short ones: whatever a closed app leaves encoding ends soon.
+  // Many tiny ones: whatever a closed app leaves encoding ends at once.
   const clips = [clip];
-  for (let copy = 1; copy < 12; copy += 1) {
+  for (let copy = 1; copy < 60; copy += 1) {
     clips.push(join(folder, `clip-${copy}.mp4`));
     await cp(clip, clips[copy]);
   }
@@ -313,8 +316,8 @@ test("work that was interrupted is on Home after the next start", async ({ launc
   await app.close();
 
   for (const [locale, text, chip] of [
-    ["en", /Optimizing files from “clips”: \d+ of 12/, "Work in progress"],
-    ["es", /Optimizando archivos de «clips»: \d+ de 12/, "Trabajo en curso"],
+    ["en", /Optimizing files from “clips”: \d+ of 60/, "Work in progress"],
+    ["es", /Optimizando archivos de «clips»: \d+ de 60/, "Trabajo en curso"],
   ]) {
     app = await launch("data", { settings: { locale, first_run_completed: true } });
     await expect(app.page.locator(".job")).toContainText(text);
