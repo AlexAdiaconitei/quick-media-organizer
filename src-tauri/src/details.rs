@@ -22,6 +22,9 @@ use std::time::{Duration, Instant};
 
 /// Each video starts a process, which must not compete with the one playing.
 const VIDEO_READERS: usize = 2;
+/// As many videos as are read while an album waits to be shown.
+const QUICK_VIDEOS: usize = 12;
+const SAVE_EVERY: Duration = Duration::from_secs(5);
 const SCHEMA_VERSION: u32 = 1;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -191,11 +194,7 @@ impl KnownDetails {
         self.0.extend(found);
     }
 
-    fn read_videos(&mut self, items: &[MediaItem], cancel: &AtomicBool) {
-        let videos: Vec<_> = items
-            .iter()
-            .filter(|item| item.is_video && self.get(item).is_none())
-            .collect();
+    fn read_videos(&mut self, videos: &[&MediaItem], cancel: &AtomicBool) {
         // Nothing would be found out, and it must not be remembered as such.
         if videos.is_empty() || find_binary("ffprobe").is_err() {
             return;
@@ -269,6 +268,12 @@ impl AlbumDetails {
         cache.map_or_else(KnownDetails::default, |cache| cache.load(album))
     }
 
+    fn save(&self, album: &Path, known: &KnownDetails, items: &[MediaItem]) {
+        if let Some(cache) = &self.cache {
+            cache.save(album, known, items);
+        }
+    }
+
     /// Opens the files of `items` that are not in `known`.
     pub fn read(
         self: &Arc<Self>,
@@ -287,14 +292,28 @@ impl AlbumDetails {
             drop(service.gate.read());
             // Photos first: they are quick, and most of the album.
             known.read_photos(&items, &shared.cancelled);
-            if items.iter().any(|item| item.is_video) {
-                shared.lock().found = Some(known.clone());
-                known.read_videos(&items, &shared.cancelled);
+            let videos: Vec<_> = items
+                .iter()
+                .filter(|item| item.is_video && known.get(item).is_none())
+                .collect();
+            if !videos.is_empty() {
+                let mut progress = shared.lock();
+                progress.found = Some(known.clone());
+                progress.is_slow = videos.len() > QUICK_VIDEOS;
+                drop(progress);
+                shared.changed.notify_all();
+            }
+            // Saved along the way: the app can be closed at any time.
+            let mut saved_at = None::<Instant>;
+            for some in videos.chunks(QUICK_VIDEOS) {
+                if saved_at.is_none_or(|at| at.elapsed() > SAVE_EVERY) {
+                    service.save(&album, &known, &items);
+                    saved_at = Some(Instant::now());
+                }
+                known.read_videos(some, &shared.cancelled);
             }
             // Also when cancelled, to go on from here the next time.
-            if let Some(cache) = &service.cache {
-                cache.save(&album, &known, &items);
-            }
+            service.save(&album, &known, &items);
             let mut progress = shared.lock();
             progress.found = Some(known);
             progress.finished = true;
@@ -329,6 +348,8 @@ struct Shared {
 struct Progress {
     found: Option<KnownDetails>,
     finished: bool,
+    /// Only videos are left, too many to wait for.
+    is_slow: bool,
     has_waiter: bool,
 }
 
@@ -339,13 +360,14 @@ impl Shared {
 }
 
 impl Reading {
-    /// Waits for the end, but not longer than `limit`. Returns what there is
+    /// Waits for the end, but not longer than `limit`, nor when it is clear that
+    /// it will not come in time. Returns what there is
     /// and whether it is everything. If it is not, `on_ready` will tell.
     pub fn wait(&self, limit: Duration) -> (KnownDetails, bool) {
         let deadline = Instant::now() + limit;
         let mut progress = self.shared.lock();
         progress.has_waiter = true;
-        while !progress.finished {
+        while !progress.finished && !progress.is_slow {
             let left = deadline.saturating_duration_since(Instant::now());
             if left.is_zero() {
                 break;
@@ -603,6 +625,26 @@ mod tests {
         let reading = details.read(dir.path(), items.clone(), KnownDetails::default());
         let (found, is_everything) = reading.wait(Duration::from_secs(10));
         assert!(is_everything && found.apply_to(&mut items));
+    }
+
+    #[test]
+    fn nobody_waits_for_a_lot_of_videos() {
+        if find_binary("ffprobe").is_err() {
+            eprintln!("skipping: ffprobe not installed");
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        write_photo(&dir.path().join("a.jpg"), 1);
+        for number in 0..60 {
+            fs::write(dir.path().join(format!("{number}.mp4")), "video").unwrap();
+        }
+        let items = scan_folder(dir.path(), false).unwrap();
+        let photo = items.iter().find(|item| !item.is_video).unwrap().id.clone();
+        let details = Arc::new(AlbumDetails::default());
+        let reading = details.read(dir.path(), items, KnownDetails::default());
+        let (found, is_everything) = reading.wait(Duration::from_secs(60));
+        assert!(!is_everything);
+        assert!(found.captured_at(&photo).is_some());
     }
 
     #[test]
