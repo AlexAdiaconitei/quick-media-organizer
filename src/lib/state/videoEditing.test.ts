@@ -162,6 +162,18 @@ describe("the result", () => {
     expect(editing.export.request().precision).toEqual({ mode: "keyframe" });
   });
 
+  /// Those of a video that was replaced do not fit what took its place.
+  it("only uses up the cuts when it replaces the video", async () => {
+    backend.answers.start_cut_job = () => ({ job_id: "a", running: true, items: [] });
+    for (const destination of ["sibling", "replace"] as const) {
+      const editing = await open({ keep: { startMs: 12_000, endMs: 60_000 } });
+      editing.export.destination = destination;
+      await editing.export.start();
+      await editing.save();
+      expect(lastSaved()?.exported).toBe(destination === "replace");
+    }
+  });
+
   it("is not exported from a video that changed meanwhile", async () => {
     const editing = await open({ keep: { startMs: 12_000, endMs: 60_000 } });
     backend.answers.open_video_edit = () => ({ version: "v2", edit: null, changed: false });

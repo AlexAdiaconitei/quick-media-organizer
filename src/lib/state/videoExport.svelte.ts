@@ -178,7 +178,8 @@ export class VideoExport {
         return;
       }
       const job = await this.#jobs.startCut(this.request());
-      editing.markExported(true);
+      // In what replaces the video, they are already made.
+      editing.markExported(this.destination === "replace");
       void this.#follow(job.job_id);
       if (this.open) this.close();
     } catch (error) {

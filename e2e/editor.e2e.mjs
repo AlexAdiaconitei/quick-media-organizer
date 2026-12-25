@@ -172,6 +172,14 @@ test("removes three parts of a two hour match and exports the rest", async ({ wo
   const { whole, video, audio } = await durations(result);
   expect(Math.abs(whole - 87 * 60)).toBeLessThan(0.5);
   expect(Math.abs(video - audio)).toBeLessThan(0.1);
+
+  // Exporting elsewhere does not use the cuts up.
+  await page.keyboard.press("Escape");
+  await utimes(match, new Date(), new Date());
+  await editFromHome(app, match);
+  await expect(page.getByText(/This video has changed since you cut it/)).toBeVisible();
+  expect(await parts(app)).toHaveLength(2);
+  await app.capture("changed-en");
   // Around the start, the join and the end, compared with the original.
   const [reference] = await soundDelays(match, 3000.2);
   const join1 = 45 * 60;

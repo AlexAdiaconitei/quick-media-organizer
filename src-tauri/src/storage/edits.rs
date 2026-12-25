@@ -28,7 +28,7 @@ pub struct VideoEdit {
     /// The user chose to re-encode.
     #[serde(default)]
     pub exact: bool,
-    /// Nothing changed since the last export.
+    /// They are being exported, or were, over the video itself.
     #[serde(default)]
     pub exported: bool,
 }
