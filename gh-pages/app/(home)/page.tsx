@@ -55,7 +55,7 @@ export default function HomePage() {
         <Shot
           src="/screenshots/workspace.png"
           alt="The photo workspace with the rename field and the shortcut list on the right"
-          caption="The shortcut list never leaves the screen. That is the whole interface."
+          caption="The shortcuts that apply to each file are on screen. Fold them once you know them."
           width={2640}
           height={2240}
           narrow
@@ -73,6 +73,30 @@ export default function HomePage() {
           <br />
           └─ <span className="gone">_deleted/</span> IMG_4519.HEIC
         </div>
+      </section>
+
+      {/* Grid -------------------------------------------------------------- */}
+      <section className="lp-wrap lp-section">
+        <div className="lp-section-head">
+          <div className="lp-trigger">
+            <Shortcut keys="G" action="Grid" />
+            <Shortcut keys={['1', '9']} action="Favorite folders" />
+          </div>
+          <h2>Or move forty of them at once</h2>
+          <p>
+            <strong>G</strong> shows the whole folder. Select with a box, the mouse or
+            the keyboard, and drag the files to a folder, rename them with a counter
+            or delete them. One <strong>Ctrl+Z</strong> undoes the lot.
+          </p>
+        </div>
+
+        <Shot
+          src="/screenshots/grid.png"
+          alt="The grid with the photos and videos of a folder by day, some selected, and the panel of folders on the left"
+          caption="The whole folder, by day, with your favorite folders on the left."
+          width={2640}
+          height={1800}
+        />
       </section>
 
       {/* Trim -------------------------------------------------------------- */}
@@ -96,8 +120,32 @@ export default function HomePage() {
           alt="The video workspace showing the trim range markers under the player"
           caption="Trim markers sit under the player. Enter applies the trim and saves."
           width={2640}
-          height={2240}
+          height={2880}
           narrow
+        />
+      </section>
+
+      {/* Editor ------------------------------------------------------------ */}
+      <section className="lp-wrap lp-section">
+        <div className="lp-section-head">
+          <div className="lp-trigger">
+            <Shortcut keys="E" action="Video editor" />
+            <Shortcut keys={['I', 'O']} action="Mark a part" />
+          </div>
+          <h2>Take the break out of a two-hour match</h2>
+          <p>
+            Press <strong>E</strong> to remove several parts of a video, or to take
+            clips out of it, on a timeline. A fast export copies the video without
+            re-encoding it. An exact one starts on the frame you marked.
+          </p>
+        </div>
+
+        <Shot
+          src="/screenshots/editor.png"
+          alt="The video editor, with the video, the list of parts and the timeline with two parts removed"
+          caption="Two parts removed. Your cuts are saved as you make them."
+          width={2640}
+          height={1800}
         />
       </section>
 
@@ -118,16 +166,16 @@ export default function HomePage() {
           <Shot
             src="/screenshots/batch-select.png"
             alt="Batch panel with a folder of clips and photos selected"
-            caption="1 · Select — clips and photos, or just one of the two."
-            width={2200}
-            height={1514}
+            caption="The files — clips and photos, or just one of the two."
+            width={2640}
+            height={2240}
           />
           <Shot
-            src="/screenshots/batch-settings.png"
-            alt="Batch settings showing codec, quality, resolution, audio and output options"
-            caption="2 · Settings — H.265, H.264, AV1, or JPEG / WebP / AVIF for photos."
-            width={2200}
-            height={1514}
+            src="/screenshots/batch-progress.png"
+            alt="A batch job in progress, showing the current file and the time left"
+            caption="The job — it goes on while you keep organizing."
+            width={2640}
+            height={2240}
           />
         </div>
 
@@ -139,7 +187,7 @@ export default function HomePage() {
           retries on the CPU and says so in the report.
           <br />
           <span className="out">Estimate</span> Three-second samples are encoded
-          first, so the predicted output size comes from your files, not a table.
+          when you ask, so the predicted output size comes from your files, not a table.
           <br />
           <span className="out">Resume</span> Every finished file is checkpointed.
           Close the app mid-run and the next launch picks up the pending ones.
@@ -152,9 +200,9 @@ export default function HomePage() {
         <Shot
           src="/screenshots/batch-done.png"
           alt="Finished batch job listing the space saved for each file"
-          caption="3 · Run — 927.3 MB down to 243.9 MB across twelve files, with the one skip named."
-          width={2200}
-          height={1514}
+          caption="927.3 MB down to 243.9 MB in eleven files, with the skipped one named."
+          width={2640}
+          height={2240}
         />
       </section>
 
@@ -171,7 +219,7 @@ export default function HomePage() {
             the folder you opened. Not the system Trash, not gone. Review it
             whenever you like, or press <strong>Ctrl+Z</strong> and put it back.
             Renaming and moving never rewrite file contents, so capture dates and
-            EXIF survive the whole session.
+            EXIF stay as they were.
           </p>
         </div>
       </section>
