@@ -1,13 +1,14 @@
 import { invokeLogged } from "../errorReporter";
 import { detectLocale, isLocale, type Locale } from "../i18n";
+import { rememberLanguage } from "../splash";
 import type { AppSettings, LayoutMode } from "../types";
 import type { Notices } from "./notices.svelte";
 
 /// Settings that belong to the user rather than to the open folder.
 export class Preferences {
   locale = $state<Locale>("en");
-  showWelcome = $state(true);
-  dontShowAgain = $state(false);
+  /// The rules, on screen instead of Home. See `introduce`.
+  showWelcome = $state(false);
   showMetadata = $state(true);
   videoWithSound = $state(false);
   layoutMode = $state<LayoutMode>("sidebar");
@@ -18,16 +19,15 @@ export class Preferences {
     this.#notices = notices;
   }
 
-  async load(): Promise<AppSettings> {
-    const settings = await invokeLogged<AppSettings>("get_app_settings");
+  /// What was stored, before anything is drawn.
+  apply(settings: AppSettings) {
     // A stored choice wins: detection is only for a first run. Reading it as
     // "es or detect" meant picking English on a Spanish machine never stuck.
     this.locale = isLocale(settings.locale) ? settings.locale : detectLocale();
-    this.showWelcome = !settings.first_run_completed;
+    rememberLanguage(this.locale);
     this.showMetadata = settings.show_metadata ?? true;
     this.videoWithSound = settings.video_with_sound ?? false;
     this.layoutMode = settings.layout_mode ?? "sidebar";
-    return settings;
   }
 
   /// Saves on every change once `startSaving` was called, so the defaults
@@ -60,12 +60,14 @@ export class Preferences {
 
   changeLocale = async (next: Locale) => {
     this.locale = next;
+    rememberLanguage(next);
     await invokeLogged("set_locale", { locale: next });
   };
 
-  async finishWelcome() {
-    this.showWelcome = false;
-    if (!this.dontShowAgain) return;
+  /// Shows the rules, once in the life of the app. They count as seen from
+  /// here, so that closing the window is as good a way out as any other.
+  async introduce() {
+    this.showWelcome = true;
     try {
       await invokeLogged("complete_first_run");
     } catch (error) {

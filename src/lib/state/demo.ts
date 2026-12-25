@@ -11,9 +11,10 @@ import type { App } from "./app.svelte";
 /// Preferences are never saved from here: nothing calls `startSaving`.
 export function applyScreenshotDemo(app: App, mode: ScreenshotMode) {
   const { jobs, preferences, workspace } = app;
-  if (mode === "welcome") return;
-
-  preferences.showWelcome = false;
+  if (mode === "welcome") {
+    preferences.showWelcome = true;
+    return;
+  }
 
   if (mode.startsWith("batch-")) {
     workspace.data = buildScreenshotWorkspaceState();

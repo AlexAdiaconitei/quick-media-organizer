@@ -1,5 +1,6 @@
 <script lang="ts">
   import Kbd from "./Kbd.svelte";
+  import Rules from "./Rules.svelte";
   import SupportBlock from "./SupportBlock.svelte";
   import { t, type Locale } from "../i18n";
   import { shortcutReference } from "../keyboard/reference";
@@ -37,9 +38,13 @@
           <Kbd label={keys} {text} danger={action === "trash"} />
         {/each}
       </div>
+      <p>{t(locale, "home.helpKeys")}</p>
       <p>{t(locale, "help.faqDeleted")}</p>
       <p>{t(locale, "help.faqDates")}</p>
       <p>{t(locale, "help.modifierHint")}</p>
+
+      <h2>{t(locale, "home.helpRules")}</h2>
+      <Rules {locale} />
 
       <SupportBlock {locale} compact {repositoryUrl} />
 

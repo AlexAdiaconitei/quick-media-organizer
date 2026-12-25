@@ -41,7 +41,6 @@ beforeEach(() => {
   vi.stubGlobal("navigator", { platform: "Win32", language: "en" });
   backend.pending.length = 0;
   app = new App();
-  app.preferences.showWelcome = false;
   app.workspace.data = at(10);
 });
 

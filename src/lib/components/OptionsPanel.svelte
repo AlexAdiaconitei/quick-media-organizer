@@ -8,6 +8,7 @@
   let {
     locale,
     open,
+    hasFolder = true,
     repositoryUrl = null,
     sortMode = $bindable<SortMode>("exif_date"),
     scanRecursive = $bindable(false),
@@ -21,6 +22,8 @@
   }: {
     locale: Locale;
     open: boolean;
+    /// Without one, what belongs to a folder has nothing to act on.
+    hasFolder?: boolean;
     repositoryUrl?: string | null;
     sortMode?: SortMode;
     scanRecursive?: boolean;
@@ -66,21 +69,23 @@
     >
       <h2>{t(locale, "options.title")}</h2>
       <div class="options-grid">
-        <div class="field-label">
-          {t(locale, "options.sort")}
-          <Select
-            value={sortMode}
-            options={sortOptions}
-            onchange={(mode) => (sortMode = mode)}
-            ariaLabel={t(locale, "options.sort")}
-          />
-        </div>
+        {#if hasFolder}
+          <div class="field-label">
+            {t(locale, "options.sort")}
+            <Select
+              value={sortMode}
+              options={sortOptions}
+              onchange={(mode) => (sortMode = mode)}
+              ariaLabel={t(locale, "options.sort")}
+            />
+          </div>
 
-        <Switch
-          bind:checked={scanRecursive}
-          label={t(locale, "options.recursive")}
-          hint={t(locale, "options.recursiveHint")}
-        />
+          <Switch
+            bind:checked={scanRecursive}
+            label={t(locale, "options.recursive")}
+            hint={t(locale, "options.recursiveHint")}
+          />
+        {/if}
 
         <Switch
           bind:checked={videoWithSound}
@@ -88,15 +93,17 @@
           hint={t(locale, "options.videoSoundHint")}
         />
 
-        <div class="field-label">
-          {t(locale, "options.renameMode")}
-          <Select
-            value={renameMode}
-            options={renameOptions}
-            onchange={(mode) => (renameMode = mode)}
-            ariaLabel={t(locale, "options.renameMode")}
-          />
-        </div>
+        {#if hasFolder}
+          <div class="field-label">
+            {t(locale, "options.renameMode")}
+            <Select
+              value={renameMode}
+              options={renameOptions}
+              onchange={(mode) => (renameMode = mode)}
+              ariaLabel={t(locale, "options.renameMode")}
+            />
+          </div>
+        {/if}
 
         <div class="field-label">
           {t(locale, "options.layout")}

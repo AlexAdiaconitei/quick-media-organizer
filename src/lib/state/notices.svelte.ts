@@ -3,7 +3,10 @@ import type { ShortcutAction } from "../keyboard/reference";
 
 export interface ConfirmPrompt {
   message: string;
+  /// "OK" if missing.
+  confirmLabel?: string;
   onConfirm: () => void;
+  onCancel?: () => void;
 }
 
 /// Everything the app tells the user in passing: the toast, the pending yes/no
@@ -34,6 +37,12 @@ export class Notices {
 
   dismiss = () => {
     this.message = "";
+  };
+
+  cancelConfirm = () => {
+    const prompt = this.confirm;
+    this.confirm = null;
+    prompt?.onCancel?.();
   };
 
   showTrim(message: string) {
