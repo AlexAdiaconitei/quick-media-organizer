@@ -47,6 +47,7 @@ export function buildScreenshotStorage(withBackups: boolean): StorageOverview {
   });
   return {
     data: { path: "C:\\Users\\you\\AppData\\Roaming\\Quick Media Organizer", bytes: 2.4 * megabyte },
+    edits: { count: withBackups ? 3 : 0, bytes: withBackups ? 5200 : 0 },
     cache: { path: "C:\\Users\\you\\AppData\\Local\\Quick Media Organizer", bytes: 812 * megabyte },
     albums: withBackups
       ? [

@@ -53,6 +53,8 @@ describe("the storage section", () => {
     const album = app.storedFiles.overview!.albums[0];
     app.storedFiles.askToDelete(album);
     expect(app.notices.confirm?.message).toContain("5.7 GB");
+    expect(app.notices.confirm?.confirmLabel).toBe("Delete backups");
+    expect(app.notices.confirm?.irreversible).toBe(true);
     expect(commands()).not.toContain("delete_orphan_backups");
 
     app.notices.confirm?.onConfirm();

@@ -4,6 +4,7 @@ import type { AlbumStorage, FreedSpace, StorageOverview, StoredFile } from "../t
 import { formatBytes } from "../utils";
 import type { Notices } from "./notices.svelte";
 import type { Preferences } from "./preferences.svelte";
+import { thumbnails } from "./thumbnails.svelte";
 import type { Workspace } from "./workspace.svelte";
 
 const paths = (files: StoredFile[]) => files.map((file) => file.path);
@@ -46,6 +47,7 @@ export class StoredFiles {
   clearCache = () =>
     this.#run(async () => {
       const bytes = await invokeLogged<number>("clear_cache");
+      thumbnails.askAgain();
       this.#say("storagePanel.cacheCleared", { size: formatBytes(bytes) });
     });
 
@@ -57,6 +59,8 @@ export class StoredFiles {
         size: formatBytes(totalBytes(orphans)),
         album: album.name,
       }),
+      confirmLabel: translate(this.#preferences.locale, "storagePanel.confirmDeleteYes"),
+      irreversible: true,
       onConfirm: () => {
         this.#notices.confirm = null;
         void this.#delete(orphans);
@@ -70,7 +74,7 @@ export class StoredFiles {
       const count = await invokeLogged<number>("recover_originals", {
         paths: paths(album.interrupted),
       });
-      await this.#workspace.refresh();
+      if (this.#workspace.data.folder_path) await this.#workspace.refresh();
       if (count < wanted) {
         this.#say("storagePanel.recoveredSome", { count, left: wanted - count }, true);
       } else {

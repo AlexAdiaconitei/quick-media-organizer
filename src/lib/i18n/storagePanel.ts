@@ -9,8 +9,12 @@ export const storagePanel = {
       openFolder: "Open folder",
       data: "Your progress and preferences",
       dataHint: "Position, counters and undo history of every album. Not deleted from here.",
+      edits: "Cuts and clips not exported",
+      editsHint:
+        "Your work in the video editor. Videos: {count}. It is not a backup, and it is not deleted from here.",
+      noEdits: "There is no work waiting in the video editor.",
       cache: "Cache",
-      cacheHint: "Previews and thumbnails. They are made again when needed.",
+      cacheHint: "Previews and thumbnails. They are made again when needed. What is on screen stays.",
       clearCache: "Clear cache",
       cacheCleared: "Cache cleared: {size} freed.",
       backups: "Backups of your originals",
@@ -21,8 +25,9 @@ export const storagePanel = {
       orphans: "No longer in the undo history: {count} ({size})",
       showFiles: "Show files",
       delete: "Delete backups...",
+      confirmDeleteYes: "Delete backups",
       confirmDelete:
-        "Delete {count} backups of {album} ({size})? They are originals of files that were trimmed or converted. They cannot be recovered afterwards, and those changes can no longer be undone. If you also use this album on another computer, its undo may need them.",
+        "Delete the unused backups of {album}? Files: {count} ({size}). They are originals of files that were trimmed or converted. They cannot be recovered afterwards, and those changes can no longer be undone. If you also use this album on another computer, its undo may need them.",
       deleted: "Backups deleted: {count} ({size} freed).",
       deletedSome:
         "Backups deleted: {count} ({size} freed). {left} were kept because they are needed or in use.",
@@ -45,8 +50,12 @@ export const storagePanel = {
       openFolder: "Abrir carpeta",
       data: "Tu progreso y preferencias",
       dataHint: "Posición, contadores e historial de deshacer de cada álbum. No se borra desde aquí.",
+      edits: "Cortes y clips sin exportar",
+      editsHint:
+        "Tu trabajo en el editor de vídeo. Vídeos: {count}. No son copias de seguridad y no se borran desde aquí.",
+      noEdits: "No hay trabajo pendiente en el editor de vídeo.",
       cache: "Caché",
-      cacheHint: "Vistas previas y miniaturas. Se vuelven a crear cuando hacen falta.",
+      cacheHint: "Vistas previas y miniaturas. Se vuelven a crear cuando hacen falta. Lo que está en pantalla se conserva.",
       clearCache: "Vaciar caché",
       cacheCleared: "Caché vaciada: {size} liberados.",
       backups: "Copias de tus originales",
@@ -57,8 +66,9 @@ export const storagePanel = {
       orphans: "Ya no están en el historial de deshacer: {count} ({size})",
       showFiles: "Ver archivos",
       delete: "Borrar copias...",
+      confirmDeleteYes: "Borrar copias",
       confirmDelete:
-        "¿Borrar {count} copias de {album} ({size})? Son originales de archivos que se recortaron o convirtieron. Después no se pueden recuperar, y esos cambios ya no se podrán deshacer. Si también usas este álbum en otro ordenador, su historial puede necesitarlas.",
+        "¿Borrar las copias sin usar de {album}? Archivos: {count} ({size}). Son originales de archivos que se recortaron o convirtieron. Después no se pueden recuperar, y esos cambios ya no se podrán deshacer. Si también usas este álbum en otro ordenador, su historial puede necesitarlas.",
       deleted: "Copias borradas: {count} ({size} liberados).",
       deletedSome:
         "Copias borradas: {count} ({size} liberados). Se han conservado {left} porque hacen falta o están en uso.",

@@ -85,6 +85,8 @@ export interface AppSettings {
 /// Answer of `get_storage_overview`.
 export interface StorageOverview {
   data: StoragePlace;
+  /// Cuts and clips that were not exported, of how many videos.
+  edits: { count: number; bytes: number };
   cache: StoragePlace;
   /// Only those where the app has something.
   albums: AlbumStorage[];

@@ -11,6 +11,7 @@
     message,
     confirmLabel,
     cancelLabel,
+    irreversible = false,
     onConfirm,
     onCancel,
   }: {
@@ -19,14 +20,17 @@
     message: string;
     confirmLabel?: string;
     cancelLabel?: string;
+    /// Enter must not be enough: Cancel gets the focus.
+    irreversible?: boolean;
     onConfirm: () => void;
     onCancel: () => void;
   } = $props();
 
   let confirmButton = $state<HTMLButtonElement | null>(null);
+  let cancelButton = $state<HTMLButtonElement | null>(null);
 
   $effect(() => {
-    if (open) queueMicrotask(() => confirmButton?.focus());
+    if (open) queueMicrotask(() => (irreversible ? cancelButton : confirmButton)?.focus());
   });
 
   function handleKeydown(event: KeyboardEvent) {
@@ -43,7 +47,7 @@
       if (event.target instanceof HTMLButtonElement) return;
       event.preventDefault();
       event.stopPropagation();
-      onConfirm();
+      if (!irreversible) onConfirm();
     }
   }
 </script>
@@ -68,12 +72,12 @@
       <p id="confirm-dialog-message">{message}</p>
 
       <div class="modal-actions">
-        <button type="button" class="ghost-btn" onclick={onCancel}>
+        <button type="button" class="ghost-btn" bind:this={cancelButton} onclick={onCancel}>
           {cancelLabel ?? t(locale, "common.cancel")}
         </button>
         <button
           type="button"
-          class="primary-btn"
+          class={irreversible ? "danger-btn" : "primary-btn"}
           bind:this={confirmButton}
           onclick={onConfirm}
         >

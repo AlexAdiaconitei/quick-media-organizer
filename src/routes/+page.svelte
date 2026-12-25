@@ -160,6 +160,7 @@
   open={!!notices.confirm}
   message={notices.confirm?.message ?? ""}
   confirmLabel={notices.confirm?.confirmLabel}
+  irreversible={notices.confirm?.irreversible}
   onConfirm={() => notices.confirm?.onConfirm()}
   onCancel={notices.cancelConfirm}
 />

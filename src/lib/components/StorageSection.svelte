@@ -75,13 +75,24 @@
   {#if files.expanded}
     <div id="storage-details" class="details">
       {#if files.overview}
-        {@const { data, cache, albums, unavailable } = files.overview}
+        {@const { data, edits, cache, albums, unavailable } = files.overview}
         {@render place(
           data,
           t(locale, "storagePanel.data"),
           t(locale, "storagePanel.dataHint"),
           false,
         )}
+        <div class="block">
+          <div class="line">
+            <strong>{t(locale, "storagePanel.edits")}</strong>
+            <span class="size">{formatBytes(edits.bytes)}</span>
+          </div>
+          <p>
+            {edits.count > 0
+              ? format(locale, "storagePanel.editsHint", { count: edits.count })
+              : t(locale, "storagePanel.noEdits")}
+          </p>
+        </div>
         {@render place(
           cache,
           t(locale, "storagePanel.cache"),

@@ -63,6 +63,11 @@ export class Thumbnails {
     this.#schedule();
   }
 
+  /// The cache was emptied, so losing an image says nothing about its file.
+  askAgain() {
+    this.#retried.clear();
+  }
+
   #schedule() {
     clearTimeout(this.#timer);
     this.#timer = setTimeout(() => void this.#send(), SETTLE_MS);

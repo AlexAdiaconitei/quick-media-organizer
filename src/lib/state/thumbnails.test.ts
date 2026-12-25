@@ -66,6 +66,18 @@ describe("thumbnails", () => {
     expect(backend.requests).toEqual([["a"], []]);
   });
 
+  it("makes an image again every time that the cache is emptied", async () => {
+    thumbnails.want(item("a"));
+    await settle();
+    for (const file of ["1.jpg", "2.jpg"]) {
+      answer("a", { file });
+      thumbnails.askAgain();
+      thumbnails.lost(item("a"));
+      await settle();
+    }
+    expect(backend.requests).toEqual([["a"], ["a"], ["a"]]);
+  });
+
   it("keeps a file wanted while another view shows it", async () => {
     const release = thumbnails.want(item("a"));
     thumbnails.want(item("a"));

@@ -123,6 +123,12 @@
   text-align: left;
 }
 
+/* Also when it was opened with the mouse: it is what Enter will press. */
+.confirm-card .modal-actions button:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 /* Clickable backdrop as a real button: dismissing a dialog by pointer must
    also be reachable from the keyboard. */
 .modal-scrim {
