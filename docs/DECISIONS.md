@@ -398,3 +398,27 @@ Tarea: O3 · Commit: 8f87ca2 · Revisar: sí
 Motivo: el prompt lo pide, pero hace falta abrir otro agente y Orca no puede mientras PowerShell siga colgado. El único worker disponible es quien la escribió. La ha revisado el coordinador, que devolvió tres puntos ya corregidos.
 Descartado: dejar O3 fuera.
 Para cambiarlo: tras reiniciar Windows, pedir a un worker nuevo que intente romper `src-tauri/src/block/`.
+
+## 64. El lote es una vista, no un diálogo de tres pasos
+Tarea: U1 · Commit: 64a5815 · Revisar: no
+Motivo: archivos, ajustes y trabajos se ven a la vez y no bloquean el resto. Lo elegido se conserva al salir y volver.
+Descartado: mantener el diálogo y quitarle solo el bloqueo.
+Para cambiarlo: `src/lib/views/BatchView.svelte`.
+
+## 65. Reemplazar originales se pregunta en cada lote
+Tarea: U1 · Commit: 64a5815 · Revisar: no
+Motivo: el permiso vale solo para los archivos por los que se preguntó. Al empezar el lote, la salida vuelve a ser una subcarpeta.
+Descartado: recordar la elección para el lote siguiente.
+Para cambiarlo: `start` y `keepOriginals` en `src/lib/state/batch.svelte.ts`.
+
+## 66. Los errores se quedan abajo hasta que se cierran
+Tarea: U1 · Commit: 64a5815 · Revisar: no
+Motivo: antes desaparecían a los 8 segundos. Los avisos normales siguen siendo pasajeros. El texto técnico de FFmpeg queda en «Copiar detalles».
+Descartado: guardar los errores solo en el registro.
+Para cambiarlo: `src/lib/state/notices.svelte.ts`.
+
+## 67. Con la ventana estrecha, algunos botones se quedan en icono
+Tarea: U1 · Commit: 64a5815 · Revisar: sí
+Motivo: a menos de 1080 px de ancho no caben todos en una fila. «Empezar de nuevo», «Trabajos» y «Actualización» muestran su nombre al pasar el ratón y para lectores de pantalla.
+Descartado: una segunda fila, que quita alto a la foto.
+Para cambiarlo: `src/lib/styles/shell.css`.

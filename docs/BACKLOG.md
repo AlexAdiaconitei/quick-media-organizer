@@ -574,6 +574,8 @@ Aceptación:
 ### Fase U: acabado
 
 #### U1. Interfaz de trabajos y coherencia visual (L)
+**Estado: integrada en `64a5815`.** 509 pruebas de Rust, 450 de frontend, 12 de la línea de tiempo y 85 e2e, tres de ellas con sustitutos de PowerShell (ver V6); 5 se omiten: 4 solo hacen capturas y otra necesita un segundo disco. Rechazada una vez: el diálogo de reemplazar originales enseñaba el nombre interno de un texto, y su permiso valía para archivos añadidos después. Ahora una prueba comprueba que existe cada texto usado. Capturas de 42 estados en dos idiomas y dos tamaños; axe sin errores graves, salvo el tamaño mínimo de los tiradores de la línea de tiempo, exento porque sus tiempos se escriben en campos. Sin verificar: lector de pantalla real, alto contraste de Windows, macOS y Linux.
+
 Depende de: V4, O2.
 
 - Indicador global de trabajos, visible en cualquier vista, con detalle, cancelar, reintentar
@@ -587,8 +589,8 @@ Depende de: V4, O2.
 - Se mantiene la identidad oscura y sobria actual. No es un rediseño de marca.
 
 Aceptación:
-- [ ] Capturas de todas las vistas y estados en `en` y `es`, sin texto cortado a 900×600.
-- [ ] axe sin errores graves en Inicio, Revisar, Cuadrícula, Editor y Lote.
+- [x] Capturas de todas las vistas y estados en `en` y `es`, sin texto cortado a 900×600.
+- [x] axe sin errores graves en Inicio, Revisar, Cuadrícula, Editor y Lote.
 
 #### U2. Documentación y verificación final (M)
 Depende de: todas.
