@@ -10,6 +10,7 @@ import { FolderPickerState } from "./folderPicker.svelte";
 import { Jobs } from "./jobs.svelte";
 import { Notices } from "./notices.svelte";
 import { Preferences } from "./preferences.svelte";
+import { StoredFiles } from "./storedFiles.svelte";
 import { Updates } from "./updates.svelte";
 import { Workspace } from "./workspace.svelte";
 
@@ -25,6 +26,7 @@ export class App {
   readonly workspace = new Workspace(this.preferences, this.notices, this.jobs);
   readonly folderPicker = new FolderPickerState(this.workspace, this.preferences, this.notices);
   readonly updates = new Updates(this.notices, this.preferences);
+  readonly storedFiles = new StoredFiles(this.workspace, this.preferences, this.notices);
   readonly screenshotMode = getScreenshotMode();
 
   showOptions = $state(false);
@@ -94,6 +96,8 @@ export class App {
   };
 
   openOptions = () => {
+    // What it knew may be old by now.
+    this.storedFiles.forget();
     this.showOptions = true;
   };
 

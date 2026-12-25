@@ -257,7 +257,7 @@
   <p class="trim-note">{t(locale, "trim.keyframeNote")}</p>
   <p class="trim-note trim-destructive-note">
     {format(locale, "trim.replacesOriginal", {
-      folder: ".quick-media-organizer/trim-backups/",
+      folder: ".quick-media-organizer/backups/",
       key: modLabel("Z"),
     })}
   </p>

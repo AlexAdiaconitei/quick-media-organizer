@@ -97,7 +97,7 @@ for (const [locale, messages] of Object.entries(MESSAGES)) {
 
     await app.page.keyboard.press("Control+z");
     await expect.poll(() => hash(clip).catch(() => "")).toBe(original);
-    expect(await readdir(folder)).toEqual([".quick-media-organizer", "match.mov"]);
+    expect(await readdir(folder)).toEqual(["match.mov"]);
 
     // Edited in another program after trimming: undo must not lose it.
     await expect.poll(() => end.inputValue().then(Number)).toBeGreaterThan(29);

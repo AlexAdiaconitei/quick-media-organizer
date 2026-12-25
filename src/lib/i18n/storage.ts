@@ -42,6 +42,14 @@ export const storage = {
         "Your preferences could not be read. Changes will not be saved until you restart the app.",
       legacySessionKept:
         "An older version of the app was used on this folder. Its progress was archived, and yours from this version stays in use.",
+      trimFinished:
+        "The app was closed while {name} was being trimmed. The trim is complete, and it can be undone.",
+      trimReturned:
+        "The app was closed while {name} was being trimmed. The original is back in its place.",
+      trimUnclear:
+        "A trim was interrupted and its files have changed since, so nothing was touched. The original may be {name}, in the backups folder of this album.",
+      originalsFound:
+        "Files from an interrupted operation were found in this album ({count}). They may be originals: recover them in Options > Storage.",
       leftovers: "Some files of the removed folder's history could not be deleted: {path}",
     },
   },
@@ -86,6 +94,14 @@ export const storage = {
         "No se han podido leer tus preferencias. Los cambios no se guardarán hasta que reinicies la app.",
       legacySessionKept:
         "Se ha usado una versión anterior de la app en esta carpeta. Su progreso se ha archivado y sigue en uso el de esta versión.",
+      trimFinished:
+        "La app se cerró mientras se recortaba {name}. El recorte está completo y se puede deshacer.",
+      trimReturned:
+        "La app se cerró mientras se recortaba {name}. El original vuelve a estar en su sitio.",
+      trimUnclear:
+        "Un recorte se interrumpió y sus archivos han cambiado desde entonces, así que no se ha tocado nada. El original puede ser {name}, en la carpeta de copias de este álbum.",
+      originalsFound:
+        "En este álbum hay archivos de una operación interrumpida ({count}). Pueden ser originales: recupéralos en Opciones > Almacenamiento.",
       leftovers:
         "No se han podido borrar algunos archivos del historial de la carpeta quitada: {path}",
     },

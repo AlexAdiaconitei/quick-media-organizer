@@ -83,6 +83,7 @@
   repositoryUrl={updates.repositoryUrl}
   errorLogCount={notices.errorLogCount}
   errorLogPath={notices.errorLogPath}
+  storedFiles={app.storedFiles}
   onClose={app.closeOptions}
   onLocaleChange={preferences.changeLocale}
 />

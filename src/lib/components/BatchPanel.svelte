@@ -136,7 +136,7 @@
   const replacesOriginals = $derived(settings.output.mode === "replace_original");
   const jobRunning = $derived(!!job?.running);
   const backupHint = $derived(
-    `${selectedItems[0]?.paths[0]?.replace(/[/\\][^/\\]*$/, "") ?? ""}/.quick-media-organizer/batch-backups/`,
+    `${selectedItems[0]?.paths[0]?.replace(/[/\\][^/\\]*$/, "") ?? ""}/.quick-media-organizer/backups/`,
   );
   const estimateFingerprint = $derived(
     JSON.stringify([selectedPaths(items, selected), settings]),

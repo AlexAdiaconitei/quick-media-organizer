@@ -74,6 +74,47 @@ export interface AppSettings {
   last_folder_path?: string | null;
 }
 
+/// Answer of `get_storage_overview`.
+export interface StorageOverview {
+  data: StoragePlace;
+  cache: StoragePlace;
+  /// Only those where the app has something.
+  albums: AlbumStorage[];
+  /// Names of the albums whose disk is not there.
+  unavailable: string[];
+}
+
+export interface StoragePlace {
+  path: string;
+  bytes: number;
+}
+
+export interface AlbumStorage {
+  name: string;
+  path: string;
+  /// One with backups, if there are any.
+  folder: string | null;
+  needed_count: number;
+  needed_bytes: number;
+  /// Backups that no history uses.
+  orphans: StoredFile[];
+  /// Originals that an interrupted operation left without their name.
+  interrupted: StoredFile[];
+}
+
+export interface StoredFile {
+  path: string;
+  name: string;
+  bytes: number;
+}
+
+/// Answer of `delete_orphan_backups`.
+export interface FreedSpace {
+  count: number;
+  bytes: number;
+  kept: number;
+}
+
 /// Something about the saved data the user has to know, not tied to a command.
 export interface StorageNotice {
   /// Names a message in i18n/storage.ts.

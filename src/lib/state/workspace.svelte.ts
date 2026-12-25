@@ -243,6 +243,15 @@ export class Workspace {
   toggleFavorite = (folder: string) => this.#replaceState("toggle_favorite_folder", { folder });
 
   /// Sends the queue options edited in place on `data`.
+  /// Something other than an action changed the files. What is being edited in
+  /// the options dialog stays.
+  async refresh() {
+    const { sort_mode, scan_recursive, rename_mode } = this.data;
+    if (await this.#replaceState("get_state")) {
+      Object.assign(this.data, { sort_mode, scan_recursive, rename_mode });
+    }
+  }
+
   applyOptions(): Promise<boolean> {
     return this.#replaceState("set_options", {
       sortMode: this.data.sort_mode,
