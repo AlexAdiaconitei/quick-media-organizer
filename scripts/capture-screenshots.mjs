@@ -24,7 +24,7 @@ const WELCOME_VIEWPORT = { width: 880, height: 660 };
 const WORKSPACE_VIEWPORT = { width: 1320, height: 1120 };
 /** The video sidebar also carries the trim panel and its notes */
 const VIDEO_VIEWPORT = { width: 1320, height: 1440 };
-/** The settings step is one long form; unrolled it needs the room */
+/** The settings are one long form: in full, it needs the room */
 const SETTINGS_VIEWPORT = { width: 1200, height: 1900 };
 
 async function waitForServer(maxMs = 45000) {
@@ -77,26 +77,18 @@ async function captureWorkspace(page, mode, filename) {
   });
 }
 
-/** The batch panel is a modal: capture the dialog, not the dimmed page. */
 async function captureBatch(page, mode, filename) {
   await page.setViewportSize(
     mode === "batch-settings" ? SETTINGS_VIEWPORT : WORKSPACE_VIEWPORT,
   );
   await page.goto(`${BASE}/?screenshot=${mode}`, { waitUntil: "networkidle" });
-  await page.waitForSelector(".batch-card", { timeout: 15000 });
-  if (mode === "batch-settings") {
-    await page.waitForSelector(".batch-settings", { timeout: 15000 });
-    // The settings list scrolls inside the dialog; unroll it for the shot.
-    await page.addStyleTag({ content: ".batch-body { max-height: none !important; }" });
-  } else if (mode === "batch-select") {
-    await page.waitForSelector(".media-tile", { timeout: 15000 });
-  } else if (mode === "batch-done") {
-    await page.waitForSelector(".batch-summary-savings", { timeout: 15000 });
-  } else {
+  await page.waitForSelector(".batch-view .media-tile", { timeout: 15000 });
+  if (mode === "batch-progress" || mode === "batch-done") {
+    await page.locator(".batch-view .job").click();
     await page.waitForSelector(".batch-item-list", { timeout: 15000 });
   }
   await page.waitForTimeout(500);
-  await page.locator(".batch-card").screenshot({ path: join(OUT_DIR, filename) });
+  await page.locator(".app-shell").screenshot({ path: join(OUT_DIR, filename) });
 }
 
 async function main() {
