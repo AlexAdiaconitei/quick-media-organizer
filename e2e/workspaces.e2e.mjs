@@ -109,9 +109,9 @@ test("undo does not replace a photo that took the place of the deleted one", asy
   album,
   launch,
 }) => {
-  for (const [locale, message] of [
-    ["en", "there is another file called"],
-    ["es", "hay otro archivo llamado"],
+  for (const [locale, message, gone] of [
+    ["en", "there is another file called", "can no longer be undone"],
+    ["es", "hay otro archivo llamado", "ya no se puede deshacer"],
   ]) {
     const app = await launch(`data-${locale}`, { settings: { locale, first_run_completed: true } });
     await app.openFolder(album);
@@ -136,6 +136,19 @@ test("undo does not replace a photo that took the place of the deleted one", asy
     await rm(item.paths[0]);
     await app.page.keyboard.press("Control+z");
     await expect.poll(async () => (await invoke(app, "get_state")).stats.trashed).toBe(0);
+
+    // The user empties the folder of deleted files: the older undo is next.
+    const original = await readFile(item.paths[0]);
+    const { state } = await invoke(app, "rename_current", { name: `renamed-${locale}` });
+    await invoke(app, "trash_current");
+    await rm(join(album, "_deleted"), { recursive: true });
+    await app.page.keyboard.press("Control+z");
+    await expect(toast).toContainText(gone);
+    await capture(app, `undo-gone-${locale}`);
+    await app.page.keyboard.press("Control+z");
+    await expect.poll(async () => (await invoke(app, "get_state")).stats.renamed).toBe(0);
+    expect(state.stats.renamed).toBe(1);
+    expect(await readFile(item.paths[0])).toEqual(original);
     await app.close();
   }
 });
