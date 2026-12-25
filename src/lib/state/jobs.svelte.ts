@@ -48,6 +48,11 @@ export class Jobs {
   /// was asked for: what it says about them is old.
   #changed = new Set<Set<string>>();
 
+  #setKnown = () => {};
+  /// Settles when the jobs of the last run are on the list, or cannot be. That
+  /// takes as long as opening the last folder does.
+  readonly known = new Promise<void>((resolve) => (this.#setKnown = resolve));
+
   /// Follows the queue until the returned function is called.
   follow(): () => void {
     if (!isTauriAvailable()) return () => {};
@@ -60,7 +65,9 @@ export class Jobs {
     ];
     // Jobs of the last run, or from before the window was reloaded. Asked for
     // once nothing can be missed.
-    void Promise.all(listeners).then(() => this.refresh());
+    void Promise.all(listeners)
+      .then(() => this.refresh())
+      .finally(this.#setKnown);
     return () => {
       for (const listener of listeners) void listener.then((stop) => stop());
     };

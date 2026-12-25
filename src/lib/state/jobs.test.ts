@@ -5,6 +5,7 @@ const backend = vi.hoisted(() => ({
   answers: {} as Record<string, unknown>,
 }));
 
+vi.mock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 vi.mock("../errorReporter", () => ({
   invokeLogged: async (command: string, args?: { jobId?: string }) => {
     backend.calls.push(args?.jobId ? `${command} ${args.jobId}` : command);
@@ -127,6 +128,21 @@ describe("the queue of jobs", () => {
     await app.jobs.retry("a");
     expect(backend.calls).toEqual(["retry_batch_job a", "list_jobs"]);
     expect(app.jobs.find("a")?.waiting_for).toBeUndefined();
+  });
+
+  it("does not say that it knows the jobs of the last run until it does", async () => {
+    vi.stubGlobal("window", { __TAURI_INTERNALS__: {} });
+    backend.answers.list_jobs = [job("old")];
+    let isKnown = false;
+    void app.jobs.known.then(() => (isKnown = true));
+    // Opening the last folder comes first, and can take long.
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(isKnown).toBe(false);
+
+    app.jobs.follow();
+    await app.jobs.known;
+    vi.unstubAllGlobals();
+    expect(app.jobs.running).toBe(true);
   });
 
   it("finds out about jobs it had not seen", async () => {

@@ -181,11 +181,13 @@
       selected = new Set(items.map((item) => item.id));
       step = "settings";
     } else if (jobs.running) {
-      const active = jobs.pending.find((other) => !other.waiting_for);
-      jobId = (active ?? jobs.pending[0]).job_id;
-      step = "run";
+      showPending();
     } else {
       step = "select";
+      // Right after the start, those of the last run may not be here yet.
+      void jobs.known.then(() => {
+        if (open && step === "select" && jobs.running) showPending();
+      });
     }
 
     if (autoStart && selected.size > 0) {
@@ -247,6 +249,12 @@
   /// a folder opened after the app started would never reach the panel.
   /// Folders and files the user added in the panel survive reopening, unless
   /// the editor has moved to a different folder since.
+  function showPending() {
+    const active = jobs.pending.find((other) => !other.waiting_for);
+    jobId = (active ?? jobs.pending[0]).job_id;
+    step = "run";
+  }
+
   async function syncQueueSource() {
     const reseed = shouldReseedQueue({
       hasQueue,

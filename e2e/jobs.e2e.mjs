@@ -193,7 +193,8 @@ for (const [locale, text] of Object.entries(TEXT)) {
 
     const away = join(workDir, "away");
     await expect(() => rename(album, away)).toPass();
-    const { page } = await launch("data");
+    // With the settings that the first run left, not those of the fixture.
+    const { page } = await launch("data", { settings: undefined });
     await page.getByRole("button", { name: text.batch }).first().click();
     await expect(page.locator(".batch-pace")).toHaveText(text.away);
     await expect(page.locator(".batch-progress .option-hint")).toContainText(album);
