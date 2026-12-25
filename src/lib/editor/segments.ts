@@ -50,6 +50,17 @@ export function segmentAt(segments: Segments, ms: number): Segment | undefined {
   return segments.find((s) => ms >= s.startMs && ms < s.endMs);
 }
 
+/// What plays without a jump from a time on: the parts that touch, starting
+/// with the one there or the next one.
+export function stretchFrom(segments: Segments, ms: number): Range | undefined {
+  const index = segments.findIndex((s) => s.endMs > ms);
+  if (index < 0) return undefined;
+  const { startMs } = segments[index];
+  let last = index;
+  while (segments[last + 1]?.startMs === segments[last].endMs) last += 1;
+  return { startMs, endMs: segments[last].endMs };
+}
+
 export function splitAt(segments: Segments, ms: number): Segments {
   const index = segments.findIndex((s) => ms > s.startMs && ms < s.endMs);
   if (index < 0) return segments;

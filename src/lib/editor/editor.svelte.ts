@@ -9,6 +9,7 @@ import {
   restoreAt,
   segmentAt,
   splitAt,
+  stretchFrom,
   type Edge,
   type Range,
   type Segment,
@@ -38,6 +39,9 @@ const SNAP_PX = 7;
 /// Closer than this, keyframes are a texture rather than something to aim at.
 const MIN_KEYFRAME_PX = 28;
 const MAX_RATE = 8;
+/// The player reports about 60 times a second. A cut closer than this may be
+/// over by the next time.
+const LOOK_AHEAD_MS = 25;
 
 /// The state of one video being edited: what is kept, where the playhead is and
 /// which stretch is on screen. Knows nothing about the DOM nor the backend.
@@ -50,6 +54,8 @@ export class TimelineEditor {
   /// Zero while paused, negative backwards.
   rate = $state(0);
   snapping = $state(true);
+  /// Playing only what is kept, as the exported video would.
+  showingResult = $state(false);
   /// What the edge or playhead being dragged is stuck to.
   snap = $state.raw<Snap | null>(null);
   dragging = $state.raw<{ id: number; edge: Edge } | null>(null);
@@ -64,6 +70,15 @@ export class TimelineEditor {
   #player: FramePlayer | null = null;
 
   segments = $derived(this.#draft ?? this.#history.present);
+  /// Without the change being dragged, which may still be dropped.
+  kept = $derived(this.#history.present);
+  /// The whole video stays, in one part.
+  untouched = $derived.by(
+    () =>
+      this.kept.length === 1 &&
+      this.kept[0].startMs === 0 &&
+      this.kept[0].endMs === this.durationMs,
+  );
   selected: Segment | null = $derived(
     this.segments.find((segment) => segment.id === this.#selectedId) ?? null,
   );
@@ -122,17 +137,29 @@ export class TimelineEditor {
     return () => {
       if (this.#player !== player) return;
       this.#player = null;
-      this.rate = 0;
+      this.stopped();
     };
   }
 
   play(rate: number) {
     if (rate > 0 && this.playheadMs >= lastFrameTime(this.durationMs, this.fps)) this.seek(0);
     this.rate = rate;
+    if (rate < 0) this.showingResult = false;
     this.#player?.play(rate);
   }
 
+  /// From the playhead, or from the beginning if nothing is kept after it.
+  playResult() {
+    const [first] = this.segments;
+    if (!first) return;
+    const next = stretchFrom(this.segments, this.playheadMs + LOOK_AHEAD_MS);
+    if (!next || this.playheadMs < next.startMs) this.seek((next ?? first).startMs);
+    this.showingResult = true;
+    this.play(1);
+  }
+
   pause() {
+    this.showingResult = false;
     if (this.rate === 0) return;
     this.rate = 0;
     this.#player?.pause();
@@ -153,6 +180,7 @@ export class TimelineEditor {
   /// Called by the player as it advances.
   playedTo(ms: number) {
     if (this.rate === 0) return;
+    if (this.showingResult && this.#skipRemoved(ms)) return;
     const last = lastFrameTime(this.durationMs, this.fps);
     this.playheadMs = Math.min(last, frameTime(frameAt(ms, this.fps), this.fps));
     this.#view = reveal(this.scale, this.playheadMs);
@@ -162,6 +190,26 @@ export class TimelineEditor {
   /// Called by the player when it stops on its own.
   stopped() {
     this.rate = 0;
+    this.showingResult = false;
+  }
+
+  /// Goes on at the next part when what is kept is about to end.
+  #skipRemoved(ms: number): boolean {
+    const ahead = ms + LOOK_AHEAD_MS * this.rate;
+    const stretch = stretchFrom(this.segments, ms);
+    if (stretch && ms >= stretch.startMs && ahead < stretch.endMs) return false;
+    const next = stretch && ms < stretch.startMs ? stretch : stretchFrom(this.segments, ahead);
+    if (!next) {
+      this.pause();
+      return true;
+    }
+    // Already on its way there.
+    if (next.startMs > ms) {
+      this.playheadMs = toFrame(next.startMs, this.fps);
+      this.#view = reveal(this.scale, this.playheadMs);
+      this.#player?.show(this.playheadMs);
+    }
+    return true;
   }
 
   // --- Playhead -----------------------------------------------------------
@@ -235,6 +283,22 @@ export class TimelineEditor {
     this.#apply(restoreAt(this.segments, ms, this.durationMs));
   }
 
+  removePart(id: number) {
+    this.#apply(removeSegment(this.segments, id));
+    if (this.#selectedId === id) this.#selectedId = null;
+  }
+
+  /// Removes everything else.
+  keepOnly({ startMs, endMs }: Range) {
+    const head = removeRange(this.segments, 0, startMs);
+    this.#apply(removeRange(head, endMs, this.durationMs));
+  }
+
+  startOver() {
+    this.clearMarks();
+    this.#apply(createSegments([{ startMs: 0, endMs: this.durationMs }], this.durationMs));
+  }
+
   join() {
     if (this.selected) this.#apply(joinWithNext(this.segments, this.selected.id));
   }
@@ -302,6 +366,11 @@ export class TimelineEditor {
 
   setEdge(id: number, edge: Edge, ms: number) {
     this.#placeEdge(id, edge, this.#toFrame(ms));
+  }
+
+  /// Moves the end of a part.
+  setLength(id: number, ms: number) {
+    this.setEdge(id, "end", this.#edgeTime(id, "start") + ms);
   }
 
   // --- View ---------------------------------------------------------------
