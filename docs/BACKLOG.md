@@ -593,6 +593,8 @@ Aceptación:
 - [x] axe sin errores graves en Inicio, Revisar, Cuadrícula, Editor y Lote.
 
 #### U2. Documentación y verificación final (M)
+**Estado: integrada en `c9c3ade`.** 509 pruebas de Rust, 451 de frontend, 12 de la línea de tiempo y 85 e2e, tres de ellas con sustitutos de PowerShell (ver V6); 5 se omiten: 4 solo hacen capturas y otra necesita un segundo disco. Con el binario de release de `main` repetí el editor, los clips, los trabajos y las acciones en grupo: 22 pasan y una falló porque la app movía 1.500 archivos antes de que llegase la cancelación; con 5.000 pasa en release y en debug. `pnpm tauri build --no-bundle` y `pnpm smoke:startup` pasan sobre `main`, y `origin/main` sigue en `b2a40d7`. El recorrido con el binario de release lo hizo el worker, con datos generados: primera ejecución, migración desde 0.2.0, partido de 2 h, cinco clips, 5.000 fotos y lote cerrado a mitad. El partido, los clips y las fotos se probaron con un binario anterior de la misma rama; después cambiaron solo pruebas, documentación y capturas. Sin verificar: macOS y Linux, instalador y actualizador, archivos reales de cámara o iPhone, discos de red, extraíbles, FAT o llenos, corte de luz, GPU que no sea NVIDIA y lector de pantalla.
+
 Depende de: todas.
 
 - README en ambos idiomas, `gh-pages/content/docs`, capturas y `CHANGELOG.md`. `safety.mdx`
@@ -603,9 +605,9 @@ Depende de: todas.
 - Informe final con lo no verificado, en particular macOS y Linux.
 
 Aceptación:
-- [ ] Todas las comprobaciones en verde sobre `main`, y `pnpm tauri build --no-bundle` con
+- [x] Todas las comprobaciones en verde sobre `main`, y `pnpm tauri build --no-bundle` con
       `pnpm smoke:startup`.
-- [ ] `git rev-parse origin/main` sigue siendo `b2a40d7`.
+- [x] `git rev-parse origin/main` sigue siendo `b2a40d7`.
 
 ## 6. Orden
 
