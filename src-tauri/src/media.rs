@@ -3,7 +3,7 @@ use crate::path_util::{
     BATCH_TEMP_PREFIX, IGNORED_FOLDER_NAMES, TRIM_TEMP_PREFIX, UNDO_TEMP_PREFIX,
 };
 use chrono::{DateTime, Utc};
-use rayon::prelude::*;
+use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::Read;
@@ -28,7 +28,6 @@ pub fn is_video_extension(ext: &str) -> bool {
 }
 
 /// What one look at an album finds, before opening any file.
-#[cfg_attr(not(test), expect(dead_code))] // Until the opening uses it.
 #[derive(Debug, Default)]
 pub struct Album {
     /// Not sorted.
@@ -39,6 +38,15 @@ pub struct Album {
     pub recursive: bool,
     /// Files below the root that are not in `items`.
     pub subfolder_media: usize,
+}
+
+/// Which files of an album are for review.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Scope {
+    Root,
+    /// The root, unless all there is to review is in the subfolders.
+    RootIfAny,
+    WithSubfolders,
 }
 
 struct FoundFile {
@@ -72,13 +80,15 @@ impl FoundFile {
     }
 }
 
-/// Reads the whole tree once. An album whose media is all in subfolders is
-/// opened with them, whatever `recursive` says.
-#[cfg_attr(not(test), expect(dead_code))] // Until the opening uses it.
-pub fn read_album(root: &Path, recursive: bool) -> Result<Album, String> {
+/// Reads the whole tree, once.
+pub fn read_album(root: &Path, scope: Scope) -> Result<Album, String> {
     let (files, subfolders) = walk(root, usize::MAX)?;
     let below = files.iter().filter(|file| !file.in_root).count();
-    let recursive = recursive || (below > 0 && below == files.len());
+    let recursive = match scope {
+        Scope::Root => false,
+        Scope::RootIfAny => below > 0 && below == files.len(),
+        Scope::WithSubfolders => true,
+    };
     Ok(Album {
         items: group_live_photos(files.into_iter().filter(|file| recursive || file.in_root)),
         subfolders,
@@ -179,17 +189,6 @@ pub mod walks {
     }
 }
 
-pub fn list_subfolders(root: &Path) -> Vec<String> {
-    walk(root, usize::MAX).map_or_else(|_| Vec::new(), |(_, folders)| folders)
-}
-
-/// Media the queue is missing while "include subfolders" is off.
-pub fn count_root_subfolder_media(root: &Path) -> usize {
-    walk(root, usize::MAX).map_or(0, |(files, _)| {
-        files.iter().filter(|file| !file.in_root).count()
-    })
-}
-
 /// The media of a folder that is not being opened as an album.
 pub fn scan_folder(root: &Path, recursive: bool) -> Result<Vec<MediaItem>, String> {
     let (files, _) = walk(root, if recursive { usize::MAX } else { 1 })?;
@@ -214,23 +213,6 @@ pub fn build_media_item_from_paths(paths: &[String]) -> MediaItem {
     build_media_item(&files, kind)
 }
 
-pub fn enrich_exif_dates_for_sort(items: &mut [MediaItem]) {
-    items.par_iter_mut().for_each(|item| {
-        if item.is_video || item.exif_date.is_some() {
-            return;
-        }
-        let primary = PathBuf::from(&item.paths[0]);
-        item.exif_date = read_exif_date_only(&primary);
-    });
-}
-
-pub fn prepare_sorted_items(items: &mut [MediaItem], mode: SortMode) {
-    if mode == SortMode::ExifDate {
-        enrich_exif_dates_for_sort(items);
-    }
-    sort_items(items, mode);
-}
-
 pub fn enrich_item_metadata(item: &mut MediaItem) {
     if item.exif_date.is_some() && item.width.is_some() && item.height.is_some() {
         return;
@@ -253,13 +235,19 @@ pub fn enrich_item_metadata(item: &mut MediaItem) {
     }
 }
 
+/// What else is known about the file goes when it is not the same any more. Its
+/// date stays: it decides the place in the queue.
 pub fn refresh_item_size(item: &mut MediaItem) {
+    let previous = item.size_bytes;
     item.size_bytes = item
         .paths
         .iter()
         .filter_map(|path| fs::metadata(path).ok())
         .map(|meta| meta.len())
         .sum();
+    if item.size_bytes != previous {
+        (item.width, item.height, item.duration_ms) = (None, None, None);
+    }
 }
 
 pub fn diagnose_media_file(path: &Path) -> crate::models::MediaFileDiagnosis {
@@ -427,15 +415,6 @@ struct ExifFields {
     height: Option<u32>,
 }
 
-fn read_exif_date_only(path: &Path) -> Option<String> {
-    let file = fs::File::open(path).ok()?;
-    let exif = exif::Reader::new()
-        .read_from_container(&mut std::io::BufReader::new(file))
-        .ok()?;
-    exif.get_field(exif::Tag::DateTimeOriginal, exif::In::PRIMARY)
-        .map(|field| field.display_value().to_string())
-}
-
 fn read_exif_fields(path: &Path) -> ExifFields {
     let mut exif_date = None;
     let mut width = None;
@@ -469,18 +448,18 @@ fn sort_date(item: &MediaItem) -> Option<&String> {
 }
 
 pub fn sort_items(items: &mut [MediaItem], mode: SortMode) {
-    items.sort_by(|a, b| match mode {
+    items.sort_by(|a, b| compare_items(a, b, mode));
+}
+
+pub fn compare_items(a: &MediaItem, b: &MediaItem, mode: SortMode) -> Ordering {
+    let by_name = || (&a.file_name, &a.id).cmp(&(&b.file_name, &b.id));
+    match mode {
         SortMode::FileName => {
             (a.file_name.to_lowercase(), &a.id).cmp(&(b.file_name.to_lowercase(), &b.id))
         }
-        SortMode::ModifiedDate => a
-            .modified_at
-            .cmp(&b.modified_at)
-            .then_with(|| (&a.file_name, &a.id).cmp(&(&b.file_name, &b.id))),
-        SortMode::ExifDate => sort_date(a)
-            .cmp(&sort_date(b))
-            .then_with(|| (&a.file_name, &a.id).cmp(&(&b.file_name, &b.id))),
-    });
+        SortMode::ModifiedDate => a.modified_at.cmp(&b.modified_at).then_with(by_name),
+        SortMode::ExifDate => sort_date(a).cmp(&sort_date(b)).then_with(by_name),
+    }
 }
 
 #[cfg(test)]
@@ -507,7 +486,7 @@ mod tests {
     #[test]
     fn one_walk_finds_everything_about_an_album() {
         let dir = album(&["a.jpg", "notes.txt", "trip/b.jpg", "trip/day 1/c.mp4"]);
-        let (walks, _, found) = walks::during(|| read_album(dir.path(), false).unwrap());
+        let (walks, _, found) = walks::during(|| read_album(dir.path(), Scope::Root).unwrap());
         assert_eq!(walks, 1);
         assert_eq!(names(&found.items), ["a.jpg"]);
         assert_eq!(found.subfolders, ["trip", "trip/day 1"]);
@@ -517,7 +496,7 @@ mod tests {
     #[test]
     fn an_album_with_everything_in_subfolders_includes_them() {
         let dir = album(&["trip/b.jpg", "trip/c.jpg"]);
-        let (walks, _, found) = walks::during(|| read_album(dir.path(), false).unwrap());
+        let (walks, _, found) = walks::during(|| read_album(dir.path(), Scope::RootIfAny).unwrap());
         assert_eq!(walks, 1);
         assert_eq!(names(&found.items), ["b.jpg", "c.jpg"]);
         assert_eq!((found.recursive, found.subfolder_media), (true, 0));
@@ -531,7 +510,8 @@ mod tests {
             "trip/_deleted/2.jpg",
             ".quick-media-organizer/trim-backups/3.mp4",
         ]);
-        let (_, entries, found) = walks::during(|| read_album(dir.path(), true).unwrap());
+        let (_, entries, found) =
+            walks::during(|| read_album(dir.path(), Scope::WithSubfolders).unwrap());
         assert_eq!(names(&found.items), ["a.jpg"]);
         assert_eq!(found.subfolders, ["trip"]);
         // The root, a.jpg and trip.
@@ -541,7 +521,7 @@ mod tests {
     #[test]
     fn a_folder_that_cannot_be_read_is_an_error() {
         let dir = tempfile::tempdir().unwrap();
-        assert!(read_album(&dir.path().join("gone"), false).is_err());
+        assert!(read_album(&dir.path().join("gone"), Scope::Root).is_err());
         assert!(scan_folder(&dir.path().join("gone"), true).is_err());
     }
 

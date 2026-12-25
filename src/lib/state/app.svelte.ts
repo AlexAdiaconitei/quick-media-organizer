@@ -58,6 +58,7 @@ export class App {
     const settings = await preferences.load();
     // Before asking: from then on notices only arrive as events.
     await listen<StorageNotice>("storage-notice", ({ payload }) => this.#showNotice(payload));
+    await listen("queue-dates-ready", () => void workspace.settleQueue());
     const bootstrap = await invokeLogged<Bootstrap>("get_bootstrap");
     workspace.data = bootstrap.state;
     await notices.refreshErrorLog();

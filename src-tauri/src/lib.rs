@@ -12,8 +12,6 @@ mod commands;
 mod cut;
 #[cfg(test)]
 mod data_loss_tests;
-// The opening of an album does not use most of it yet.
-#[expect(dead_code)]
 mod details;
 mod error_log;
 mod fs_util;
@@ -23,9 +21,9 @@ mod ipc_tests;
 mod media;
 mod metadata;
 mod models;
+#[cfg(test)]
+mod opening_tests;
 mod path_util;
-// The opening of an album does not use it yet.
-#[cfg_attr(not(test), expect(dead_code))]
 mod queue_order;
 mod rename;
 mod shutdown;
@@ -44,6 +42,7 @@ use batch::desktop::JobGate;
 use batch::{BatchRunner, SharedBatchState};
 use capabilities::{CapabilityStore, InstalledFfmpeg};
 use commands::StateQueue;
+use details::AlbumDetails;
 use error_log::{ErrorLog, SharedErrorLog};
 use shutdown::Closing;
 use state::{AppState, SharedState};
@@ -55,6 +54,8 @@ use thumbnails::{FullSizePhotos, Thumbnails};
 
 /// Carries a `storage::Notice` to the window.
 const STORAGE_NOTICE_EVENT: &str = "storage-notice";
+/// The dates of the open album are known: `settle_queue` puts them to use.
+const QUEUE_DATES_EVENT: &str = "queue-dates-ready";
 
 /// Every command the window can call. A macro so the tests drive the same list
 /// on the mock runtime.
@@ -73,6 +74,7 @@ macro_rules! command_handler {
             $crate::commands::workspace::relocate_workspace,
             $crate::commands::workspace::close_workspace,
             $crate::commands::workspace::get_state,
+            $crate::commands::workspace::settle_queue,
             $crate::commands::workspace::dismiss_session_complete,
             $crate::commands::workspace::restart_queue,
             $crate::commands::workspace::set_options,
@@ -139,7 +141,11 @@ fn manage_state<R: Runtime>(
 ) {
     let error_log = ErrorLog::new(&app_data_dir, app_paths::debug_log_dir());
     app.manage(SharedErrorLog::new(error_log));
-    let state = AppState::new(app_data_dir);
+    let window = app.clone();
+    let details = AlbumDetails::new(&cache_dir, move || {
+        let _ = window.emit(QUEUE_DATES_EVENT, ());
+    });
+    let state = AppState::with_details(app_data_dir, details);
     let window = app.clone();
     state.storage.notices.connect(move |notice| {
         commands::log_notice(&window, notice);

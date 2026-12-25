@@ -6,6 +6,7 @@ use crate::cut;
 use crate::media::is_video_extension;
 use crate::models::MediaItem;
 use crate::thumbnails::heif;
+use crate::video::find_binary;
 use chrono::{DateTime, Local};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -16,7 +17,8 @@ use std::hash::{Hash, Hasher};
 use std::io::{BufReader, Seek};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::Mutex;
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
 
 /// Each video starts a process, which must not compete with the one playing.
 const VIDEO_READERS: usize = 2;
@@ -135,7 +137,7 @@ fn local_capture_date(date: &str) -> Option<String> {
 
 /// Everything known about an album, by file. An entry only counts while the
 /// file has the size and date it had.
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct KnownDetails(HashMap<String, Entry>);
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -146,25 +148,6 @@ struct Entry {
 }
 
 impl KnownDetails {
-    pub fn from_items(items: &[MediaItem]) -> Self {
-        let has_details = |item: &&MediaItem| item.width.is_some() || item.exif_date.is_some();
-        Self(
-            items
-                .iter()
-                .filter(has_details)
-                .map(|item| {
-                    let details = MediaDetails {
-                        captured_at: item.exif_date.clone(),
-                        width: item.width,
-                        height: item.height,
-                        duration_ms: item.duration_ms,
-                    };
-                    (item.id.clone(), Entry::new(item, details))
-                })
-                .collect(),
-        )
-    }
-
     /// Fills in what is known and returns whether that was everything.
     pub fn apply_to(&self, items: &mut [MediaItem]) -> bool {
         let mut complete = true;
@@ -184,38 +167,70 @@ impl KnownDetails {
             .map(|entry| &entry.details)
     }
 
-    /// Opens the files of `items` that are not known yet, photos first because
-    /// they are quick. `None` when cancelled.
-    pub fn read_missing(&mut self, items: &[MediaItem], cancel: &AtomicBool) -> Option<()> {
-        let missing = items.iter().filter(|item| self.get(item).is_none());
-        let (videos, photos): (Vec<_>, Vec<_>) = missing.partition(|item| item.is_video);
-        let read = |item: &MediaItem| {
-            if cancel.load(Ordering::Relaxed) {
-                return None;
-            }
-            let details = MediaDetails::read(Path::new(&item.paths[0]));
-            Some((item.id.clone(), Entry::new(item, details)))
-        };
+    /// Files renamed by the app are still the same.
+    pub fn rename(&mut self, old: &str, new: &str) {
+        if let Some(entry) = self.0.remove(old) {
+            self.0.insert(new.to_string(), entry);
+        }
+    }
 
-        let mut found: Vec<_> = photos.into_par_iter().filter_map(read).collect();
+    pub fn add(&mut self, others: Self) {
+        self.0.extend(others.0);
+    }
+
+    pub fn captured_at(&self, id: &str) -> Option<String> {
+        self.0.get(id)?.details.captured_at.clone()
+    }
+
+    fn read_photos(&mut self, items: &[MediaItem], cancel: &AtomicBool) {
+        let found: Vec<_> = items
+            .par_iter()
+            .filter(|item| !item.is_video && self.get(item).is_none())
+            .filter_map(|item| read_entry(item, cancel))
+            .collect();
+        self.0.extend(found);
+    }
+
+    fn read_videos(&mut self, items: &[MediaItem], cancel: &AtomicBool) {
+        let videos: Vec<_> = items
+            .iter()
+            .filter(|item| item.is_video && self.get(item).is_none())
+            .collect();
+        // Nothing would be found out, and it must not be remembered as such.
+        if videos.is_empty() || find_binary("ffprobe").is_err() {
+            return;
+        }
         let next = AtomicUsize::new(0);
-        let from_videos = Mutex::new(Vec::new());
+        let found = Mutex::new(Vec::new());
         std::thread::scope(|scope| {
             for _ in 0..VIDEO_READERS.min(videos.len()) {
                 scope.spawn(|| {
                     while let Some(video) = videos.get(next.fetch_add(1, Ordering::Relaxed)) {
-                        let entry = read(video);
-                        if let Ok(mut entries) = from_videos.lock() {
-                            entries.extend(entry);
-                        }
+                        let entry = read_entry(video, cancel);
+                        found
+                            .lock()
+                            .unwrap_or_else(PoisonError::into_inner)
+                            .extend(entry);
                     }
                 });
             }
         });
-        found.extend(from_videos.into_inner().unwrap_or_default());
-        self.0.extend(found);
-        (!cancel.load(Ordering::Relaxed)).then_some(())
+        self.0
+            .extend(found.into_inner().unwrap_or_else(PoisonError::into_inner));
     }
+}
+
+/// `None` when nobody wants it any more, or the file was moved meanwhile.
+fn read_entry(item: &MediaItem, cancel: &AtomicBool) -> Option<(String, Entry)> {
+    let path = Path::new(&item.paths[0]);
+    if cancel.load(Ordering::Relaxed) {
+        return None;
+    }
+    let details = MediaDetails::read(path);
+    if details == MediaDetails::default() && !path.exists() {
+        return None;
+    }
+    Some((item.id.clone(), Entry::new(item, details)))
 }
 
 impl Entry {
@@ -228,10 +243,149 @@ impl Entry {
     }
 }
 
+/// Reads the details of albums in the background.
+#[derive(Default)]
+pub struct AlbumDetails {
+    cache: Option<DetailsCache>,
+    on_ready: Option<Box<dyn Fn() + Send + Sync>>,
+    /// Lets a test act while the details are on their way.
+    #[cfg(test)]
+    pub gate: Arc<std::sync::RwLock<()>>,
+}
+
+impl AlbumDetails {
+    /// `on_ready` runs when a [`Reading`] nobody waits for has finished.
+    pub fn new(cache_dir: &Path, on_ready: impl Fn() + Send + Sync + 'static) -> Self {
+        Self {
+            cache: Some(DetailsCache::new(cache_dir)),
+            on_ready: Some(Box::new(on_ready)),
+            #[cfg(test)]
+            gate: Arc::default(),
+        }
+    }
+
+    pub fn load(&self, album: &Path) -> KnownDetails {
+        let cache = self.cache.as_ref();
+        cache.map_or_else(KnownDetails::default, |cache| cache.load(album))
+    }
+
+    /// Opens the files of `items` that are not in `known`.
+    pub fn read(
+        self: &Arc<Self>,
+        album: &Path,
+        items: Vec<MediaItem>,
+        mut known: KnownDetails,
+    ) -> Reading {
+        let shared = Arc::new(Shared::default());
+        let reading = Reading {
+            shared: Arc::clone(&shared),
+            renamed: Vec::new(),
+        };
+        let (service, album) = (Arc::clone(self), album.to_path_buf());
+        std::thread::spawn(move || {
+            #[cfg(test)]
+            drop(service.gate.read());
+            // Photos first: they are quick, and most of the album.
+            known.read_photos(&items, &shared.cancelled);
+            if items.iter().any(|item| item.is_video) {
+                shared.lock().found = Some(known.clone());
+                known.read_videos(&items, &shared.cancelled);
+            }
+            // Also when cancelled, to go on from here the next time.
+            if let Some(cache) = &service.cache {
+                cache.save(&album, &known, &items);
+            }
+            let mut progress = shared.lock();
+            progress.found = Some(known);
+            progress.finished = true;
+            let is_expected = progress.has_waiter;
+            drop(progress);
+            shared.changed.notify_all();
+            if let Some(on_ready) = &service.on_ready {
+                if !is_expected && !shared.cancelled.load(Ordering::Relaxed) {
+                    on_ready();
+                }
+            }
+        });
+        reading
+    }
+}
+
+/// The details of an album on their way. Dropping it stops them.
+pub struct Reading {
+    shared: Arc<Shared>,
+    /// Files that changed name since it started, in order.
+    renamed: Vec<(String, String)>,
+}
+
+#[derive(Default)]
+struct Shared {
+    cancelled: AtomicBool,
+    progress: Mutex<Progress>,
+    changed: Condvar,
+}
+
+#[derive(Default)]
+struct Progress {
+    found: Option<KnownDetails>,
+    finished: bool,
+    has_waiter: bool,
+}
+
+impl Shared {
+    fn lock(&self) -> MutexGuard<'_, Progress> {
+        self.progress.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+impl Reading {
+    /// Waits for the end, but not longer than `limit`. Returns what there is
+    /// and whether it is everything. If it is not, `on_ready` will tell.
+    pub fn wait(&self, limit: Duration) -> (KnownDetails, bool) {
+        let deadline = Instant::now() + limit;
+        let mut progress = self.shared.lock();
+        progress.has_waiter = true;
+        while !progress.finished {
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                break;
+            }
+            let woken = self.shared.changed.wait_timeout(progress, left);
+            progress = woken.unwrap_or_else(PoisonError::into_inner).0;
+        }
+        progress.has_waiter = false;
+        (
+            progress.found.clone().unwrap_or_default(),
+            progress.finished,
+        )
+    }
+
+    pub fn finished(&self) -> Option<KnownDetails> {
+        let progress = self.shared.lock();
+        let mut found = progress.found.clone().filter(|_| progress.finished)?;
+        for (old, new) in &self.renamed {
+            found.rename(old, new);
+        }
+        Some(found)
+    }
+
+    pub fn rename(&mut self, old: &str, new: &str) {
+        self.renamed.push((old.to_string(), new.to_string()));
+    }
+}
+
+impl Drop for Reading {
+    fn drop(&mut self) {
+        self.shared.cancelled.store(true, Ordering::Relaxed);
+    }
+}
+
 /// [`KnownDetails`] on disk, a file per album. Losing one only costs reading
 /// the album again.
 pub struct DetailsCache {
     dir: PathBuf,
+    /// An album left and opened again has two readings for a moment.
+    writing: Mutex<()>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -244,6 +398,7 @@ impl DetailsCache {
     pub fn new(cache_dir: &Path) -> Self {
         Self {
             dir: cache_dir.join("details"),
+            writing: Mutex::new(()),
         }
     }
 
@@ -274,6 +429,7 @@ impl DetailsCache {
     }
 
     fn write(&self, file: &Path, saved: &Saved) -> std::io::Result<()> {
+        let _turn = self.writing.lock().unwrap_or_else(PoisonError::into_inner);
         fs::create_dir_all(&self.dir)?;
         let partial = file.with_extension(format!("{}.part", std::process::id()));
         fs::write(&partial, serde_json::to_vec(saved)?)?;
@@ -404,7 +560,7 @@ mod tests {
         let mut items = scan_folder(&album, false).unwrap();
         let mut known = cache.load(&album);
         assert!(!known.apply_to(&mut items));
-        known.read_missing(&items, &wanted).unwrap();
+        known.read_photos(&items, &wanted);
         assert!(known.apply_to(&mut items));
         cache.save(&album, &known, &items);
 
@@ -423,7 +579,41 @@ mod tests {
         write_photo(&dir.path().join("a.jpg"), 1);
         let items = scan_folder(dir.path(), false).unwrap();
         let mut known = KnownDetails::default();
-        assert_eq!(known.read_missing(&items, &AtomicBool::new(true)), None);
+        known.read_photos(&items, &AtomicBool::new(true));
         assert!(known.0.is_empty());
+    }
+
+    #[test]
+    fn who_waits_gets_the_details_and_who_does_not_is_told() {
+        let dir = tempfile::tempdir().unwrap();
+        write_photo(&dir.path().join("a.jpg"), 1);
+        let mut items = scan_folder(dir.path(), false).unwrap();
+        let (told, ready) = std::sync::mpsc::channel();
+        let details = Arc::new(AlbumDetails::new(&dir.path().join("cache"), move || {
+            let _ = told.send(());
+        }));
+
+        let reading = details.read(dir.path(), items.clone(), KnownDetails::default());
+        let (_, is_everything) = reading.wait(Duration::ZERO);
+        if !is_everything {
+            ready.recv_timeout(Duration::from_secs(10)).unwrap();
+        }
+        assert!(reading.finished().unwrap().apply_to(&mut items));
+
+        let reading = details.read(dir.path(), items.clone(), KnownDetails::default());
+        let (found, is_everything) = reading.wait(Duration::from_secs(10));
+        assert!(is_everything && found.apply_to(&mut items));
+    }
+
+    #[test]
+    fn a_file_renamed_while_it_is_read_keeps_its_details() {
+        let dir = tempfile::tempdir().unwrap();
+        write_photo(&dir.path().join("a.jpg"), 1);
+        let items = scan_folder(dir.path(), false).unwrap();
+        let details = Arc::new(AlbumDetails::default());
+        let mut reading = details.read(dir.path(), items.clone(), KnownDetails::default());
+        reading.wait(Duration::from_secs(10));
+        reading.rename(&items[0].id, "b.jpg");
+        assert!(reading.finished().unwrap().captured_at("b.jpg").is_some());
     }
 }

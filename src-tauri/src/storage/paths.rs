@@ -130,6 +130,12 @@ fn map_paths(session: &SessionData, map: impl Fn(&str) -> String) -> SessionData
     let mut mapped = session.clone();
     mapped.current_item_paths = list(&session.current_item_paths);
     mapped.processed_paths = list(&session.processed_paths);
+    if let Some(order) = &mut mapped.queue_order {
+        order.seen = list(&order.seen);
+        if let Some(resumed) = &mut order.resumed_at {
+            resumed.path = map(&resumed.path);
+        }
+    }
     // Keys are "<folder>|<base name>", and a base name cannot contain "|".
     mapped.counter_map = session
         .counter_map

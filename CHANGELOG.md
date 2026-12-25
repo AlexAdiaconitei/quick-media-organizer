@@ -29,8 +29,12 @@ entries out of `Unreleased` and into a `## [x.y.z]` section.
 - The batch grid shows thumbnails of photos, HEIC files and videos, made in the
   background, instead of loading every original. Albums with thousands of files
   scroll smoothly.
-- Opening a folder is faster, and no longer goes into `_deleted/` or the app's own
-  folders.
+- Opening a folder goes through it once, without entering `_deleted/` or the app's
+  own folders, and shows the first file without waiting for the dates of all of
+  them. If they take longer, the rest of the queue is sorted when they arrive: the
+  file on screen stays, and nothing is skipped.
+- Videos are sorted by the date they were recorded instead of the one they were
+  modified.
 - Queue position and undo history are now kept with the app's own data instead
   of a `.quick-media-organizer` folder inside each album. Existing sessions are
   moved the first time each folder is opened. Only `_deleted` and the backups

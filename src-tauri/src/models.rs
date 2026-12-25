@@ -1,4 +1,5 @@
 use crate::cut::Fingerprint;
+use crate::queue_order::QueueOrder;
 use crate::storage::Identity;
 use serde::{Deserialize, Serialize};
 
@@ -311,4 +312,7 @@ pub struct SessionData {
     pub stats: SessionStats,
     #[serde(default)]
     pub processed_paths: Vec<String>,
+    /// `None` in what older versions saved, whose videos went by another date.
+    #[serde(default)]
+    pub queue_order: Option<QueueOrder>,
 }

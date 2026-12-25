@@ -121,3 +121,23 @@ describe("quick key presses", () => {
     expect(app.workspace.data.current_index).toBe(11);
   });
 });
+
+describe("the dates of the album arriving", () => {
+  it("waits for the action on its way and keeps what is being typed", async () => {
+    app.workspace.renameValue = "beach";
+    void app.workspace.skip(1);
+    void app.workspace.settleQueue();
+    await settle();
+    expect(commands()).toEqual(["skip_current"]);
+
+    backend.pending.pop()?.answer(at(11));
+    await settle();
+    expect(commands()).toEqual(["settle_queue"]);
+    app.workspace.renameValue = "sea";
+    backend.pending.pop()?.answer(at(4));
+    await settle();
+
+    expect(app.workspace.data.current_index).toBe(4);
+    expect(app.workspace.renameValue).toBe("sea");
+  });
+});
