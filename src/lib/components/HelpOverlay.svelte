@@ -39,6 +39,7 @@
         {/each}
       </div>
       <p>{t(locale, "home.helpKeys")}</p>
+      <p>{t(locale, "grid.helpKeys")}</p>
       <p>{t(locale, "editor.helpKeys")}</p>
       <p>{t(locale, "help.faqDeleted")}</p>
       <p>{t(locale, "help.faqDates")}</p>

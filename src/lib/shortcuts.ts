@@ -14,7 +14,7 @@ export function altLabel(key: string): string {
   return isMacPlatform() ? `⌥${key}` : `Alt+${key}`;
 }
 
-export function hasModifier(event: KeyboardEvent): boolean {
+export function hasModifier(event: Pick<KeyboardEvent, "metaKey" | "ctrlKey">): boolean {
   return event.metaKey || event.ctrlKey;
 }
 

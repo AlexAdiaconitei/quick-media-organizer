@@ -2,19 +2,20 @@
   import { format, t } from "../i18n";
   import { getApp } from "../state/app.svelte";
 
-  const { preferences, workspace } = getApp();
+  const app = getApp();
+  const { preferences, workspace } = app;
 
   const locale = $derived(preferences.locale);
   const armedFolder = $derived(workspace.data.armed_folder);
 </script>
 
-{#if armedFolder && workspace.ready}
+{#if armedFolder && app.reviewing}
   <div class="armed-banner" title={armedFolder}>
     {format(locale, "armedBanner", { folder: armedFolder })}
   </div>
 {/if}
 
-{#if workspace.resumeBanner && workspace.ready}
+{#if workspace.resumeBanner && app.reviewing}
   <div class="resume-banner">
     <span>
       {format(locale, "sessionResumeBanner", {

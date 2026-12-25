@@ -18,6 +18,13 @@ export interface MediaItem {
   duration_ms?: number | null;
 }
 
+/// Answer of `list_queue_items`.
+export interface QueueItems {
+  items: MediaItem[];
+  /// `id` of the ones already dealt with.
+  processed: string[];
+}
+
 /// What the backend only knows after opening the file.
 export interface MediaDetails {
   captured_at: string | null;
