@@ -19,16 +19,15 @@ entries out of `Unreleased` and into a `## [x.y.z]` section.
   including the name field.
 - HEIC and TIFF photos are now shown on Windows, through a JPEG copy in the cache
   folder. It needs FFmpeg; the original is not touched.
-- Videos now show their capture date, dimensions and length, and are sorted by
-  that date instead of the one they were modified.
+- Videos now show their capture date, dimensions and length.
 
 ### Changed
 
 - The batch grid shows thumbnails of photos, HEIC files and videos, made in the
   background, instead of loading every original. Albums with thousands of files
   scroll smoothly.
-- Opening a folder goes through it once, without entering `_deleted/` or the
-  app's own folders.
+- Opening a folder is faster, and no longer goes into `_deleted/` or the app's own
+  folders.
 - The window no longer freezes while a folder is scanned, a video is trimmed or
   previewed, or FFmpeg is checked.
 - Starting the app no longer runs test encodes. Video encoders are checked the
@@ -62,6 +61,8 @@ entries out of `Unreleased` and into a `## [x.y.z]` section.
   on Windows, the creation date of the file.
 - Undoing a trim never deletes a trimmed video that was edited afterwards, nor
   another file that took the name of the original: it stays under a free name.
+- Videos whose sound starts late, and videos already trimmed on a phone, are no
+  longer refused, and what was hidden at their end does not come back.
 - Trimming a video that another program has open is refused right away, with an
   explanation.
 - A video preview interrupted halfway is no longer reused as if it were
