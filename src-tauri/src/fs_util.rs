@@ -34,17 +34,22 @@ pub fn copy_file_preserve(from: &Path, to: &Path) -> io::Result<u64> {
         let _ = remove_file(to);
         return Err(error);
     }
+    #[cfg(test)]
+    steps::taken(to);
     Ok(copied)
 }
 
 /// Read-only files too, which Windows refuses to delete.
 pub fn remove_file(path: &Path) -> io::Result<()> {
-    match fs::remove_file(path) {
+    let removed = match fs::remove_file(path) {
         Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
             with_write_access(path, |path| fs::remove_file(path))
         }
         result => result,
-    }
+    };
+    #[cfg(test)]
+    steps::taken(path);
+    removed
 }
 
 /// Windows does not let anyone date or delete a read-only file. Elsewhere that
@@ -109,8 +114,15 @@ fn move_to_another_disk(from: &Path, to: &Path) -> io::Result<()> {
 /// A rename within a volume. `fs::rename` replaces the destination on every
 /// system. This one fails with `AlreadyExists`, and the system checks and moves
 /// in a single step.
-#[cfg(windows)]
 pub fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
+    let renamed = rename_if_free(from, to);
+    #[cfg(test)]
+    steps::taken(to);
+    renamed
+}
+
+#[cfg(windows)]
+fn rename_if_free(from: &Path, to: &Path) -> io::Result<()> {
     use windows_sys::Win32::Storage::FileSystem::MoveFileExW;
 
     let (from, to) = (wide_path(from)?, wide_path(to)?);
@@ -122,7 +134,7 @@ pub fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
 }
 
 #[cfg(not(windows))]
-pub fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
+fn rename_if_free(from: &Path, to: &Path) -> io::Result<()> {
     rename_by_linking(from, to)
 }
 
@@ -242,6 +254,42 @@ fn is_cross_device(err: &io::Error) -> bool {
     #[cfg(not(windows))]
     {
         matches!(err.raw_os_error(), Some(18) | Some(152))
+    }
+}
+
+/// Lets a test look at the disk after each change, which is where the app can
+/// be killed.
+#[cfg(test)]
+pub mod steps {
+    use std::path::{Path, PathBuf};
+    use std::sync::{Arc, Mutex};
+
+    type Look = Arc<dyn Fn() + Send + Sync>;
+    static WATCHED: Mutex<Vec<(PathBuf, Look)>> = Mutex::new(Vec::new());
+
+    /// Lasts until it is dropped.
+    pub struct Watch(PathBuf);
+
+    pub fn watch(folder: &Path, look: impl Fn() + Send + Sync + 'static) -> Watch {
+        let entry = (folder.to_path_buf(), Arc::new(look) as Look);
+        WATCHED.lock().unwrap().push(entry);
+        Watch(folder.to_path_buf())
+    }
+
+    impl Drop for Watch {
+        fn drop(&mut self) {
+            WATCHED.lock().unwrap().retain(|(path, _)| *path != self.0);
+        }
+    }
+
+    pub fn taken(changed: &Path) {
+        let watched = WATCHED.lock().unwrap();
+        let mut found = watched.iter().filter(|(path, _)| changed.starts_with(path));
+        let look = found.next().map(|(_, look)| Arc::clone(look));
+        drop(watched);
+        if let Some(look) = look {
+            look();
+        }
     }
 }
 
