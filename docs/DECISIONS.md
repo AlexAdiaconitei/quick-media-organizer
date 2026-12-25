@@ -163,3 +163,33 @@ Tarea: S1 · Commit: 8fa4ac5 · Revisar: no
 Motivo: se perdería la versión nueva. Ese archivo falla y se queda como está.
 Descartado: reemplazarlo igualmente.
 Para cambiarlo: `src-tauri/src/batch/runner.rs`, `finalize_output`.
+
+## 25. El álbum se enseña antes de conocer todas las fechas
+Tarea: O1 · Commit: d6f35a7 · Revisar: sí
+Motivo: leer la fecha de cada foto y vídeo puede tardar segundos. Se espera como mucho 400 ms; después se ordena por fecha de modificación y se reordena al llegar las de captura. El archivo en pantalla no cambia y lo no visto nunca queda detrás.
+Descartado: esperar a tenerlas todas; no reordenar hasta la siguiente apertura.
+Para cambiarlo: `DETAILS_WAIT` en `src-tauri/src/workspaces.rs`; el orden, en `src-tauri/src/queue_order.rs`.
+
+## 26. Los vídeos se ordenan por su fecha de grabación
+Tarea: O1 · Commit: d6f35a7 · Revisar: sí
+Motivo: antes iban por la de modificación y se mezclaban mal con las fotos. En un álbum empezado con 0.2.0, lo ya visto se calcula con el orden antiguo y lo que cambia de sitio se sigue ofreciendo.
+Descartado: mantener la fecha de modificación.
+Para cambiarlo: `read_video` en `src-tauri/src/details.rs`.
+
+## 27. Miniaturas, copias para ver HEIC/TIFF y fechas leídas se guardan en la caché
+Tarea: O1 · Commit: d6f35a7 · Revisar: no
+Motivo: WebView2 no enseña HEIC ni con las extensiones de Windows, y rehacerlas en cada apertura es lento. Miniaturas hasta 500 MB y fotos grandes hasta 1 GB; se borra lo menos usado. Todo se puede borrar sin perder nada.
+Descartado: guardarlas en el álbum.
+Para cambiarlo: los límites en `src-tauri/src/thumbnails/mod.rs`.
+
+## 28. Una foto convertida lleva la orientación que tienen sus píxeles
+Tarea: O1 · Commit: d6f35a7 · Revisar: sí
+Motivo: ffmpeg ya gira la foto y el EXIF copiado la hacía girar otra vez. Las fotos convertidas con versiones anteriores no se corrigen solas.
+Descartado: buscar y arreglar las ya convertidas, porque sería tocar archivos sin pedirlo.
+Para cambiarlo: `describe_converted` en `src-tauri/src/metadata.rs`.
+
+## 29. Un HEIC del que ffmpeg solo saca un trozo falla en vez de convertirse
+Tarea: O1 · Commit: d6f35a7 · Revisar: no
+Motivo: algunas versiones de ffmpeg convierten una sola pieza y dicen que ha ido bien; al reemplazar se perdería la foto. El original se queda como está.
+Descartado: aceptar el resultado con un aviso.
+Para cambiarlo: `check_whole_photo` en `src-tauri/src/video.rs`.
