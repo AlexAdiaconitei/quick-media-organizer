@@ -22,13 +22,15 @@ export class Notices {
   errorLogCount = $state(0);
   errorLogPath = $state("logs/app-errors.jsonl");
 
+  #hiding: ReturnType<typeof setTimeout> | undefined;
+
   show(message: string, error = false, duration = 2200) {
     this.message = message;
     this.isError = error;
+    // The one of a message shown before would cut this one short.
+    clearTimeout(this.#hiding);
     if (duration <= 0) return;
-    setTimeout(() => {
-      if (this.message === message) this.message = "";
-    }, duration);
+    this.#hiding = setTimeout(this.dismiss, duration);
   }
 
   fail(error: unknown, duration = 8000) {
