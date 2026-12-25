@@ -20,14 +20,10 @@
 
   const exporting = $derived(editing.export);
   const replaces = $derived(exporting.destination === "replace");
-  const backups = $derived.by(() => {
-    const [name, separator] = [editing.name, editing.path.at(-editing.name.length - 1) ?? "/"];
-    const folder = editing.path.slice(0, -name.length);
-    return [folder + ".quick-media-organizer", "batch-backups", ""].join(separator);
-  });
   const ready = $derived(
     !exporting.running &&
-      (replaces || exporting.name.trim() !== "") &&
+      // Nothing is replaced without saying where the original goes.
+      (replaces ? !!exporting.backupFolder : exporting.name.trim() !== "") &&
       (exporting.destination !== "folder" || !!exporting.folder),
   );
   const presets = $derived(
@@ -79,7 +75,10 @@
       return;
     }
     notices.confirm = {
-      message: format(locale, "editor.confirmReplace", { name: editing.name, path: backups }),
+      message: format(locale, "editor.confirmReplace", {
+        name: editing.name,
+        path: exporting.backupFolder ?? "",
+      }),
       confirmLabel: t(locale, "editor.confirmReplaceYes"),
       onConfirm: () => {
         notices.confirm = null;
@@ -145,9 +144,9 @@
                 </button>
                 <p class="option-hint">{exporting.folder ?? t(locale, "editor.noFolder")}</p>
               </div>
-            {:else if replaces}
+            {:else if replaces && exporting.backupFolder}
               <p class="option-hint indented">
-                {format(locale, "editor.replaceHint", { path: backups })}
+                {format(locale, "editor.replaceHint", { path: exporting.backupFolder })}
               </p>
             {/if}
           </fieldset>

@@ -412,6 +412,53 @@ fn a_cut_that_replaces_its_video_can_be_undone() {
 }
 
 #[test]
+fn originals_are_kept_where_the_user_was_told() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir_all(dir.path().join("album/trip")).unwrap();
+    let names = ["a.jpg", "trip/b.jpg", "trip/c.mp4", "../loose.mp4"];
+    let (album, files) = album(dir.path(), &names);
+    let loose = dir.path().join("loose.mp4");
+    let bench = Bench::open(&dir.path().join("data"), &album);
+    let told = |kind: &str, paths: &[&Path]| -> Vec<PathBuf> {
+        let args = json!({ "kind": kind, "paths": paths });
+        let folders = bench.ok("get_backup_folders", args);
+        let folders = folders.as_array().unwrap().iter();
+        folders
+            .map(|folder| folder.as_str().unwrap().into())
+            .collect()
+    };
+    let content = |file: &Path| fs::read(file).unwrap();
+    let kept = |folder: &Path| -> Vec<Vec<u8>> {
+        let files = fs::read_dir(folder).unwrap();
+        files.map(|file| content(&file.unwrap().path())).collect()
+    };
+
+    for (video, home) in [(&files[2], &album), (&loose, &dir.path().to_path_buf())] {
+        let original = content(video);
+        let folders = told("cut", &[video]);
+        assert_eq!(folders.len(), 1);
+        assert!(folders[0].starts_with(home.join(".quick-media-organizer")));
+        let job = bench.cut(video, replace_with_cut());
+        bench.wait_for_start();
+        bench.release();
+        bench.wait_for_end(&job);
+        assert!(kept(&folders[0]).contains(&original), "{}", video.display());
+    }
+
+    let photos = [files[0].as_path(), files[1].as_path()];
+    let originals = photos.map(content);
+    let folders = told("convert", &[photos[0], photos[1], photos[1]]);
+    assert_eq!(folders.len(), 2);
+    let job = bench.convert(&photos, replace());
+    bench.release();
+    bench.release();
+    bench.wait_for_end(&job);
+    for (folder, original) in folders.iter().zip(&originals) {
+        assert_eq!(&kept(folder), std::slice::from_ref(original));
+    }
+}
+
+#[test]
 fn an_interrupted_cut_starts_over_and_the_queue_goes_on() {
     let dir = tempfile::tempdir().unwrap();
     let data = dir.path().join("data");

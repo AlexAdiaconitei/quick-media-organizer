@@ -19,8 +19,8 @@ use super::checkpoint::{BatchCheckpoint, CheckpointStore, SAVE_FAILED};
 use super::cutting;
 use super::queue::{unknown, Job, JobQueue};
 use super::runner::{
-    cancel_rest, fail_job, new_job_status, plan_items_with_capabilities, run_job, BatchEvents,
-    FfmpegEncoder, ItemPlan, MediaEncoder, PlannedItem,
+    self, cancel_rest, fail_job, new_job_status, plan_items_with_capabilities, run_job,
+    BatchEvents, FfmpegEncoder, ItemPlan, MediaEncoder, PlannedItem,
 };
 use super::video_backend::resolve_video_encoding;
 use super::{
@@ -431,6 +431,27 @@ pub fn start_cut<R: Runtime>(
         ..new_job_status(job_id, statuses(&planned), output_dir, replaces)
     };
     add_job(app, status, one_at_a_time(), planned, claims)
+}
+
+/// Where a job that replaces `paths` would keep their originals, each folder
+/// once, so that the user can be told before starting it.
+pub fn backup_folders<R: Runtime>(
+    app: &AppHandle<R>,
+    kind: JobKind,
+    paths: &[String],
+) -> Result<Vec<String>, String> {
+    let (_, album) = open_workspace(app)?;
+    let album = album.as_deref().map(Path::new);
+    let mut known = HashSet::new();
+    Ok(paths
+        .iter()
+        .map(|path| match kind {
+            JobKind::Cut => cutting::backup_dir(Path::new(path), album),
+            JobKind::Convert => runner::backup_dir(Path::new(path)),
+        })
+        .filter(|folder| known.insert(folder.clone()))
+        .map(|folder| folder.to_string_lossy().into_owned())
+        .collect())
 }
 
 /// Where a job that starts now is recorded when it ends, whatever is open by

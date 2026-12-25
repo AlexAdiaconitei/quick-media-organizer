@@ -228,6 +228,10 @@ fn commands_that_touch_disk_or_spawn_processes_leave_the_main_thread() {
             "describe_media_paths",
             json!({ "paths": [album.join("a.jpg")] }),
         ),
+        (
+            "get_backup_folders",
+            json!({ "kind": "cut", "paths": [missing] }),
+        ),
         ("get_batch_presets", json!({})),
         ("delete_batch_preset", json!({ "id": "none" })),
         ("get_last_batch_settings", json!({})),

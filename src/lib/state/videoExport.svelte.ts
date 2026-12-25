@@ -1,4 +1,4 @@
-import { builtInPresetsFor, estimateBatch, defaultBatchSettings } from "../batch";
+import { backupFolders, builtInPresetsFor, estimateBatch, defaultBatchSettings } from "../batch";
 import { joinTouching } from "../editor/fastCut";
 import { invokeLogged } from "../errorReporter";
 import type {
@@ -26,6 +26,8 @@ export class VideoExport {
   presetId = $state("builtin-balanced");
   /// Saved by the user in the batch panel.
   savedPresets = $state.raw<BatchPreset[]>([]);
+  /// Where the original goes if it is replaced. Null while it is not known.
+  backupFolder = $state<string | null>(null);
   starting = $state(false);
   /// Why it could not start, as a message key or as it came.
   error = $state<string | null>(null);
@@ -78,11 +80,21 @@ export class VideoExport {
     this.error = null;
     this.open = true;
     this.estimate();
+    void this.#findBackupFolder();
     invokeLogged<BatchPreset[]>("get_batch_presets")
       .then((presets) => (this.savedPresets = presets))
       // The ones that come with the app are enough.
       .catch(() => {});
   };
+
+  async #findBackupFolder() {
+    this.backupFolder = null;
+    try {
+      [this.backupFolder] = await backupFolders("cut", [this.#editing.path]);
+    } catch (error) {
+      this.error = String(error);
+    }
+  }
 
   close = () => {
     this.open = false;

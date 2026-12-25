@@ -12,6 +12,11 @@ import type {
   MediaItem,
 } from "./types";
 
+/// Where the originals would be kept if a job replaced them.
+export function backupFolders(kind: BatchJobStatus["kind"], paths: string[]): Promise<string[]> {
+  return invokeLogged<string[]>("get_backup_folders", { kind, paths });
+}
+
 /// False in a plain browser (`pnpm dev` without the Tauri shell): there is no
 /// IPC bridge, so invoke/listen would throw on every call.
 export function isTauriAvailable(): boolean {

@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { createReadStream } from "node:fs";
@@ -350,6 +350,76 @@ test("offers the exact cut in place, and replaces the original only when told tw
   await expect(page.getByText("Aquí están tus cortes de la última vez.")).toBeVisible();
 });
 
+for (const place of ["a subfolder of the album", "no album"]) {
+  test(`keeps the original where the dialog said, from ${place}`, async ({ workDir, launch }) => {
+    const album = join(workDir, "album");
+    const folder = join(album, "trip");
+    await mkdir(folder, { recursive: true });
+    const video = join(folder, "match.mp4");
+    await makeMatch(video, 30);
+    const original = await hash(video);
+
+    const inAlbum = place !== "no album";
+    const app = await launch("data");
+    const { page } = app;
+    if (inAlbum) {
+      await app.openFolder(album);
+      await expect(page.locator("video")).toBeVisible();
+      await page.keyboard.press("Alt+e");
+      await expect(page.locator(".timeline")).toBeVisible();
+    } else {
+      await editFromHome(app, video);
+    }
+    await settled(app);
+    await removeRange(app, "12", "29");
+    await page.keyboard.press("Control+e");
+    await page.getByLabel("Replace the original").check();
+    const hint = page.getByText(/^The original is kept as a backup in /);
+    await expect(hint).toBeVisible();
+    const told = (await hint.innerText()).replace("The original is kept as a backup in ", "").trim();
+    expect(told.startsWith(join(inAlbum ? album : folder, ".quick-media-organizer"))).toBe(true);
+    await page.getByRole("button", { name: "Export and replace…" }).click();
+    await expect(page.getByRole("alertdialog")).toContainText(told);
+    await app.capture(`backup-${inAlbum ? "album" : "loose"}-en`);
+    await page.getByRole("button", { name: "Replace", exact: true }).click();
+    await expect(page.getByText(/This is the edited video/)).toBeVisible({ timeout: 60_000 });
+
+    const kept = (await readdir(told)).filter((name) => name.endsWith(".mp4"));
+    expect(kept).toHaveLength(1);
+    expect(await hash(join(told, kept[0]))).toBe(original);
+  });
+}
+
+test("closing the window waits for the cut that is being saved", async ({ workDir, launch }) => {
+  const folder = join(workDir, "one-video");
+  await mkdir(folder);
+  const video = join(folder, "match.mp4");
+  await makeMatch(video, 30);
+
+  const app = await launch("data");
+  await editFromHome(app, video);
+  await settled(app);
+  // A slow disk: what is being saved takes a while to get there.
+  await app.page.evaluate(() => {
+    const { webview } = /** @type {any} */ (window).chrome;
+    const send = webview.postMessage;
+    webview.postMessage = (/** @type {unknown} */ message) => {
+      const slow = typeof message === "string" && JSON.parse(message).cmd === "save_video_edit";
+      setTimeout(() => send.call(webview, message), slow ? 1500 : 0);
+    };
+  });
+  await removeRange(app, "12", "15");
+  await removeRange(app, "20", "25");
+  const exited = once(app.child, "exit");
+  // Asks the window to close, as its X does.
+  execFileSync("taskkill", ["/PID", String(app.child.pid)]);
+  await exited;
+
+  const again = await launch("data");
+  await editFromHome(again, video);
+  expect(await parts(again)).toHaveLength(3);
+});
+
 test("goes to the editor from a folder and back to the same place", async ({ workDir, launch }) => {
   const folder = join(workDir, "album");
   await mkdir(folder);
@@ -382,6 +452,15 @@ test("goes to the editor from a folder and back to the same place", async ({ wor
   await page.getByRole("button", { name: "Open in the editor" }).click();
   await expect(page.getByLabel("Current time")).toHaveValue("0:00:21.000");
   expect(await parts(app)).toEqual([["0:00:00.000", "0:00:35.000", "0:00:35.000"]]);
+
+  // Nothing of the folder behind answers.
+  const behind = JSON.stringify(await invoke(app, "get_state"));
+  for (const keys of ["F2", "Enter", "[", "]", "Control+d", "Control+f", "Control+Space", "Control+b", "Control+o", "Control+m"]) {
+    await page.keyboard.press(keys);
+  }
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect(JSON.stringify(await invoke(app, "get_state"))).toBe(behind);
+  expect(await parts(app)).toHaveLength(1);
 
   await goTo(app, "27");
   await page.keyboard.press("i");

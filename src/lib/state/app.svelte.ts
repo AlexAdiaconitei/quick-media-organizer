@@ -80,6 +80,7 @@ export class App {
     // Before asking: from then on notices only arrive as events.
     await listen<StorageNotice>("storage-notice", ({ payload }) => this.#showNotice(payload));
     await listen("queue-dates-ready", () => void workspace.settleQueue());
+    await listen("window-closing", () => void this.#confirmClosing());
     const bootstrap = await invokeLogged<Bootstrap>("get_bootstrap");
     preferences.apply(bootstrap.settings);
     workspace.start(bootstrap.state);
@@ -112,6 +113,13 @@ export class App {
     removeSplash();
     // By now the user may be using something else.
     if (document.activeElement === document.body) this.focusMain();
+  }
+
+  /// The window closes once this is answered. If the cuts could not be saved,
+  /// the backend says so and leaves it open.
+  async #confirmClosing() {
+    const saved = (await this.editing?.leave()) ?? true;
+    await invokeLogged("confirm_closing", { saved });
   }
 
   #showNotice(notice: StorageNotice) {

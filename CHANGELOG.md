@@ -101,6 +101,8 @@ entries out of `Unreleased` and into a `## [x.y.z]` section.
 
 ### Fixed
 
+- Before a batch replaces files from several folders, the app now lists every
+  folder where the originals are kept, not only the first one.
 - The welcome screen no longer flashes at every start, nor comes back when "Don't
   show again" was not ticked.
 - `Esc` closes Help and Options when they are opened from the welcome screen.

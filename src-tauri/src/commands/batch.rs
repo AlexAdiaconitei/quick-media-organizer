@@ -1,7 +1,7 @@
 use super::{blocking, with_state};
 use crate::batch::desktop;
 use crate::batch::runner::FfmpegEncoder;
-use crate::batch::{BatchEstimate, BatchJobStatus, BatchPreset, BatchSettings};
+use crate::batch::{BatchEstimate, BatchJobStatus, BatchPreset, BatchSettings, JobKind};
 use crate::capabilities::CapabilityStore;
 use crate::cut::CutRequest;
 use crate::media::{IMAGE_EXTENSIONS, VIDEO_EXTENSIONS};
@@ -139,6 +139,19 @@ pub async fn start_cut_job<R: Runtime>(
 ) -> Result<BatchJobStatus, String> {
     blocking(&app, "start_cut_job", move |app| {
         desktop::start_cut(app, &request)
+    })
+    .await
+}
+
+/// Where the originals would be kept if a job replaced them.
+#[tauri::command]
+pub async fn get_backup_folders<R: Runtime>(
+    app: AppHandle<R>,
+    kind: JobKind,
+    paths: Vec<String>,
+) -> Result<Vec<String>, String> {
+    blocking(&app, "get_backup_folders", move |app| {
+        desktop::backup_folders(app, kind, &paths)
     })
     .await
 }
