@@ -3,7 +3,8 @@
   import { openPath } from "@tauri-apps/plugin-opener";
   import { invokeLogged, reportError } from "../errorReporter";
   import { t, type Locale } from "../i18n";
-  import type { MediaFileDiagnosis, MediaItem, VideoPreviewInfo } from "../types";
+  import type { MediaItem, VideoPreviewInfo } from "../types";
+  import PhotoPreview from "./PhotoPreview.svelte";
 
   let {
     locale,
@@ -26,8 +27,6 @@
   let previewInfo = $state<VideoPreviewInfo | null>(null);
   let previewLoading = $state(false);
   let playbackFailed = $state(false);
-  let imageFailed = $state(false);
-  let imageIssue = $state<MediaFileDiagnosis["issue"] | null>(null);
 
   function applyVideoAudio(video: HTMLVideoElement | null) {
     if (!video) return;
@@ -50,8 +49,6 @@
 
     playbackFailed = false;
     previewInfo = null;
-    imageFailed = false;
-    imageIssue = null;
 
     if (!isVideo || !path || demoMode) {
       previewLoading = false;
@@ -108,34 +105,6 @@
     }
   }
 
-  function imageIssueMessage(issue: MediaFileDiagnosis["issue"] | null): string {
-    switch (issue) {
-      case "empty":
-        return t(locale, "preview.imageEmpty");
-      case "too_small":
-        return t(locale, "preview.imageTooSmall");
-      case "content_mismatch":
-        return t(locale, "preview.imageContentMismatch");
-      case "unknown":
-        return t(locale, "preview.imageUnknown");
-      default:
-        return t(locale, "preview.imageFailed");
-    }
-  }
-
-  async function handleImageError() {
-    imageFailed = true;
-    if (!previewPath || demoMode) return;
-    try {
-      const diagnosis = await invokeLogged<MediaFileDiagnosis>("diagnose_media_file", {
-        path: previewPath,
-      });
-      imageIssue = diagnosis.issue;
-    } catch {
-      imageIssue = "unknown";
-    }
-  }
-
   function handleVideoError() {
     playbackFailed = true;
   }
@@ -180,23 +149,8 @@
           {#if previewInfo?.mode === "proxy" && !showFallback && !previewLoading}
             <p class="video-preview-hint">{t(locale, "preview.proxyHint")}</p>
           {/if}
-        {:else if imageFailed}
-          <div class="video-preview-fallback">
-            <div class="video-preview-copy">
-              <p>{imageIssueMessage(imageIssue)}</p>
-              <p class="preview-file-name">{item.file_name}</p>
-              <button type="button" class="ghost-btn" onclick={() => void openInDefaultApp()}>
-                {t(locale, "preview.openExternal")}
-              </button>
-            </div>
-          </div>
         {:else}
-          <img
-            class="preview-media"
-            src={assetUrl}
-            alt={item.file_name}
-            onerror={() => void handleImageError()}
-          />
+          <PhotoPreview {locale} {item} {demoMode} onOpenExternal={() => void openInDefaultApp()} />
         {/if}
       </div>
     {/key}

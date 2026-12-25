@@ -1,4 +1,4 @@
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
 pub const APP_FOLDER_NAME: &str = ".quick-media-organizer";
 pub const LEGACY_APP_FOLDER_NAME: &str = ".quick-photo-organizer";
@@ -122,19 +122,4 @@ pub fn is_path_inside_root(root: &Path, path: &Path) -> bool {
         return path.starts_with(root);
     };
     path_canon.starts_with(&root_canon)
-}
-
-pub fn is_path_in_ignored_dir(root: &Path, path: &Path) -> bool {
-    if let Ok(relative) = path.strip_prefix(root) {
-        for component in relative.components() {
-            if let Component::Normal(name) = component {
-                if let Some(name) = name.to_str() {
-                    if IGNORED_FOLDER_NAMES.contains(&name) {
-                        return true;
-                    }
-                }
-            }
-        }
-    }
-    false
 }
