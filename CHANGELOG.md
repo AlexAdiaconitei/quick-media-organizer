@@ -78,7 +78,6 @@ entries out of `Unreleased` and into a `## [x.y.z]` section.
   replaced originals that are no longer in the undo history. Until now nothing ever
   deleted those. The ones that some undo or job still needs are never deleted. Cuts
   and clips that were not exported are listed apart and are not deleted from there.
-
 - The shortcut bar can be folded, and stays that way.
 
 ### Changed

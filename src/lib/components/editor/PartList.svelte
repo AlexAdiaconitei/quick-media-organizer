@@ -99,6 +99,9 @@
           <p class="early" title={t(locale, `${text}Hint`)}>
             {format(locale, text, { seconds: seconds.format((startMs - start.realMs) / 1000) })}
           </p>
+        {:else if startMs > 0}
+          <!-- It is known a moment later: the rows below must not move then. -->
+          <div class="early-room"></div>
         {/if}
       </li>
     {:else}
@@ -186,11 +189,16 @@
     font-size: 1rem;
   }
 
-  .early {
+  .early,
+  .early-room {
     grid-column: 2 / -1;
+    height: 1lh;
     margin: 0 0 0.15rem;
-    color: var(--accent);
     font-size: 0.75rem;
+  }
+
+  .early {
+    color: var(--accent);
     font-variant-numeric: tabular-nums;
   }
 

@@ -44,6 +44,14 @@ reviewing one by one to a grid with every file. <Key>Alt+G</Key> does it while t
 cursor is in the name field. The grid opens on the file you were looking at, and
 <Key>G</Key> brings you back to it.
 
+<Shot
+  src="/screenshots/grid.png"
+  alt="The grid with the photos and videos of a folder by day, some selected, and the panel of folders on the left"
+  caption="The whole folder, by day. The panel on the left has your favorite folders."
+  width={2640}
+  height={1800}
+/>
+
 - **Filter** by photos, videos or Live Photos, by pending or done, and by name. A
   file is done once you have renamed or moved it.
 - **Sort** by date taken, name, date modified, size or length, in either direction.
@@ -72,7 +80,8 @@ once. If the filters hide some of the selected files, or a job is using them, th
 says so before it starts.
 
 Files that other programs keep next to a photo, with the same name and the ending
-`.xmp`, `.aae`, `.thm`, `.lrv` or `.srt`, go with it.
+`.xmp`, `.aae`, `.thm`, `.lrv` or `.srt`, go with it. That is only in the grid:
+renaming, moving or deleting one file in Review leaves them where they are.
 
 Filters and order only change what you see in the grid. The files selected stay
 selected, and the review goes on in the order chosen in Options.
@@ -81,7 +90,7 @@ selected, and the review goes on in the order chosen in Options.
 
 An iPhone Live Photo is two files, a `.heic` and a `.mov` with the same stem.
 The app treats the pair as one item: renaming, moving and deleting apply to both,
-so the pair never gets separated by a half-finished session.
+so the pair never gets separated.
 
 ## Subfolders
 
@@ -95,6 +104,6 @@ skipped, so the app never re-offers files it has already put away.
 ## Dates and EXIF
 
 Renaming and moving do not rewrite file contents. The capture date, the EXIF
-block and the filesystem timestamps come out of a session exactly as they went
-in. The only place bytes are rewritten is [batch
-optimize](/docs/batch), which copies the EXIF block across explicitly.
+block and the filesystem timestamps stay exactly as they were. Bytes are only
+rewritten when you ask for it: by [trimming or editing a video](/docs/video-trim),
+and by [batch optimize](/docs/batch), which copies the EXIF block across explicitly.

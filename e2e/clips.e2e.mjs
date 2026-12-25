@@ -161,8 +161,10 @@ test("joins three clips in another order, fast and exact", async ({ workDir, lau
   await addClip(app, 20, 28);
   await addClip(app, 42, 50);
   await addClip(app, 55, 57);
-  // These lines come a moment later, and move the rows under the pointer.
+  // These lines come a moment later, and must not move the rows under the pointer.
   await expect(clips(app).locator(".early")).toHaveCount(3);
+  const heights = await clips(app).evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect().height));
+  expect(new Set(heights).size).toBe(1);
   // The third goes first by dragging, and the first goes last with the keyboard.
   const grip = (/** @type {number} */ number) => page.getByRole("button", { name: `Mover el clip ${number}:` });
   const [third, first] = await Promise.all([grip(3).boundingBox(), clips(app).nth(0).boundingBox()]);

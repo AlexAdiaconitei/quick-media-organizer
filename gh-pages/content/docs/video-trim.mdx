@@ -5,14 +5,14 @@ description: Lossless cuts with an FFmpeg stream copy, and where the cut actuall
 
 Videos preview in the app and can be cut before you save them. The cut is
 lossless: FFmpeg copies the existing streams instead of re-encoding, so nothing
-is recompressed and a long clip is written in about a second.
+is recompressed and it takes seconds, even for a long video.
 
 <Shot
   src="/screenshots/workspace-video.png"
   alt="The video workspace with the trim range markers under the player"
   caption="The trim range is shown under the player. Enter applies it and saves."
   width={2640}
-  height={2240}
+  height={2880}
 />
 
 ## Setting the range
@@ -64,9 +64,18 @@ To take out the middle of a video, or several parts at once, open it in the edit
 press <Key>E</Key> on a video, or <Key>Alt+E</Key> while typing its name. Any other
 video can be opened with **Edit a video…** on Home.
 
+<Shot
+  src="/screenshots/editor.png"
+  alt="The video editor, with the video, the list of parts and the timeline with two parts removed"
+  caption="Two parts removed. The list says what is left, and which parts start earlier in a fast cut."
+  width={2640}
+  height={1800}
+/>
+
 Go to where a part you do not want begins and press <Key>I</Key>, go to where it ends
 and press <Key>O</Key>, then <Key>Delete</Key>. Repeat it for every part. What is
-removed is dimmed, and one click brings it back. <Key>P</Key> plays the result.
+removed is dimmed, and one click brings it back. <Key>P</Key> plays the result. The
+[keyboard reference](/docs/keyboard#in-the-video-editor) has the rest of the keys.
 
 **Export** writes a new file and leaves the original alone, unless you choose to
 replace it. A fast cut copies the video as it is, so a part may start a little
@@ -74,7 +83,8 @@ earlier; the editor shows by how much. An exact cut starts where you marked, but
 re-encodes the video.
 
 Your cuts are saved as you make them, in the app's own data. Close the app and they
-will be there the next time you open that video.
+will be there the next time you open that video. Taking its folder off the list on
+Home deletes them, and the app says so before it does.
 
 ## Taking clips
 
@@ -91,7 +101,8 @@ without a name of their own are called like the video with a number, such as
 in one video in the order of the list. No file is ever overwritten: if a name is taken
 or is not valid, you see the new one before exporting. The original is never touched.
 
-If a clip fails, the others go on, and you can try that one again. Clips are saved like
+If a clip fails, the others go on, and you can try that one again until you close the
+app; after that, export it again from the editor. Clips are saved like
 the cuts, and changing between the two modes does not lose either.
 
 ## Tracks and formats

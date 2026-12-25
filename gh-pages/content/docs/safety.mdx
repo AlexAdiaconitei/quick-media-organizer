@@ -19,19 +19,24 @@ A Live Photo pair goes together. If a file of the same name is already sitting i
 
 ## Undo
 
-<Key>Ctrl+Z</Key> steps back through the session: renames, moves, deletes and
-video trims. A trim is undone from the original, which was moved to
+<Key>Ctrl+Z</Key> steps back through what you did in the open folder: renames, moves,
+deletes and video trims. Each folder has its own history, with its last 100 actions,
+and it is still there after you close the app. A trim is undone from the original, which was moved to
 `.quick-media-organizer/backups/` when the trimmed video took its place.
 If you edited the trimmed video afterwards, or another file has the name of the
 original, undo keeps that file next to it as `name (2)`. Batches that replaced
-originals with a backup work the same way.
+originals and exports from the editor that replaced the video work the same way.
+
+A batch belongs to the folder that was open when it started. If none was, it cannot be
+undone from the app: the originals stay in the backup folder, and you would have to
+bring them back yourself. The app says so before replacing anything.
 
 For renames, moves and deletes, undo stops and names the file that is in the way.
 If the files of an action are gone, for example because you emptied `_deleted/`,
 undo says so and continues with the earlier ones.
 
-History is finite. When an action falls off the end, the app tells you it can no
-longer be undone rather than pretending to work.
+When an action no longer fits in the history, the app tells you it can no longer be
+undone rather than pretending to work.
 
 ## Freeing space
 
@@ -69,10 +74,54 @@ these files.
 |---|---|
 | `_deleted/` | Files you removed with <Key>Ctrl+D</Key> |
 | `_optimized/` | Default output of [batch optimize](/docs/batch) |
-| `.quick-media-organizer/` | Backups of the originals that a trim or a batch replaced. Hidden on Windows, and removed when empty |
+| `.quick-media-organizer/backups/` | Originals that a trim, an export or a batch replaced. Hidden on Windows, and removed when empty |
+
+The videos and clips you export from the editor are also saved next to the original,
+unless you choose another folder.
 
 Both `_deleted/` and `.quick-media-organizer/` are skipped when the queue is
 built, so nothing you have already put away comes back around.
+
+## Where the app keeps its own data
+
+The position, the counters and the undo history are not in your folders, but in the
+app's own data:
+
+```text
+settings.json             your options
+workspaces.json           the list of folders of Home
+workspaces/<id>/          one for each of them
+  session.json            the queue, the counters and the undo history
+  edits/                  cuts and clips you have not exported
+  imported/               copies of the history that 0.2.0 kept in the folder
+edits/                    cuts of videos that are not in any folder of the list
+jobs/                     the progress of batches and exports
+logs/                     a report of each batch
+error-log.jsonl           the latest errors
+```
+
+What can be made again is apart, in the cache:
+
+```text
+previews/                 light copies of videos, and photos your system cannot show
+thumbnails/  filmstrips/  the pictures of the grid and the editor
+details/                  dates, sizes and lengths already read
+capabilities.json         which video encoders work on this computer
+```
+
+| | Data | Cache |
+|---|---|---|
+| **Windows** | `%APPDATA%\com.ferranvidal.quick-media-organizer` | `%LOCALAPPDATA%\com.ferranvidal.quick-media-organizer` |
+| **macOS** | `~/Library/Application Support/com.ferranvidal.quick-media-organizer` | `~/Library/Caches/com.ferranvidal.quick-media-organizer` |
+
+**Options > Storage** shows both folders and clears the cache. Deleting the data folder
+by hand loses the list, the undo history and the cuts you have not exported, but never a
+photo or a video. Taking a folder off the list deletes its part of the data, and nothing
+in the folder itself.
+
+Version 0.2.0 kept the position and the history inside each folder. They are moved the
+first time you open it with a later version. After that, 0.2.0 can no longer undo what
+was done before, although the originals are still in the backups.
 
 ## Resuming
 
