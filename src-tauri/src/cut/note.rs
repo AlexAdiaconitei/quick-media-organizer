@@ -132,6 +132,20 @@ impl TrimNote {
         TrimStage::Unclear
     }
 
+    /// One of the paths of a note that is in `folder`.
+    pub fn path_of(&self, folder: &Path, path: &str) -> PathBuf {
+        let mut full = std::path::absolute(folder).unwrap_or_else(|_| folder.to_path_buf());
+        for part in path.split('/') {
+            match part {
+                ".." => {
+                    full.pop();
+                }
+                name => full.push(name),
+            }
+        }
+        full
+    }
+
     /// [`stage`](Self::stage) of a note that is in `folder`.
     pub fn stage_on_disk(&self, folder: &Path) -> TrimStage {
         self.stage(|path| Fingerprint::of(&folder.join(path)).ok())

@@ -19,8 +19,6 @@ mod space;
 mod verify;
 
 pub use files::{move_without_replacing, set_aside, Fingerprint};
-// Written here; reading it back belongs to the recovery when an album opens.
-#[allow(unused_imports)]
 pub use note::{TrimNote, TrimStage};
 pub use publish::PreparedCut;
 
@@ -90,6 +88,28 @@ pub struct CutRequest {
     pub destination: CutDestination,
 }
 
+impl CutRequest {
+    /// What can be told without looking at the video.
+    pub fn check(&self) -> Result<(), CutError> {
+        if self.keep.is_empty() {
+            return Err(CutError::InvalidRanges);
+        }
+        if let CutDestination::ReplaceOriginal { confirmed } = self.destination {
+            if self.output != CutOutput::Joined {
+                return Err(CutError::InvalidRequest(
+                    "Only a single result can replace the original.",
+                ));
+            }
+            if !confirmed {
+                return Err(CutError::InvalidRequest(
+                    "Replacing the original was not confirmed.",
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MediaProbe {
     pub duration_ms: u64,
@@ -142,6 +162,19 @@ pub enum CutError {
 }
 
 impl CutError {
+    /// The message for problems the user can do something about.
+    pub fn message_key(&self) -> Option<&'static str> {
+        Some(match self {
+            Self::TooShort | Self::InvalidRanges => "action.trimTooShort",
+            Self::NothingToCut => "action.trimNothing",
+            Self::SourceChanged => "action.trimInterrupted",
+            Self::InUse => "action.trimInUse",
+            Self::NoSpace { .. } => "action.trimNoSpace",
+            Self::Unreliable(_) => "action.trimUnreliable",
+            Self::InvalidRequest(_) | Self::Cancelled | Self::Failed(_) => return None,
+        })
+    }
+
     fn from_ffmpeg(error: String) -> Self {
         if error == CANCELLED {
             Self::Cancelled
@@ -210,6 +243,9 @@ pub struct CutContext<'a> {
     /// Folder that receives the original when it is replaced. Must be in the
     /// same volume, since the file is renamed and not copied.
     pub backup_dir: &'a Path,
+    /// Goes in the names of the temporary files, so that whoever gave it can
+    /// find them if the app dies. May be empty.
+    pub temp_tag: &'a str,
     pub cancel: &'a AtomicBool,
     /// From 0 to 1, never backwards. Can be called from other threads.
     pub on_progress: &'a (dyn Fn(f32) + Sync),
@@ -244,18 +280,7 @@ fn seconds_of(piece: &KeepRange) -> f64 {
 }
 
 pub fn prepare(request: &CutRequest, context: &CutContext<'_>) -> Result<PreparedCut, CutError> {
-    if let CutDestination::ReplaceOriginal { confirmed } = request.destination {
-        if request.output != CutOutput::Joined {
-            return Err(CutError::InvalidRequest(
-                "Only a single result can replace the original.",
-            ));
-        }
-        if !confirmed {
-            return Err(CutError::InvalidRequest(
-                "Replacing the original was not confirmed.",
-            ));
-        }
-    }
+    request.check()?;
     let path = Path::new(&request.source);
     let original = Fingerprint::of(path)?;
     if matches!(request.destination, CutDestination::ReplaceOriginal { .. }) {
@@ -308,7 +333,7 @@ pub fn prepare(request: &CutRequest, context: &CutContext<'_>) -> Result<Prepare
         source: &source,
         container,
         selection: select_tracks(&source, container),
-        space: Workspace::new(folder),
+        space: Workspace::new(folder, context.temp_tag),
         context,
         starts_hidden,
         needed,

@@ -117,42 +117,22 @@ fn escape_markdown(value: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::batch::runner::new_job_status;
     use crate::batch::{BatchItemStatus, BatchMediaType, VideoBackend};
 
     #[test]
     fn writes_markdown_and_csv_with_failure_details() {
         let dir = tempfile::tempdir().unwrap();
-        let job = BatchJobStatus {
-            job_id: "job-test-1".into(),
-            running: false,
-            cancelled: false,
-            total: 1,
-            done: 0,
-            failed: 1,
-            skipped: 0,
-            bytes_before: 42,
-            bytes_after: 0,
-            started_at: "2026-08-27T10:00:00Z".into(),
-            finished_at: Some("2026-08-27T10:01:00Z".into()),
-            output_dir: None,
-            replaces_originals: false,
-            items: vec![BatchItemStatus {
-                id: "broken.mov".into(),
-                source_path: "C:\\camera\\broken.mov".into(),
-                file_name: "broken.mov".into(),
-                media_type: BatchMediaType::Video,
-                state: BatchItemState::Failed,
-                progress: 0.0,
-                size_before: 42,
-                size_after: None,
-                output_path: None,
-                error: Some("bad \"codec\"".into()),
-                encoder_backend: Some(VideoBackend::Software),
-                fallback_reason: Some("GPU unavailable".into()),
-            }],
-            replacements: vec![],
-            finalized: false,
+        let item = BatchItemStatus {
+            state: BatchItemState::Failed,
+            error: Some("bad \"codec\"".into()),
+            encoder_backend: Some(VideoBackend::Software),
+            fallback_reason: Some("GPU unavailable".into()),
+            file_name: "broken.mov".into(),
+            ..BatchItemStatus::new("C:\\camera\\broken.mov", BatchMediaType::Video, 42)
         };
+        let mut job = new_job_status("job-test-1".into(), vec![item], None, false);
+        job.failed = 1;
 
         let (markdown, csv) = write_batch_report(dir.path(), &job).unwrap();
         let markdown = fs::read_to_string(markdown).unwrap();

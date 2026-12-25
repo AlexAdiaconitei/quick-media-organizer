@@ -24,10 +24,10 @@ pub(super) struct Workspace {
 }
 
 impl Workspace {
-    pub fn new(folder: PathBuf) -> Self {
+    pub fn new(folder: PathBuf, tag: &str) -> Self {
         static COUNTER: AtomicU64 = AtomicU64::new(0);
         let id = format!(
-            "{}-{}-{}",
+            "{tag}{}-{}-{}",
             chrono::Local::now().format("%Y%m%d%H%M%S"),
             std::process::id(),
             COUNTER.fetch_add(1, Ordering::Relaxed)
@@ -128,29 +128,42 @@ impl PreparedCut {
     /// A replacement that did not go through ffmpeg.
     #[cfg(test)]
     pub fn replacing(source: &Path, content: &[u8], extension: &str, backup_dir: &Path) -> Self {
-        let mut space = Workspace::new(source.parent().unwrap().to_path_buf());
-        let result = space.temporary(extension);
-        fs::write(&result, content).unwrap();
-        Self {
-            source: source.to_path_buf(),
-            original: Fingerprint::of(source).unwrap(),
-            destination: CutDestination::ReplaceOriginal { confirmed: true },
-            output: CutOutput::Joined,
-            container: if extension == "mkv" {
-                Container::Mkv
-            } else {
-                Container::Mp4
-            },
-            results: vec![result],
-            pieces: vec![vec![KeepRange {
+        let request = CutRequest {
+            source: source.to_string_lossy().into_owned(),
+            keep: vec![KeepRange {
                 start_ms: 0,
                 end_ms: 5000,
                 name: None,
-            }]],
-            backup_dir: backup_dir.to_path_buf(),
-            warnings: Vec::new(),
+            }],
+            output: CutOutput::Joined,
+            precision: super::CutPrecision::Keyframe,
+            destination: CutDestination::ReplaceOriginal { confirmed: true },
+        };
+        Self::fake(&request, content, extension, backup_dir)
+    }
+
+    /// Any cut with a single result that did not go through ffmpeg.
+    #[cfg(test)]
+    pub fn fake(request: &CutRequest, content: &[u8], extension: &str, backup_dir: &Path) -> Self {
+        let source = Path::new(&request.source);
+        let mut space = Workspace::new(source.parent().unwrap().to_path_buf(), "");
+        let result = space.temporary(extension);
+        fs::write(&result, content).unwrap();
+        let container = if extension == "mkv" {
+            Container::Mkv
+        } else {
+            Container::Mp4
+        };
+        Self::new(
+            request,
+            Fingerprint::of(source).unwrap(),
             space,
-        }
+            container,
+            vec![result],
+            vec![request.keep.clone()],
+            backup_dir,
+            Vec::new(),
+        )
     }
 
     /// Only renames, so it is quick enough to run with the app state locked.

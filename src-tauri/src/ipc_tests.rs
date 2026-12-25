@@ -4,6 +4,7 @@
 //! answers before `on_message` returns, from that same thread, and would
 //! freeze the window for as long as it takes.
 
+use crate::batch::desktop::{EncoderSource, JobGate};
 use crate::batch::FfmpegCapabilities;
 use crate::capabilities::{CapabilitySource, CapabilityStore, Detection, FfmpegIdentity};
 use crate::state::SharedState;
@@ -17,19 +18,19 @@ use std::time::Duration;
 use tauri::ipc::{CallbackFn, InvokeBody, InvokeResponse, InvokeResponseBody};
 use tauri::test::{mock_builder, mock_context, noop_assets, MockRuntime, INVOKE_KEY};
 use tauri::webview::InvokeRequest;
-use tauri::{App, Manager, WebviewWindow, WebviewWindowBuilder};
+use tauri::{App, AppHandle, Manager, WebviewWindow, WebviewWindowBuilder};
 
 /// Generous: it only decides how long a broken build takes to fail.
 const ANSWER_TIMEOUT: Duration = Duration::from_secs(30);
 
-struct Answer {
+pub struct Answer {
     thread: ThreadId,
-    result: Result<Value, Value>,
+    pub result: Result<Value, Value>,
 }
 
 /// An ffmpeg whose detection counts itself and can be held halfway.
 #[derive(Default)]
-struct FakeFfmpeg {
+pub struct FakeFfmpeg {
     detections: Arc<AtomicUsize>,
     hold: Option<(Sender<()>, Mutex<Receiver<()>>)>,
 }
@@ -60,21 +61,32 @@ impl CapabilitySource for FakeFfmpeg {
     }
 }
 
-struct TestApp {
-    app: App<MockRuntime>,
+pub struct TestApp {
+    pub app: App<MockRuntime>,
     window: WebviewWindow<MockRuntime>,
 }
 
 impl TestApp {
     fn new(data_dir: &Path, ffmpeg: FakeFfmpeg) -> Self {
+        let app = Self::unopened(data_dir, ffmpeg, EncoderSource::installed);
+        app.app.state::<JobGate>().open();
+        app
+    }
+
+    /// Before the interrupted jobs are back.
+    pub fn unopened(
+        data_dir: &Path,
+        ffmpeg: FakeFfmpeg,
+        encoder: impl FnOnce(&AppHandle<MockRuntime>) -> EncoderSource,
+    ) -> Self {
         let app = mock_builder()
             .invoke_handler(crate::command_handler!())
             .build(mock_context(noop_assets()))
             .unwrap();
         let capabilities =
             CapabilityStore::new(data_dir.join("capabilities.json"), Box::new(ffmpeg));
-        crate::manage_state(app.handle(), data_dir.to_path_buf(), capabilities);
-        app.state::<crate::batch::desktop::JobGate>().open();
+        let encoder = encoder(app.handle());
+        crate::manage_state(app.handle(), data_dir.to_path_buf(), capabilities, encoder);
         let window = WebviewWindowBuilder::new(&app, "main", Default::default())
             .build()
             .unwrap();
@@ -115,7 +127,7 @@ impl TestApp {
         receiver
     }
 
-    fn call(&self, command: &str, args: Value) -> Answer {
+    pub fn call(&self, command: &str, args: Value) -> Answer {
         self.send(command, args)
             .recv_timeout(ANSWER_TIMEOUT)
             .unwrap_or_else(|_| panic!("{command} never answered"))
@@ -194,7 +206,17 @@ fn commands_that_touch_disk_or_spawn_processes_leave_the_main_thread() {
             json!({ "paths": [], "settings": settings }),
         ),
         ("finalize_batch_job", json!({ "jobId": "none" })),
-        ("get_active_batch_job", json!({})),
+        ("list_jobs", json!({})),
+        (
+            "start_cut_job",
+            json!({ "request": {
+                "source": album.join("a.jpg"),
+                "keep": [],
+                "output": "joined",
+                "precision": { "mode": "keyframe" },
+                "destination": { "mode": "sibling" },
+            } }),
+        ),
         (
             "report_error",
             json!({ "source": "test", "message": "test" }),
@@ -263,7 +285,7 @@ fn a_normal_start_never_probes_the_encoders() {
         "check_ffmpeg",
         "get_batch_presets",
         "get_last_batch_settings",
-        "get_active_batch_job",
+        "list_jobs",
     ] {
         app.call(command, json!({})).result.unwrap();
     }

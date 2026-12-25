@@ -1,7 +1,8 @@
 use super::{blocking, with_state};
+use crate::batch::desktop::JobGate;
 use crate::models::{FrontendState, MediaItem, RenameMode, SortMode};
 use std::path::PathBuf;
-use tauri::{AppHandle, Runtime};
+use tauri::{AppHandle, Manager, Runtime};
 
 #[tauri::command]
 pub async fn pick_folder<R: Runtime>(app: AppHandle<R>) -> Result<Option<String>, String> {
@@ -19,6 +20,12 @@ pub async fn open_folder<R: Runtime>(
     app: AppHandle<R>,
     path: String,
 ) -> Result<FrontendState, String> {
+    // Until the interrupted jobs are back, nobody knows which files they use.
+    blocking(&app, "open_folder", |app| {
+        drop(app.state::<JobGate>().enter());
+        Ok(())
+    })
+    .await?;
     with_state(&app, "open_folder", move |state| {
         state.open_folder(PathBuf::from(path))?;
         let (session_reset, resume_from, subfolder_media_count) =

@@ -1,0 +1,165 @@
+{
+  "job": {
+    "job_id": "job-20260901120000-1",
+    "running": true,
+    "cancelled": false,
+    "total": 3,
+    "done": 1,
+    "failed": 0,
+    "skipped": 0,
+    "bytes_before": 1000,
+    "bytes_after": 400,
+    "started_at": "2026-09-01T12:00:00+02:00",
+    "finished_at": null,
+    "output_dir": "C:\\album",
+    "replaces_originals": true,
+    "items": [
+      {
+        "id": "C:\\album\\a.jpg",
+        "source_path": "C:\\album\\a.jpg",
+        "file_name": "a.jpg",
+        "media_type": "image",
+        "state": "done",
+        "progress": 1.0,
+        "size_before": 1000,
+        "size_after": 400,
+        "output_path": "C:\\album\\a.jpg",
+        "error": null,
+        "encoder_backend": null,
+        "fallback_reason": null
+      },
+      {
+        "id": "C:\\album\\b.jpg",
+        "source_path": "C:\\album\\b.jpg",
+        "file_name": "b.jpg",
+        "media_type": "image",
+        "state": "running",
+        "progress": 0.5,
+        "size_before": 1000,
+        "size_after": null,
+        "output_path": "C:\\album\\b.jpg",
+        "error": null,
+        "encoder_backend": null,
+        "fallback_reason": null
+      },
+      {
+        "id": "C:\\album\\c.jpg",
+        "source_path": "C:\\album\\c.jpg",
+        "file_name": "c.jpg",
+        "media_type": "image",
+        "state": "pending",
+        "progress": 0.0,
+        "size_before": 1000,
+        "size_after": null,
+        "output_path": "C:\\album\\c.jpg",
+        "error": null,
+        "encoder_backend": null,
+        "fallback_reason": null
+      }
+    ],
+    "replacements": [
+      {
+        "backup_path": "C:\\album\\.quick-media-organizer\\batch-backups\\a_20260901_120001_1.jpg",
+        "original_path": "C:\\album\\a.jpg",
+        "converted_path": "C:\\album\\a.jpg"
+      }
+    ],
+    "finalized": false
+  },
+  "settings": {
+    "video": {
+      "codec": "h265",
+      "crf": 28,
+      "speed_preset": "medium",
+      "max_height": 1080,
+      "max_fps": null,
+      "audio": "aac",
+      "audio_bitrate_kbps": 128,
+      "faststart": true,
+      "keep_metadata": true,
+      "hardware_acceleration": "auto"
+    },
+    "image": {
+      "format": "jpeg",
+      "quality": 85,
+      "max_edge": null,
+      "keep_metadata": true
+    },
+    "output": {
+      "mode": "replace_original",
+      "backup": true,
+      "confirmed": true
+    },
+    "name_suffix": null,
+    "on_conflict": "rename",
+    "skip_if_larger": true,
+    "skip_if_savings_below_pct": 5,
+    "concurrency": 2,
+    "preserve_timestamps": true
+  },
+  "plans": [
+    {
+      "input": "C:\\album\\a.jpg",
+      "temp_output": "C:\\album\\.qmo-tmp-0-a.jpg",
+      "final_output": "C:\\album\\a.jpg",
+      "attempts": [
+        {
+          "backend": "software",
+          "audio": "drop",
+          "input_flags": [],
+          "output_flags": [
+            "-q:v",
+            "4"
+          ]
+        }
+      ],
+      "resolved_backend": null,
+      "media_type": "image",
+      "replace_original": true,
+      "backup": true,
+      "overwritten_target": null
+    },
+    {
+      "input": "C:\\album\\b.jpg",
+      "temp_output": "C:\\album\\.qmo-tmp-1-b.jpg",
+      "final_output": "C:\\album\\b.jpg",
+      "attempts": [
+        {
+          "backend": "software",
+          "audio": "drop",
+          "input_flags": [],
+          "output_flags": [
+            "-q:v",
+            "4"
+          ]
+        }
+      ],
+      "resolved_backend": null,
+      "media_type": "image",
+      "replace_original": true,
+      "backup": true,
+      "overwritten_target": null
+    },
+    {
+      "input": "C:\\album\\c.jpg",
+      "temp_output": "C:\\album\\.qmo-tmp-2-c.jpg",
+      "final_output": "C:\\album\\c.jpg",
+      "attempts": [
+        {
+          "backend": "software",
+          "audio": "drop",
+          "input_flags": [],
+          "output_flags": [
+            "-q:v",
+            "4"
+          ]
+        }
+      ],
+      "resolved_backend": null,
+      "media_type": "image",
+      "replace_original": true,
+      "backup": true,
+      "overwritten_target": null
+    }
+  ]
+}
