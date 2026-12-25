@@ -201,9 +201,10 @@
 <BatchReplaceConfirmDialog
   {locale}
   open={!!batch.replacing}
-  fileCount={batch.selectedItems.length}
-  totalBytes={batch.bytes}
-  backupFolders={batch.replacing ?? []}
+  fileCount={batch.replacing?.count ?? 0}
+  totalBytes={batch.replacing?.bytes ?? 0}
+  backupFolders={batch.replacing?.folders ?? []}
+  undoIn={batch.replacing?.undoIn ?? null}
   onConfirm={batch.confirmReplacing}
   onCancel={batch.keepOriginals}
 />

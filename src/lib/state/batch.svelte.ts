@@ -33,6 +33,18 @@ import type { Notices } from "./notices.svelte";
 import type { Preferences } from "./preferences.svelte";
 import type { Workspace } from "./workspace.svelte";
 
+/// The files whose originals would be replaced, and where those would go.
+interface ReplaceQuestion {
+  paths: readonly string[];
+  count: number;
+  bytes: number;
+  folders: string[];
+  /// The open folder, the only one where they could be undone.
+  undoIn: string | null;
+  /// The user had already pressed the button to start.
+  starting: boolean;
+}
+
 const isHeic = ({ extension }: MediaItem) => ["heic", "heif"].includes(extension);
 
 /// Choosing many files and how to convert them. It keeps everything while the
@@ -62,8 +74,8 @@ export class Batch {
   detecting = $state(false);
   /// Folders whose files are on the list, to look in them again.
   folders = $state.raw<string[]>([]);
-  /// Where the originals would go, while the user is asked about it.
-  replacing = $state.raw<string[] | null>(null);
+  /// While the user is asked about replacing the originals.
+  replacing = $state.raw<ReplaceQuestion | null>(null);
   root = $state.raw<HTMLElement | null>(null);
 
   readonly selectedItems = $derived(this.browser.selectedItems);
@@ -105,6 +117,8 @@ export class Batch {
   /// The folder of the workspace that the list came from. Null when its files
   /// were handed in.
   #seededFolder: string | null = null;
+  /// What the user agreed to replace, and nothing else.
+  #agreed: Pick<ReplaceQuestion, "paths" | "undoIn"> = { paths: [], undoIn: null };
 
   constructor(workspace: Workspace, jobs: Jobs, preferences: Preferences, notices: Notices) {
     this.#workspace = workspace;
@@ -296,21 +310,40 @@ export class Batch {
     }
   }
 
-  askToReplace = async () => {
+  askToReplace = () => this.#askToReplace(false);
+
+  async #askToReplace(starting: boolean) {
+    const { paths, bytes } = this;
+    const count = this.selectedItems.length;
+    const undoIn = this.#workspace.data.folder_path ?? null;
     try {
-      this.replacing = await backupFolders("convert", this.paths);
+      const folders = await backupFolders("convert", paths);
+      this.replacing = { paths, count, bytes, folders, undoIn, starting };
     } catch (error) {
       this.#notices.fail(error);
     }
-  };
+  }
 
-  confirmReplacing = () => {
+  /// More files may have been chosen since the user was asked, or the folder
+  /// closed. Fewer files are fine.
+  #isAgreed(): boolean {
+    const agreed = new Set(this.#agreed.paths);
+    const undoIn = this.#workspace.data.folder_path ?? null;
+    return undoIn === this.#agreed.undoIn && this.paths.every((path) => agreed.has(path));
+  }
+
+  confirmReplacing = async () => {
+    if (!this.replacing) return;
+    const { starting } = this.replacing;
+    this.#agreed = this.replacing;
     this.settings.output = { mode: "replace_original", backup: true, confirmed: true };
     this.replacing = null;
+    if (starting) await this.start();
   };
 
   keepOriginals = () => {
     this.replacing = null;
+    this.#agreed = { paths: [], undoIn: null };
     if (this.replaces) this.settings.output = { mode: "subfolder", name: "_optimized" };
   };
 
@@ -335,6 +368,10 @@ export class Batch {
   /// Adds what is chosen to the queue, and leaves the list ready for more.
   start = async () => {
     if (!this.canStart) return;
+    if (this.replaces && !this.#isAgreed()) {
+      await this.#askToReplace(true);
+      return;
+    }
     await this.#busyWhile(async () => {
       await this.#jobs.start(this.paths, $state.snapshot(this.settings));
       this.browser.clearSelection();

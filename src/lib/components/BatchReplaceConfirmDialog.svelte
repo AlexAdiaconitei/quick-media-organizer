@@ -10,6 +10,7 @@
     fileCount,
     totalBytes,
     backupFolders,
+    undoIn,
     onConfirm,
     onCancel,
   }: {
@@ -18,6 +19,8 @@
     fileCount: number;
     totalBytes: number;
     backupFolders: string[];
+    /// The folder where it could be undone, if one is open.
+    undoIn: string | null;
     onConfirm: () => void;
     onCancel: () => void;
   } = $props();
@@ -82,7 +85,16 @@
       <li>{t(locale, "batch.replaceConfirm.point2")}</li>
       <li>{t(locale, "batch.replaceConfirm.point3")}</li>
       <li>{t(locale, "batch.replaceConfirm.point4")}</li>
-      <li>{format(locale, "batch.replaceConfirm.point5", { key: modLabel("Z") })}</li>
+      <li>
+        {#if undoIn}
+          {format(locale, "batch.replaceConfirm.point5", {
+            key: modLabel("Z"),
+            folder: undoIn.split(/[\\/]/).filter(Boolean).at(-1) ?? undoIn,
+          })}
+        {:else}
+          {t(locale, "batch.replaceConfirm.point5NoFolder")}
+        {/if}
+      </li>
       <li>{t(locale, "batch.replaceConfirm.point6")}</li>
     </ul>
 

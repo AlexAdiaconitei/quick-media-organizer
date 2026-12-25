@@ -90,7 +90,7 @@ entries out of `Unreleased` and into a `## [x.y.z]` section.
   sorted and selected with a box there. Files hidden by a filter stay selected, and
   the screen says so.
 - Replacing the originals in a batch is asked about each time, and is no longer
-  remembered for the next one.
+  remembered for the next one. If you add other files afterwards, it asks again.
 - Errors stay until you close them and say what to do. They have their own place at
   the bottom, and no message covers what you are using.
 - The shortcut bar only lists what can be done with the file on screen.

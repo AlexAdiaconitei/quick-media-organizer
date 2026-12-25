@@ -28,7 +28,7 @@ import {
 import { App } from "./app.svelte";
 
 let app: App;
-const items = buildScreenshotBatchItems();
+const items = buildScreenshotBatchItems().map((item) => ({ ...item, paths: [`D:/album/${item.file_name}`] }));
 const started = () => backend.calls.filter(({ command }) => command === "start_batch_job");
 
 beforeEach(() => {
@@ -79,12 +79,78 @@ describe("choosing files to convert", () => {
 
   it("asks again before replacing the originals of other files", async () => {
     backend.answers.get_backup_folders = ["D:/album/_originals"];
-    app.batch.confirmReplacing();
+    await app.batch.askToReplace();
+    await app.batch.confirmReplacing();
     await app.batch.start();
     expect(started()[0].args).toMatchObject({
       settings: { output: { mode: "replace_original", backup: true, confirmed: true } },
     });
     expect(app.batch.replaces).toBe(false);
+  });
+
+  describe("with permission to replace the originals of some files", () => {
+    const folders = ["D:/album/.quick-media-organizer/backups"];
+    const paths = () => started().map(({ args }) => (args as { paths: string[] }).paths);
+
+    beforeEach(async () => {
+      backend.answers.get_backup_folders = folders;
+      app.batch.use(items.slice(0, 2));
+      await app.batch.askToReplace();
+      await app.batch.confirmReplacing();
+      expect(app.batch.replaces).toBe(true);
+      expect(started()).toEqual([]);
+    });
+
+    it("asks again if there is another one when it starts, with the new count", async () => {
+      backend.answers.get_backup_folders = [...folders, "D:/other/.quick-media-organizer/backups"];
+      app.batch.browser.show(items);
+      app.batch.browser.selectShown();
+      await app.batch.start();
+      expect(started()).toEqual([]);
+      expect(app.batch.replacing).toMatchObject({
+        count: items.length,
+        folders: backend.answers.get_backup_folders,
+      });
+
+      // It is the answer to "Replace 12", so nothing else has to be pressed.
+      await app.batch.confirmReplacing();
+      expect(paths()).toEqual([items.flatMap((item) => item.paths)]);
+    });
+
+    it("asks again for a selection that comes from the grid", async () => {
+      backend.answers.get_ffmpeg_capabilities = app.batch.capabilities;
+      await app.batch.show([items[2]]);
+      await app.batch.start();
+      expect(started()).toEqual([]);
+      expect(app.batch.replacing?.count).toBe(1);
+
+      app.batch.keepOriginals();
+      expect(app.batch.replaces).toBe(false);
+      expect(started()).toEqual([]);
+    });
+
+    it("asks again if there is no longer a folder to undo it in", async () => {
+      expect(app.workspace.data.folder_path).toBeTruthy();
+      app.workspace.data = { ...app.workspace.data, folder_path: null };
+      await app.batch.start();
+      expect(started()).toEqual([]);
+      expect(app.batch.replacing?.undoIn).toBeNull();
+    });
+
+    it("does not ask again for fewer files", async () => {
+      app.batch.browser.selected = new Set([items[0].id]);
+      await app.batch.start();
+      expect(app.batch.replacing).toBeNull();
+      expect(paths()).toEqual([items[0].paths]);
+    });
+
+    it("does not start if it cannot tell where the originals would go", async () => {
+      backend.answers.get_backup_folders = new Error("os error 5");
+      app.batch.use(items);
+      await app.batch.start();
+      expect(started()).toEqual([]);
+      expect(app.notices.errors).toHaveLength(1);
+    });
   });
 
   it("forgets the estimate once something else is chosen", () => {
