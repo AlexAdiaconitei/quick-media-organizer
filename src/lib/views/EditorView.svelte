@@ -8,6 +8,7 @@
   import PartList from "../components/editor/PartList.svelte";
   import ResultSummary from "../components/editor/ResultSummary.svelte";
   import Timeline from "../components/timeline/Timeline.svelte";
+  import JobsButton from "../components/JobsButton.svelte";
   import VideoPreviewStatus from "../components/VideoPreviewStatus.svelte";
   import { segmentAt } from "../editor/segments";
   import { timelineVideo } from "../editor/videoPlayer";
@@ -83,6 +84,7 @@
         {/if}
       {/if}
     </p>
+    <JobsButton />
     <button
       type="button"
       class="ghost-btn"
@@ -209,7 +211,16 @@
     min-height: 0;
     display: flex;
     flex-direction: column;
+  }
+
+  .editor:focus {
     outline: none;
+  }
+
+  /* Its keys work from anywhere in it: the ring is around the picture. */
+  .editor:focus-visible .screen {
+    outline: 2px solid var(--focus);
+    outline-offset: -2px;
   }
 
   header {

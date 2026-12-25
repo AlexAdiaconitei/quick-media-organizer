@@ -4,7 +4,7 @@ import type { ShortcutAction } from "./reference";
 /// What each shortcut does, whether it comes from the keyboard or from its
 /// button in the shortcut bar. Running one lights up its button.
 export function shortcutActions(app: App): Record<ShortcutAction, () => void> {
-  const { folderPicker, jobs, notices, workspace } = app;
+  const { folderPicker, notices, workspace } = app;
 
   const flash = (action: ShortcutAction, run: () => unknown) => () => {
     notices.flashKey(action);
@@ -20,7 +20,7 @@ export function shortcutActions(app: App): Record<ShortcutAction, () => void> {
     next: flash("next", () => workspace.skip(1)),
     undo: flash("undo", workspace.undo),
     metadata: flash("metadata", app.toggleMetadata),
-    batch: flash("batch", jobs.openPanel),
+    batch: flash("batch", app.openBatch),
     options: flash("options", app.openOptions),
     trimStart: flash("trimStart", workspace.trimStartHere),
     trimEnd: flash("trimEnd", workspace.trimEndHere),

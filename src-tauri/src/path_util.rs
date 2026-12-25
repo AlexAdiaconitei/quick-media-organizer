@@ -7,6 +7,19 @@ pub const TRIM_TEMP_PREFIX: &str = ".trim-tmp-";
 pub const BATCH_TEMP_PREFIX: &str = ".qmo-tmp-";
 /// Results on their way out while the originals come back.
 pub const UNDO_TEMP_PREFIX: &str = ".qmo-undo-";
+/// Originals on their way out while their replacement comes in. After a crash,
+/// one of these can be the only copy.
+pub const REPLACING_PREFIX: &str = ".qmo-replacing-";
+/// Files of a block that wait for a name that another one still has.
+pub const MOVING_PREFIX: &str = ".qmo-moving-";
+/// Everything the app may leave next to the user's files.
+pub const OWN_FILE_PREFIXES: [&str; 5] = [
+    TRIM_TEMP_PREFIX,
+    BATCH_TEMP_PREFIX,
+    UNDO_TEMP_PREFIX,
+    REPLACING_PREFIX,
+    MOVING_PREFIX,
+];
 pub const IGNORED_FOLDER_NAMES: &[&str] = &["_deleted", APP_FOLDER_NAME, LEGACY_APP_FOLDER_NAME];
 
 /// Shortens `stem` so that, followed by `rest` more characters, it is still a

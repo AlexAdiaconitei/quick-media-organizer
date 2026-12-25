@@ -331,3 +331,94 @@ Tarea: V5 · Commit: 569eece · Revisar: no
 Motivo: entre ellos no hay nada que cortar, y en rápido se repetiría un trozo.
 Descartado: cortarlos por separado siempre.
 Para cambiarlo: `merge_continued` en `src-tauri/src/cut/ranges.rs`.
+
+## 53. Solo se pueden borrar las copias que no necesita ningún deshacer ni ningún trabajo
+Tarea: S3 · Commit: e84853a · Revisar: sí
+Motivo: borrarlas no tiene vuelta atrás. Ante cualquier duda se conservan: historial o trabajo que no se puede leer, trabajo dañado, o álbum que cambió de letra de disco. El borrado se pide a mano, con el tamaño a la vista y el foco en «Cancelar».
+Límite: en un disco usado desde dos ordenadores, cada uno ve como sobrantes las copias que solo necesita el otro. El diálogo lo avisa.
+Descartado: borrarlas solas al caducar el historial.
+Para cambiarlo: `Citations` en `src-tauri/src/backups/claims.rs`.
+
+## 54. Las copias pasan a una sola carpeta oculta, `.quick-media-organizer/backups/`
+Tarea: S3 · Commit: e84853a · Revisar: sí
+Motivo: antes había dos, una para recortes y otra para el lote. Se mueven al abrir el álbum, y el historial y los trabajos las encuentran en las tres. Si se vuelve a la 0.2.0, no se puede deshacer lo anterior desde la app, pero los originales siguen ahí.
+Descartado: dejar las dos carpetas antiguas.
+Para cambiarlo: `src-tauri/src/backups/mod.rs`.
+
+## 55. Un recorte interrumpido se completa o se devuelve el original al abrir el álbum
+Tarea: S3 · Commit: e84853a · Revisar: no
+Motivo: la nota que escribe el corte dice en qué punto quedó. Si no está claro, no se toca nada y se avisa.
+Descartado: decidir por la fecha de los archivos.
+Para cambiarlo: `src-tauri/src/backups/recovery.rs`.
+
+## 56. Los originales apartados se ofrecen para recuperar y nunca se borran solos
+Tarea: S3 · Commit: e84853a · Revisar: no
+Motivo: un `.qmo-replacing-*` o `.qmo-undo-*` puede ser la única copia. Los temporales que sí se pueden rehacer se borran al abrir el álbum si llevan más de 10 minutos.
+Descartado: limpiarlos todos al arrancar.
+Para cambiarlo: `is_abandoned` y `give_back` en `src-tauri/src/backups/recovery.rs`.
+
+## 57. Mover, borrar y renombrar en grupo es todo o nada
+Tarea: O3 · Commit: 8f87ca2 · Revisar: no
+Motivo: el plan se escribe en disco antes de mover nada. Si algo falla, se cancela o la app se cierra a mitad, todos los archivos vuelven a su sitio. Es una sola entrada de deshacer.
+Descartado: mover lo que se pueda y listar los fallos.
+Para cambiarlo: `src-tauri/src/block/mod.rs`.
+
+## 58. Un clic en una carpeta del panel mueve la selección sin preguntar
+Tarea: O3 · Commit: 8f87ca2 · Revisar: sí
+Motivo: es lo más rápido, el panel lo dice y se deshace con Ctrl+Z. Sí pregunta si los filtros ocultan parte de la selección o si un trabajo usa alguno de los archivos.
+Descartado: pedir confirmación siempre.
+Para cambiarlo: `activate` en `src/lib/components/FolderPanel.svelte`.
+
+## 59. Borrar varios archivos pide confirmación; borrar uno no
+Tarea: O3 · Commit: 8f87ca2 · Revisar: no
+Motivo: el diálogo dice cuántos son y cuántos ocultan los filtros, con el foco en «Cancelar». Van a `_deleted` y se pueden deshacer.
+Descartado: no preguntar nunca.
+Para cambiarlo: `#start` en `src/lib/state/organizer.svelte.ts`.
+
+## 60. Los archivos laterales acompañan a su foto solo en las acciones en grupo
+Tarea: O3 · Commit: 8f87ca2 · Revisar: sí
+Motivo: `.xmp`, `.aae`, `.thm`, `.lrv` y `.srt` pierden su utilidad si se separan. Las acciones de uno en uno de Revisar siguen como estaban y no los llevan, porque cambiarlo quedaba fuera de la tarea.
+Descartado: tratarlos como archivos sueltos también en grupo.
+Para cambiarlo: `SIDECARS` en `src-tauri/src/block/names.rs`.
+
+## 61. Renombrar en grupo deja cada archivo en su carpeta
+Tarea: O3 · Commit: 8f87ca2 · Revisar: no
+Motivo: solo se ha pedido cambiar el nombre. El renombrado de uno en uno lleva a la raíz los archivos de subcarpetas, como antes.
+Descartado: llevarlos todos a la raíz.
+Para cambiarlo: `Naming::Count` en `src-tauri/src/block/names.rs`.
+
+## 62. Las teclas 1 a 9 no mueven el archivo si hay un nombre a medio escribir
+Tarea: O3 · Commit: 8f87ca2 · Revisar: no
+Motivo: se perdería lo escrito. La app avisa.
+Descartado: aplicar el nombre y mover a la vez.
+Para cambiarlo: `moveCurrent` en `src/lib/state/workspace.svelte.ts`.
+
+## 63. O3 no ha tenido un revisor independiente
+Tarea: O3 · Commit: 8f87ca2 · Revisar: sí
+Motivo: el prompt lo pide, pero hace falta abrir otro agente y Orca no puede mientras PowerShell siga colgado. El único worker disponible es quien la escribió. La ha revisado el coordinador, que devolvió tres puntos ya corregidos.
+Descartado: dejar O3 fuera.
+Para cambiarlo: tras reiniciar Windows, pedir a un worker nuevo que intente romper `src-tauri/src/block/`.
+
+## 64. El lote es una vista, no un diálogo de tres pasos
+Tarea: U1 · Commit: 64a5815 · Revisar: no
+Motivo: archivos, ajustes y trabajos se ven a la vez y no bloquean el resto. Lo elegido se conserva al salir y volver.
+Descartado: mantener el diálogo y quitarle solo el bloqueo.
+Para cambiarlo: `src/lib/views/BatchView.svelte`.
+
+## 65. Reemplazar originales se pregunta en cada lote
+Tarea: U1 · Commit: 64a5815 · Revisar: no
+Motivo: el permiso vale solo para los archivos por los que se preguntó. Al empezar el lote, la salida vuelve a ser una subcarpeta.
+Descartado: recordar la elección para el lote siguiente.
+Para cambiarlo: `start` y `keepOriginals` en `src/lib/state/batch.svelte.ts`.
+
+## 66. Los errores se quedan abajo hasta que se cierran
+Tarea: U1 · Commit: 64a5815 · Revisar: no
+Motivo: antes desaparecían a los 8 segundos. Los avisos normales siguen siendo pasajeros. El texto técnico de FFmpeg queda en «Copiar detalles».
+Descartado: guardar los errores solo en el registro.
+Para cambiarlo: `src/lib/state/notices.svelte.ts`.
+
+## 67. Con la ventana estrecha, algunos botones se quedan en icono
+Tarea: U1 · Commit: 64a5815 · Revisar: sí
+Motivo: a menos de 1080 px de ancho no caben todos en una fila. «Empezar de nuevo», «Trabajos» y «Actualización» muestran su nombre al pasar el ratón y para lectores de pantalla.
+Descartado: una segunda fila, que quita alto a la foto.
+Para cambiarlo: `src/lib/styles/shell.css`.

@@ -337,6 +337,8 @@ Aceptación:
 - [x] Desconectar la carpeta muestra "no disponible" y ofrece localizarla.
 
 #### S3. Copias y espacio en disco (M)
+**Estado: integrada en `e84853a`.** 472 pruebas de Rust, 411 de frontend, 12 de la línea de tiempo y 69 e2e, tres de ellas con sustitutos de PowerShell (ver V6); otras 2 solo hacen capturas y se omiten. La revisión la hizo un worker que no escribió el código: encontró 6 fallos con pruebas (tres podían dejar borrar una copia necesaria o perder un deshacer), todos corregidos. Una prueba cierra la app en cada momento de un reemplazo e intenta borrarlo todo: el original siempre se recupera. Sin verificar: dos ordenadores reales con el mismo disco, carpeta de red, discos extraíbles, FAT/exFAT, macOS y Linux.
+
 Depende de: S1, V1. Resuelve: H8.
 
 - Al caducar una entrada del historial, su copia queda huérfana. Se listan las huérfanas y se
@@ -349,8 +351,8 @@ Depende de: S1, V1. Resuelve: H8.
   recuperar y no se borran solos.
 
 Aceptación:
-- [ ] Un test demuestra que nunca se borra una copia citada por el historial.
-- [ ] Un test simula un cierre a mitad de reemplazo y recupera el original.
+- [x] Un test demuestra que nunca se borra una copia citada por el historial.
+- [x] Un test simula un cierre a mitad de reemplazo y recupera el original.
 
 ### Fase V: vídeo
 
@@ -536,6 +538,8 @@ Aceptación:
 - [x] Filtrar u ordenar no cambia qué archivo recibe una acción. Hay un test.
 
 #### O3. Acciones en bloque y arrastre (L)
+**Estado: integrada en `8f87ca2`.** 508 pruebas de Rust, 430 de frontend, 12 de la línea de tiempo y 73 e2e, tres de ellas con sustitutos de PowerShell (ver V6); 5 se omiten: 4 solo hacen capturas y otra necesita un segundo disco. Una prueba cierra la app en cada cambio de disco de mover, borrar, renombrar en cadena, pasar a otro disco y deshacer, y otra vez durante la recuperación: todo queda como antes o como después. Medido por el worker: 1.500 archivos sin bloquear la ventana (fotograma más lento, 100 ms) y un vídeo grande de `C:` a `D:`, que se cancela en 0,2–1,9 s. Sin revisor independiente (decisión 63). Sin verificar: macOS, Linux, FAT, disco lleno y falta de permisos reales, y lector de pantalla.
+
 Depende de: O2. Resuelve: D3.
 
 - Panel de carpetas con árbol, favoritas y recientes. Se arrastra la selección a una carpeta.
@@ -546,9 +550,9 @@ Depende de: O2. Resuelve: D3.
 - Teclas `1` a `9` para mover a las carpetas favoritas cuando no se escribe.
 
 Aceptación:
-- [ ] Test: mover 200 archivos y deshacer deja nombres, rutas y fechas idénticos.
-- [ ] Test: un fallo en el archivo 50 deja todo como estaba.
-- [ ] Prueba de arrastre con Playwright y alternativa completa por teclado.
+- [x] Test: mover 200 archivos y deshacer deja nombres, rutas y fechas idénticos.
+- [x] Test: un fallo en el archivo 50 deja todo como estaba.
+- [x] Prueba de arrastre con Playwright y alternativa completa por teclado.
 
 #### O4. Flujo de teclado al revisar (S)
 **Estado: integrada en `4e101b1`.** Ayuda, barra y `keyboard.mdx` salen de `keyboard/reference.ts`, con un
@@ -570,6 +574,8 @@ Aceptación:
 ### Fase U: acabado
 
 #### U1. Interfaz de trabajos y coherencia visual (L)
+**Estado: integrada en `64a5815`.** 509 pruebas de Rust, 450 de frontend, 12 de la línea de tiempo y 85 e2e, tres de ellas con sustitutos de PowerShell (ver V6); 5 se omiten: 4 solo hacen capturas y otra necesita un segundo disco. Rechazada una vez: el diálogo de reemplazar originales enseñaba el nombre interno de un texto, y su permiso valía para archivos añadidos después. Ahora una prueba comprueba que existe cada texto usado. Capturas de 42 estados en dos idiomas y dos tamaños; axe sin errores graves, salvo el tamaño mínimo de los tiradores de la línea de tiempo, exento porque sus tiempos se escriben en campos. Sin verificar: lector de pantalla real, alto contraste de Windows, macOS y Linux.
+
 Depende de: V4, O2.
 
 - Indicador global de trabajos, visible en cualquier vista, con detalle, cancelar, reintentar
@@ -583,8 +589,8 @@ Depende de: V4, O2.
 - Se mantiene la identidad oscura y sobria actual. No es un rediseño de marca.
 
 Aceptación:
-- [ ] Capturas de todas las vistas y estados en `en` y `es`, sin texto cortado a 900×600.
-- [ ] axe sin errores graves en Inicio, Revisar, Cuadrícula, Editor y Lote.
+- [x] Capturas de todas las vistas y estados en `en` y `es`, sin texto cortado a 900×600.
+- [x] axe sin errores graves en Inicio, Revisar, Cuadrícula, Editor y Lote.
 
 #### U2. Documentación y verificación final (M)
 Depende de: todas.

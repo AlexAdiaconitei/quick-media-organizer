@@ -18,7 +18,9 @@ use serde::{Deserialize, Serialize};
 use super::cutting::{self, Resume};
 use super::reach::{Folders, KnownFolder};
 use super::runner::{self, Interrupted, ItemPlan, PlannedItem};
-use super::{BatchItemState, BatchItemStatus, BatchJobStatus, BatchReplacement, BatchSettings};
+use super::{
+    BatchItemState, BatchItemStatus, BatchJobStatus, BatchReplacement, BatchSettings, JobKind,
+};
 use crate::cut::{CutError, Publication};
 use crate::path_util::BATCH_TEMP_PREFIX;
 use crate::storage::json::{self, Parsed};
@@ -360,8 +362,14 @@ fn read(path: &Path, notices: &Notices) -> Option<BatchCheckpoint> {
         Ok(content) => content?,
         Err(key) => return tell(&key, path),
     };
-    match json::parse(&content) {
-        Parsed::Ready(checkpoint) => Some(checkpoint),
+    match json::parse::<BatchCheckpoint>(&content) {
+        Parsed::Ready(mut checkpoint) => {
+            // Older versions only had them here.
+            if checkpoint.job.kind == JobKind::Convert && checkpoint.job.settings.is_none() {
+                checkpoint.job.settings = Some(checkpoint.settings.clone());
+            }
+            Some(checkpoint)
+        }
         Parsed::Newer => tell(NEWER_VERSION, path),
         Parsed::Corrupt => {
             let kept = json::set_aside(path);
@@ -444,6 +452,7 @@ mod tests {
 
         assert_eq!(loaded.len(), 1);
         assert_eq!(loaded[0].job.workspace_id, None);
+        assert!(loaded[0].job.settings.is_some(), "it can be tried again");
         let planned = loaded[0].prepare_resume();
         let states: Vec<_> = planned.iter().map(|item| item.status.state).collect();
         assert_eq!(

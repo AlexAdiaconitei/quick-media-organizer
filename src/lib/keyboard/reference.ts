@@ -53,14 +53,24 @@ export function shortcutReference(locale: Locale): ShortcutEntry[] {
   ];
 }
 
-/// The rows worth showing next to the current file.
+/// What can be done with the file on screen. The rest has a button of its own
+/// nearby, and is in the help.
 export function barShortcuts(
   locale: Locale,
-  { video, armed }: { video: boolean; armed: boolean },
+  { video, armed, first }: { video: boolean; armed: boolean; first: boolean },
 ): ShortcutEntry[] {
-  return shortcutReference(locale).filter(({ action }) => {
-    if (["trimStart", "trimEnd", "edit"].includes(action)) return video;
-    if (action === "cancel") return armed;
-    return true;
-  });
+  const useful: Partial<Record<ShortcutAction, boolean>> = {
+    save: true,
+    folder: true,
+    trash: true,
+    previous: !first,
+    next: true,
+    undo: true,
+    trimStart: video,
+    trimEnd: video,
+    edit: video,
+    help: true,
+    cancel: armed,
+  };
+  return shortcutReference(locale).filter(({ action }) => useful[action]);
 }

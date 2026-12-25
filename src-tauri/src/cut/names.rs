@@ -98,7 +98,7 @@ fn key(path: &Path) -> String {
 
 /// `name` as a file can have it, with room for a number and the extension.
 /// Empty if nothing is left of it.
-pub(super) fn valid_stem(name: &str) -> String {
+pub fn valid_stem(name: &str) -> String {
     /// Devices, with any extension.
     const RESERVED: [&str; 4] = ["con", "prn", "aux", "nul"];
     let name: String = name.chars().filter(|c| !c.is_control()).collect();

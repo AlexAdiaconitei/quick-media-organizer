@@ -325,6 +325,14 @@ fn claim_all(
     Ok(claims)
 }
 
+/// Files that were being moved together and stopped halfway go back before
+/// anything else changes them.
+fn settle_blocks<R: Runtime>(app: &AppHandle<R>, files: &[String]) -> Result<(), String> {
+    let state = app.state::<SharedState>();
+    let mut state = state.lock().map_err(|error| error.to_string())?;
+    state.settle_before_using(files)
+}
+
 /// Adds a conversion to the queue. Encodes run on their own threads: the
 /// app-state mutex is never held while ffmpeg works.
 pub fn start_job<R: Runtime>(
@@ -349,6 +357,7 @@ pub fn start_job<R: Runtime>(
         }
     }
 
+    settle_blocks(app, &paths)?;
     (app.state::<EncoderSource>().0)()?;
     let capabilities = app.state::<CapabilityStore>().get()?;
     if contains_heic(&paths) && !capabilities.heic_decode {
@@ -384,6 +393,7 @@ pub fn start_job<R: Runtime>(
     let status = BatchJobStatus {
         workspace_id,
         workspace_root,
+        settings: Some(settings.clone()),
         ..new_job_status(
             app.state::<JobQueue>().next_job_id(),
             statuses(&planned),
@@ -408,6 +418,7 @@ pub fn start_cut<R: Runtime>(
     }
     (app.state::<EncoderSource>().0)()?;
 
+    settle_blocks(app, std::slice::from_ref(&request.source))?;
     let gate = app.state::<JobGate>();
     let _turn = gate.enter();
     let (workspace_id, workspace_root) = open_workspace(app)?;

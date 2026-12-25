@@ -11,7 +11,43 @@
   border-top: 1px solid var(--border);
   background: rgba(8, 8, 10, 0.92);
   backdrop-filter: blur(16px);
-  padding: 0.65rem 1rem 0.85rem;
+  padding: 0.35rem 1rem 0.5rem;
+}
+
+.shortcut-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.shortcut-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 1.75rem;
+  padding: 0 0.6rem;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--muted);
+  font-size: 0.76rem;
+}
+
+.shortcut-toggle:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.shortcut-chevron {
+  width: 6px;
+  height: 6px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+}
+
+[aria-expanded="true"] > .shortcut-chevron {
+  transform: rotate(45deg);
 }
 
 .shortcut-bar-vertical {
@@ -32,21 +68,19 @@
   width: 100%;
 }
 
-.shortcut-bar-vertical .shortcut-progress {
-  margin-left: 0;
-  margin-top: 0.35rem;
-  text-align: center;
-}
-
 .shortcut-row {
   display: flex;
   flex-wrap: wrap;
   gap: 0.45rem;
   align-items: center;
+  padding-top: 0.25rem;
+}
+
+.shortcut-row[hidden] {
+  display: none;
 }
 
 .shortcut-progress {
-  margin-left: auto;
   color: var(--muted);
   font-size: 0.72rem;
   letter-spacing: 0.06em;

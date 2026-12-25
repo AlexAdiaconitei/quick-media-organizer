@@ -20,6 +20,8 @@ export interface GallerySection {
 /// `IMG_2` before `IMG_10`, and capitals and accents where they would be
 /// looked for.
 const names = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+/// `IMG_2` before `IMG_10`.
+export const naturalCompare = names.compare;
 
 const pad = (value: number) => String(value).padStart(2, "0");
 

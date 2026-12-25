@@ -11,6 +11,8 @@ export class Preferences {
   showWelcome = $state(false);
   showMetadata = $state(true);
   videoWithSound = $state(false);
+  /// The bar of shortcuts is unfolded.
+  showShortcuts = $state(true);
   layoutMode = $state<LayoutMode>("sidebar");
   previewCacheGb = $state(5);
   #saving = $state(false);
@@ -28,6 +30,7 @@ export class Preferences {
     rememberLanguage(this.locale);
     this.showMetadata = settings.show_metadata ?? true;
     this.videoWithSound = settings.video_with_sound ?? false;
+    this.showShortcuts = settings.show_shortcuts ?? true;
     this.layoutMode = settings.layout_mode ?? "sidebar";
     this.previewCacheGb = settings.preview_cache_gb ?? 5;
   }
@@ -40,6 +43,7 @@ export class Preferences {
       void this.showMetadata;
       void this.layoutMode;
       void this.videoWithSound;
+      void this.showShortcuts;
       if (this.#saving) void this.save();
     });
   }
@@ -54,6 +58,7 @@ export class Preferences {
         layoutMode: this.layoutMode,
         showMetadata: this.showMetadata,
         videoWithSound: this.videoWithSound,
+        showShortcuts: this.showShortcuts,
       });
     } catch (error) {
       this.#notices.fail(error);

@@ -32,12 +32,12 @@ export const grid = {
       someShown: "{shown} of {total} files",
       selected: "{count} selected · {size}",
       outOfSight: "({count} hidden by the filters)",
-      selectAll: "Select all",
-      selectNone: "Select none",
+      selectAll: "All",
+      selectNone: "None",
       edit: "Edit video",
       review: "Review",
       helpKeys:
-        "In the grid, the arrows move, Shift extends the selection, Space or Ctrl+click adds one file, Ctrl+A selects all and dragging draws a box. Enter reviews the file, E edits a video, Ctrl+F searches and G goes back.",
+        "In the grid, the arrows move, Shift extends the selection, Space or Ctrl+click adds one file, Ctrl+A selects all and dragging draws a box. Dragging selected files to a folder moves them; so do the keys 1 to 9 for the favorite folders, and M for any other. F2 renames, Delete deletes and Ctrl+Z undoes. Enter reviews the file, E edits a video, Ctrl+B optimizes the selection, Ctrl+F searches and G goes back. While you review one by one, the keys 1 to 9 also work outside the name field.",
     },
   },
   es: {
@@ -73,12 +73,12 @@ export const grid = {
       someShown: "{shown} de {total} archivos",
       selected: "{count} seleccionados · {size}",
       outOfSight: "({count} ocultos por los filtros)",
-      selectAll: "Seleccionar todo",
-      selectNone: "No seleccionar nada",
+      selectAll: "Todos",
+      selectNone: "Ninguno",
       edit: "Editar vídeo",
       review: "Revisar",
       helpKeys:
-        "En la cuadrícula, las flechas mueven, Mayús amplía la selección, Espacio o Ctrl+clic añade un archivo, Ctrl+A selecciona todo y arrastrar dibuja un recuadro. Enter revisa el archivo, E edita un vídeo, Ctrl+F busca y G vuelve.",
+        "En la cuadrícula, las flechas mueven, Mayús amplía la selección, Espacio o Ctrl+clic añade un archivo, Ctrl+A selecciona todo y arrastrar dibuja un recuadro. Arrastrar archivos seleccionados a una carpeta los mueve; también las teclas 1 a 9 a las carpetas favoritas, y M a cualquier otra. F2 renombra, Supr borra y Ctrl+Z deshace. Enter revisa el archivo, E edita un vídeo, Ctrl+B optimiza la selección, Ctrl+F busca y G vuelve. Al revisar uno a uno, las teclas 1 a 9 también funcionan fuera del campo del nombre.",
     },
   },
 } as const;

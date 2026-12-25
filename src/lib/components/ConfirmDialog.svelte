@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Dialog from "./Dialog.svelte";
   /// A yes/no prompt in the app's own chrome.
   ///
   /// `window.confirm` blocks the whole webview and ignores the app's styling
@@ -11,6 +12,7 @@
     message,
     confirmLabel,
     cancelLabel,
+    careful = false,
     onConfirm,
     onCancel,
   }: {
@@ -19,14 +21,17 @@
     message: string;
     confirmLabel?: string;
     cancelLabel?: string;
+    /// Enter must not be enough: Cancel gets the focus.
+    careful?: boolean;
     onConfirm: () => void;
     onCancel: () => void;
   } = $props();
 
   let confirmButton = $state<HTMLButtonElement | null>(null);
+  let cancelButton = $state<HTMLButtonElement | null>(null);
 
   $effect(() => {
-    if (open) queueMicrotask(() => confirmButton?.focus());
+    if (open) queueMicrotask(() => (careful ? cancelButton : confirmButton)?.focus());
   });
 
   function handleKeydown(event: KeyboardEvent) {
@@ -43,7 +48,7 @@
       if (event.target instanceof HTMLButtonElement) return;
       event.preventDefault();
       event.stopPropagation();
-      onConfirm();
+      if (!careful) onConfirm();
     }
   }
 </script>
@@ -51,35 +56,21 @@
 <svelte:window onkeydown={open ? handleKeydown : undefined} />
 
 {#if open}
-  <div class="modal-backdrop">
-    <button
-      type="button"
-      class="modal-scrim"
-      aria-label={cancelLabel ?? t(locale, "common.cancel")}
-      onclick={onCancel}
-    ></button>
-    <div
-      class="modal-card confirm-card"
-      role="alertdialog"
-      aria-modal="true"
-      aria-labelledby="confirm-dialog-message"
-      tabindex="-1"
-    >
-      <p id="confirm-dialog-message">{message}</p>
+  <Dialog role="alertdialog" labelledby="confirm-dialog-message" class="confirm-card" onClose={onCancel}>
+    <p id="confirm-dialog-message">{message}</p>
 
-      <div class="modal-actions">
-        <button type="button" class="ghost-btn" onclick={onCancel}>
-          {cancelLabel ?? t(locale, "common.cancel")}
-        </button>
-        <button
-          type="button"
-          class="primary-btn"
-          bind:this={confirmButton}
-          onclick={onConfirm}
-        >
-          {confirmLabel ?? t(locale, "common.ok")}
-        </button>
-      </div>
+    <div class="modal-actions">
+      <button type="button" class="ghost-btn" bind:this={cancelButton} onclick={onCancel}>
+        {cancelLabel ?? t(locale, "common.cancel")}
+      </button>
+      <button
+        type="button"
+        class={careful ? "danger-btn" : "primary-btn"}
+        bind:this={confirmButton}
+        onclick={onConfirm}
+      >
+        {confirmLabel ?? t(locale, "common.ok")}
+      </button>
     </div>
-  </div>
+  </Dialog>
 {/if}

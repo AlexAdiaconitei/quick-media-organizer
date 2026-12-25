@@ -71,6 +71,40 @@ export interface ActionResult {
   state: FrontendState;
 }
 
+export type BlockAction =
+  | { kind: "move"; folder: string }
+  | { kind: "trash" }
+  | { kind: "rename"; base: string; start: number };
+
+/// The same to many files: all of them, or none.
+export interface BlockRequest {
+  /// The `id` of each item, in the order of the numbers.
+  files: string[];
+  action: BlockAction;
+}
+
+export interface UsedFile {
+  id: string;
+  name: string;
+}
+
+export interface BlockPreview {
+  count: number;
+  names: { id: string; from: string; to: string; to_id: string }[];
+  sidecars: number;
+  renamed: number;
+  unchanged: number;
+  in_use: UsedFile[];
+  signature: string;
+}
+
+export interface BlockProgress {
+  done: number;
+  total: number;
+  /// How much of the next file is done, from 0 to 1.
+  part: number;
+}
+
 export interface AppSettings {
   locale: string;
   first_run_completed: boolean;
@@ -78,8 +112,52 @@ export interface AppSettings {
   layout_mode?: LayoutMode;
   show_metadata?: boolean;
   video_with_sound?: boolean;
+  show_shortcuts?: boolean;
   preview_cache_gb?: number;
   last_folder_path?: string | null;
+}
+
+/// Answer of `get_storage_overview`.
+export interface StorageOverview {
+  data: StoragePlace;
+  /// Cuts and clips that were not exported, of how many videos.
+  edits: { count: number; bytes: number };
+  cache: StoragePlace;
+  /// Only those where the app has something.
+  albums: AlbumStorage[];
+  /// Names of the albums whose disk is not there.
+  unavailable: string[];
+}
+
+export interface StoragePlace {
+  path: string;
+  bytes: number;
+}
+
+export interface AlbumStorage {
+  name: string;
+  path: string;
+  /// One with backups, if there are any.
+  folder: string | null;
+  needed_count: number;
+  needed_bytes: number;
+  /// Backups that no history uses.
+  orphans: StoredFile[];
+  /// Originals that an interrupted operation left without their name.
+  interrupted: StoredFile[];
+}
+
+export interface StoredFile {
+  path: string;
+  name: string;
+  bytes: number;
+}
+
+/// Answer of `delete_orphan_backups`.
+export interface FreedSpace {
+  count: number;
+  bytes: number;
+  kept: number;
 }
 
 /// Something about the saved data the user has to know, not tied to a command.
@@ -340,6 +418,8 @@ export interface BatchJobStatus extends BatchProgressSummary {
   /// The workspace where the batch can be undone.
   workspace_id?: string | null;
   workspace_root?: string | null;
+  /// How it was asked for, if it is a conversion.
+  settings?: BatchSettings | null;
 }
 
 export interface BatchPreset {

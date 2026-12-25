@@ -1,4 +1,5 @@
 <script lang="ts">
+  import JobsButton from "./JobsButton.svelte";
   import { format, t } from "../i18n";
   import { getApp } from "../state/app.svelte";
 
@@ -37,6 +38,14 @@
       </div>
       <div class="progress-label">{progress.current} / {progress.total}</div>
     </div>
+  {:else if app.view === "batch"}
+    <div class="brand">
+      <button class="ghost-btn home-btn" title={t(locale, "batch.backHint")} onclick={app.closeBatch}>
+        <span aria-hidden="true">←</span>
+        {t(locale, "editor.back")}
+      </button>
+      <h1 class="folder-name">{t(locale, "batch.title")}</h1>
+    </div>
   {:else}
     <div class="brand">
       <div class="brand-mark" aria-hidden="true">◈</div>
@@ -71,10 +80,17 @@
       </div>
     {/if}
     {#if app.reviewing && workspace.data.current_index > 0}
-      <button class="ghost-btn" onclick={workspace.restart}>
-        {t(locale, "restartQueue")}
+      <button
+        class="ghost-btn"
+        aria-label={t(locale, "restartQueue")}
+        title={t(locale, "restartQueue")}
+        onclick={workspace.restart}
+      >
+        <span class="short" aria-hidden="true">↺</span>
+        <span class="optional">{t(locale, "restartQueue")}</span>
       </button>
     {/if}
+    <JobsButton />
     <div class="locale-switch">
       <button class:active={locale === "en"} onclick={() => preferences.changeLocale("en")}>EN</button>
       <button class:active={locale === "es"} onclick={() => preferences.changeLocale("es")}>ES</button>
@@ -82,6 +98,7 @@
     {#if updates.available}
       <button
         class="ghost-btn update-chip"
+        aria-label={t(locale, "update.available")}
         onclick={() => (updates.dialogOpen = true)}
         title={format(locale, "update.versions", {
           current: updates.available.currentVersion,
@@ -89,20 +106,24 @@
         })}
       >
         <span class="update-dot" aria-hidden="true"></span>
-        {t(locale, "update.available")}
+        <span class="optional">{t(locale, "update.available")}</span>
       </button>
     {/if}
     {#if !inWorkspace}
       <button class="ghost-btn" onclick={app.openHelp}>{t(locale, "shortcuts.help")}</button>
     {/if}
     {#if !preferences.showWelcome}
-      <button class="ghost-btn" onclick={jobs.openPanel}>
-        {t(locale, "batch.open")}
-      </button>
+      {#if app.view !== "batch"}
+        <button class="ghost-btn" onclick={app.openBatch} disabled={app.chromeDisabled}>
+          {t(locale, "batch.open")}
+        </button>
+      {/if}
       <button class="ghost-btn" onclick={app.openOptions} disabled={app.chromeDisabled}>
         {t(locale, "shortcuts.options")}
       </button>
     {/if}
-    <button class="primary-btn" onclick={workspace.openDialog}>{t(locale, "openFolder")}</button>
+    {#if app.view !== "batch"}
+      <button class="primary-btn" onclick={workspace.openDialog}>{t(locale, "openFolder")}</button>
+    {/if}
   </div>
 </header>

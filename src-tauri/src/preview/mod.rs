@@ -21,7 +21,8 @@ use crate::batch::VideoBackendCapability;
 use crate::encoder_gate::ENCODERS;
 use crate::models::{VideoPreviewInfo, VideoPreviewMode};
 use crate::video::{FfmpegTools, CANCELLED};
-use cache::{key_for, mark_used, DiskCache, Lease};
+pub use cache::{delete_tree, key_for};
+use cache::{mark_used, DiskCache, Lease};
 use light::{Conditions, LightError, LightStatus, LightVersion};
 use serde::Serialize;
 use source::Source;
@@ -164,6 +165,13 @@ impl VideoPreviews {
     pub fn set_limit(&self, gigabytes: u32) {
         let limit = u64::from(gigabytes) * GIGABYTE;
         self.shared.previews.set_limit(limit);
+    }
+
+    /// Leaves what belongs to the video on screen, and to any other whose
+    /// copy is still being made.
+    pub fn clear_cache(&self) {
+        self.shared.previews.clear();
+        self.shared.strips.clear();
     }
 
     /// What to try first. A copy made earlier means that the original did not

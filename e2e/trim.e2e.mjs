@@ -99,7 +99,7 @@ for (const [locale, messages] of Object.entries(MESSAGES)) {
     await expect.poll(() => hash(clip).catch(() => "")).toBe(original);
     await expect(app.page.locator(".trim-applied")).toBeHidden();
     await picture("undone");
-    expect(await readdir(folder)).toEqual([".quick-media-organizer", "match.mov"]);
+    expect(await readdir(folder)).toEqual(["match.mov"]);
 
     // Edited in another program after trimming: undo must not lose it.
     await expect.poll(() => end.inputValue().then(Number)).toBeGreaterThan(29);

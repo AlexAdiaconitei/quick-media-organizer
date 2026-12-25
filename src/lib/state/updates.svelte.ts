@@ -44,10 +44,8 @@ export class Updates {
       await installUpdate((fraction) => (this.progress = fraction));
     } catch (error) {
       this.installing = false;
-      this.#notices.show(
+      this.#notices.problem(
         format(this.#preferences.locale, "update.failed", { error: String(error) }),
-        true,
-        10000,
       );
     }
   }

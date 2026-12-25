@@ -1,5 +1,6 @@
 import type { Locale } from "../types";
 import { batch } from "./batch";
+import { bulk } from "./bulk";
 import { clips } from "./clips";
 import { editor } from "./editor";
 import { grid } from "./grid";
@@ -9,6 +10,7 @@ import { preview } from "./preview";
 import { shell } from "./shell";
 import { shortcuts } from "./shortcuts";
 import { storage } from "./storage";
+import { storagePanel } from "./storagePanel";
 import { support } from "./support";
 import { timeline } from "./timeline";
 import { trim } from "./trim";
@@ -19,13 +21,14 @@ export type { Locale };
 
 /// One file per area, each holding its English and Spanish side by side. The
 /// tables are merged here, so a key keeps its name wherever it is declared.
-export const areas = { shell, home, grid, workspace, shortcuts, preview, timeline, editor, clips, trim, options, batch, update, support, storage };
+export const areas = { shell, home, grid, bulk, workspace, shortcuts, preview, timeline, editor, clips, trim, options, batch, update, support, storage, storagePanel };
 
 const messages = {
   en: {
     ...shell.en,
     ...home.en,
     ...grid.en,
+    ...bulk.en,
     ...workspace.en,
     ...shortcuts.en,
     ...preview.en,
@@ -38,11 +41,13 @@ const messages = {
     ...update.en,
     ...support.en,
     ...storage.en,
+    ...storagePanel.en,
   },
   es: {
     ...shell.es,
     ...home.es,
     ...grid.es,
+    ...bulk.es,
     ...workspace.es,
     ...shortcuts.es,
     ...preview.es,
@@ -55,6 +60,7 @@ const messages = {
     ...update.es,
     ...support.es,
     ...storage.es,
+    ...storagePanel.es,
   },
 };
 

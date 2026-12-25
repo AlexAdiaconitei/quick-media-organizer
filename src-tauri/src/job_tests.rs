@@ -1,6 +1,7 @@
 //! Jobs as the window sees them: through commands, with an encoder that waits
 //! to be told to finish.
 
+mod backups;
 mod resume;
 
 use crate::batch::desktop::{resume_in_background, EncoderSource, JobGate};
@@ -396,7 +397,7 @@ fn a_cut_that_replaces_its_video_can_be_undone() {
     let locks = &bench.app.app.state::<crate::file_locks::FileLocks>();
     assert!(locks.is_in_use(&files[0]));
     let notes = || {
-        let backups = album.join(".quick-media-organizer/trim-backups");
+        let backups = album.join(".quick-media-organizer/backups");
         let files = fs::read_dir(backups).unwrap();
         files
             .filter(|file| crate::cut::TrimNote::is_note(&file.as_ref().unwrap().path()))
@@ -458,7 +459,7 @@ fn originals_are_kept_where_the_user_was_told() {
     bench.release();
     bench.wait_for_end(&job);
     for (folder, original) in folders.iter().zip(&originals) {
-        assert_eq!(&kept(folder), std::slice::from_ref(original));
+        assert!(kept(folder).contains(original), "{}", folder.display());
     }
 }
 
@@ -502,7 +503,7 @@ fn a_cut_that_was_already_in_place_is_not_cut_again() {
     let job = before.cut(&files[0], replace_with_cut());
     before.wait_for_start();
     let request = serde_json::from_value(cut_request(&files[0], replace_with_cut())).unwrap();
-    let backups = album.join(".quick-media-organizer/trim-backups");
+    let backups = album.join(".quick-media-organizer/backups");
     let cut = PreparedCut::fake(&request, b"cut", "mp4", &backups, "");
     cut.publish().unwrap();
 
@@ -572,6 +573,30 @@ fn a_clip_that_fails_stops_no_other_and_can_be_tried_again_alone() {
     fs::remove_file(album.join("b.broken")).unwrap();
     assert_eq!(run(vec![clip(1000, "b")]), ["done"]);
     assert_eq!(names(&album), ["a.mp4", "b.mp4", "c.mp4", "match.mp4"]);
+}
+
+/// The window asks for them again with the settings they had, also after a
+/// restart.
+#[test]
+fn the_files_that_failed_can_be_converted_again_as_they_were() {
+    let dir = tempfile::tempdir().unwrap();
+    let (album, files) = album(dir.path(), &["a.mp4", "b.mp4"]);
+    let data = dir.path().join("data");
+    let before = Bench::open(&data, &album);
+    let job = before.convert(&[&files[0]], subfolder());
+    before.wait_for_start();
+
+    // `before` stays as it was, as if it had been killed.
+    let bench = Bench::open(&data, &album);
+    bench.wait_for_start();
+    bench.ok("cancel_batch_job", json!({ "jobId": job }));
+    let over = bench.wait_for_end(&job);
+    assert_eq!(over["items"][0]["state"], "cancelled");
+    let again = json!({ "paths": [files[0]], "settings": over["settings"] });
+    let again = id_of(&bench.ok("start_batch_job", again));
+    bench.wait_for_start();
+    bench.finish(&again);
+    assert_eq!(names(&album.join("_optimized")), ["a.mp4"]);
 }
 
 /// Jobs saved before clips could be joined in any order do not say so.
@@ -730,7 +755,7 @@ fn a_job_is_not_over_until_its_undo_is_saved() {
         let data = dir.path().join("data");
         let (album, files) = album(dir.path(), &["a.mp4"]);
         let original = fs::read(&files[0]).unwrap();
-        let backups = album.join(".quick-media-organizer/trim-backups");
+        let backups = album.join(".quick-media-organizer/backups");
         let before = Bench::new(&data);
         let id = before.open_album(&album);
         let job = before.cut(&files[0], replace_with_cut());

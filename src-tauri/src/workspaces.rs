@@ -5,9 +5,12 @@
 //! open and, once everything is ready, to put it in place. Until that last
 //! step nothing of the open workspace changes, in memory or on disk.
 
+use crate::backups::recovery;
 use crate::details::AlbumDetails;
+use crate::file_locks::FileLocks;
 use crate::media::{build_media_item_from_paths, is_media_extension, is_video_extension};
 use crate::models::{MediaItem, SessionStats};
+use crate::state::block::settle_before_opening;
 use crate::state::AppState;
 use crate::storage::folder::Match;
 use crate::storage::{
@@ -73,9 +76,10 @@ pub fn open(state: &Mutex<AppState>, request: &Request) -> Result<(), String> {
         guard.opening = Some(request.clone());
         guard.open_requests
     };
-    let (storage, details) = {
+    let (storage, details, locks) = {
         let guard = lock(state)?;
-        (Arc::clone(&guard.storage), Arc::clone(&guard.details))
+        let (storage, details) = (Arc::clone(&guard.storage), Arc::clone(&guard.details));
+        (storage, details, guard.locks.clone())
     };
     let folder = find_folder(&storage, request)?;
 
@@ -91,15 +95,21 @@ pub fn open(state: &Mutex<AppState>, request: &Request) -> Result<(), String> {
             guard.opening = Some(Request::Known(target.id.clone()));
             target
         };
-        let prepared = prepare(&storage, &details, target, DETAILS_WAIT)?;
+        let prepared = prepare(&storage, &details, &locks, target, DETAILS_WAIT)?;
         let mut guard = lock(state)?;
         if guard.open_requests != ticket {
             return Ok(());
         }
         match put_in_place(&mut guard, prepared)? {
             Outcome::Opened(imported) => {
+                let id = guard.workspace_id.clone();
                 drop(guard);
                 imported.delete();
+                let mut guard = lock(state)?;
+                // Another one may be open by now.
+                if guard.workspace_id == id {
+                    recovery::recover(&mut guard);
+                }
                 return Ok(());
             }
             Outcome::Stale => {}
@@ -154,6 +164,15 @@ impl AppState {
             return Err(UNUSED_SESSION.into());
         }
         let is_open = self.workspace_id.as_ref() == Some(id);
+        // Its note goes with the session. If the album is not there, what was
+        // left halfway is still in it, under one name or the other.
+        if is_open {
+            let _ = self.settle_first();
+        } else if self.storage.block_file(id).exists() {
+            let folder = Folder::probe(Path::new(&workspace.path));
+            let _ = folder
+                .and_then(|folder| settle_before_opening(&self.storage, &self.locks, id, &folder));
+        }
         if is_open {
             // Keeps the timer from writing the session again.
             self.storage.discard_pending();
@@ -270,9 +289,12 @@ fn choose(storage: &Storage, request: &Request, folder: Folder) -> Result<Target
 fn prepare(
     storage: &Arc<Storage>,
     details: &Arc<AlbumDetails>,
+    locks: &FileLocks,
     target: Target,
     patience: Duration,
 ) -> Result<Prepared, String> {
+    // First, so that the queue finds its files where they were.
+    settle_before_opening(storage, locks, &target.id, &target.folder)?;
     let mut saved = storage.read_session(&target.id, &target.folder)?;
     let state = AppState::restore(
         target.id.clone(),
@@ -334,10 +356,11 @@ fn open_exclusively(
     patience: Duration,
 ) -> Result<(), String> {
     let storage = Arc::clone(&state.storage);
-    let prepared = prepare(&storage, &state.details, target, patience)?;
+    let prepared = prepare(&storage, &state.details, &state.locks, target, patience)?;
     match put_in_place(state, prepared)? {
         Outcome::Opened(imported) => {
             imported.delete();
+            recovery::recover(state);
             Ok(())
         }
         // The state is ours, so only something outside the app gets here.
@@ -511,7 +534,14 @@ mod tests {
         let folder = find_folder(&state.storage, &request).unwrap();
         state.storage.flush().unwrap();
         let target = choose(&state.storage, &request, folder).unwrap();
-        prepare(&state.storage, &state.details, target, DETAILS_WAIT).unwrap()
+        prepare(
+            &state.storage,
+            &state.details,
+            &state.locks,
+            target,
+            DETAILS_WAIT,
+        )
+        .unwrap()
     }
 
     #[test]

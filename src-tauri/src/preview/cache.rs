@@ -131,6 +131,23 @@ impl DiskCache {
         }
     }
 
+    /// Everything in the folder goes, except what someone has a lease on.
+    pub fn clear(&self) {
+        let found = fs::read_dir(&self.dir).into_iter().flatten();
+        for entry in found.filter_map(Result::ok) {
+            let name = entry.file_name();
+            // Held while deleting, so that nobody starts using it halfway.
+            let in_use = self.in_use();
+            if name
+                .to_str()
+                .and_then(key_of)
+                .is_none_or(|key| !in_use.contains_key(key))
+            {
+                delete_tree(&entry.path());
+            }
+        }
+    }
+
     /// Only what this cache wrote: others keep their own things next to it.
     fn entries(&self) -> Vec<Entry> {
         let Ok(found) = fs::read_dir(&self.dir) else {
@@ -188,6 +205,18 @@ pub fn key_for(source: &Path) -> std::io::Result<String> {
     let mut hasher = DefaultHasher::new();
     (VERSION, meta.len(), meta.modified()?, start).hash(&mut hasher);
     Ok(format!("{:016x}", hasher.finish()))
+}
+
+/// `remove_dir_all` stops at the first file that another program has open.
+pub fn delete_tree(root: &Path) {
+    let entries = walkdir::WalkDir::new(root).contents_first(true);
+    for entry in entries.into_iter().filter_map(Result::ok) {
+        let _ = if entry.file_type().is_dir() {
+            fs::remove_dir(entry.path())
+        } else {
+            fs::remove_file(entry.path())
+        };
+    }
 }
 
 fn key_of(name: &str) -> Option<&str> {

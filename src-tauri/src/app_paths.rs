@@ -44,6 +44,9 @@ pub fn data_dir_for(identifier: &str) -> Result<PathBuf, String> {
         .ok_or_else(|| "Could not resolve app data folder".into())
 }
 
+/// What [`cache_dir`] answered when the app started.
+pub struct CacheDir(pub PathBuf);
+
 pub fn cache_dir<R: Runtime>(app: &impl Manager<R>) -> Result<PathBuf, String> {
     if let Some(root) = isolated_root()? {
         return Ok(root.join("cache"));

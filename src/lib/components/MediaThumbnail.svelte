@@ -59,7 +59,7 @@
   {#if url}
     <img src={url} alt="" decoding="async" onerror={() => !demoMode && thumbnails.lost(item)} />
   {:else}
-    <span class="extension">{item.extension.toUpperCase()}</span>
+    <span class="extension" data-extension={item.extension}></span>
     {#if problem}<span class="problem">{problem}</span>{/if}
   {/if}
 </span>
@@ -81,14 +81,17 @@
     object-fit: cover;
   }
 
-  .extension {
+  /* Not a text: it stands for the picture, and the name says it too. */
+  .extension::before {
+    content: attr(data-extension);
+    color: var(--muted);
     font-size: 13px;
     font-weight: 600;
-    opacity: 0.7;
+    text-transform: uppercase;
   }
 
   .loading .extension {
-    opacity: 0.35;
+    opacity: 0.5;
   }
 
   .problem {

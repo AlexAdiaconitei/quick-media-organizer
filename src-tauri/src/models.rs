@@ -165,6 +165,9 @@ pub struct AppSettings {
     pub show_metadata: bool,
     #[serde(default)]
     pub video_with_sound: bool,
+    /// The bar of shortcuts is unfolded.
+    #[serde(default = "default_show_shortcuts")]
+    pub show_shortcuts: bool,
     /// Room for the copies made to preview videos.
     #[serde(
         default = "default_preview_cache_gb",
@@ -184,6 +187,10 @@ fn current_schema_version() -> u32 {
 }
 
 fn default_show_metadata() -> bool {
+    true
+}
+
+fn default_show_shortcuts() -> bool {
     true
 }
 
@@ -224,6 +231,7 @@ impl Default for AppSettings {
             layout_mode: LayoutMode::default(),
             show_metadata: true,
             video_with_sound: false,
+            show_shortcuts: true,
             preview_cache_gb: default_preview_cache_gb(),
             last_folder_path: None,
             batch_presets: Vec::new(),
@@ -295,6 +303,65 @@ pub enum UndoAction {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         fingerprints: Vec<Option<Fingerprint>>,
     },
+    /// Many files that were renamed, deleted or moved at once.
+    Block {
+        moves: Vec<PathPair>,
+        /// Of the file that was on screen, if it was one of them.
+        #[serde(default)]
+        focus_paths: Vec<String>,
+        /// What was done to them.
+        #[serde(default)]
+        stat_kind: UndoStatKind,
+        /// How many items they are: a Live Photo is one.
+        #[serde(default)]
+        count: u32,
+        /// Which of the files were already dealt with before.
+        #[serde(default)]
+        processed: Vec<String>,
+        /// Folders that did not exist, the outer ones first.
+        #[serde(default)]
+        created: Vec<String>,
+    },
+}
+
+impl MediaItem {
+    /// The same item under other names.
+    pub fn set_paths(&mut self, paths: Vec<String>) {
+        let shown = std::path::Path::new(&paths[0]);
+        let text = |part: Option<&std::ffi::OsStr>| {
+            let part = part.and_then(std::ffi::OsStr::to_str);
+            part.unwrap_or_default().to_string()
+        };
+        self.file_name = text(shown.file_name());
+        self.extension = text(shown.extension()).to_ascii_lowercase();
+        self.is_video = crate::media::is_video_extension(&self.extension);
+        self.id.clone_from(&paths[0]);
+        self.paths = paths;
+    }
+}
+
+impl UndoAction {
+    pub fn moves(&self) -> &[PathPair] {
+        let (Self::Rename { moves, .. }
+        | Self::Trash { moves, .. }
+        | Self::MoveToFolder { moves, .. }
+        | Self::LegacyFlattenToRoot { moves, .. }
+        | Self::TrimVideo { moves, .. }
+        | Self::ConvertMedia { moves, .. }
+        | Self::Block { moves, .. }) = self;
+        moves
+    }
+
+    pub fn moves_mut(&mut self) -> &mut [PathPair] {
+        let (Self::Rename { moves, .. }
+        | Self::Trash { moves, .. }
+        | Self::MoveToFolder { moves, .. }
+        | Self::LegacyFlattenToRoot { moves, .. }
+        | Self::TrimVideo { moves, .. }
+        | Self::ConvertMedia { moves, .. }
+        | Self::Block { moves, .. }) = self;
+        moves
+    }
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, Default, PartialEq, Eq)]
@@ -343,4 +410,7 @@ pub struct SessionData {
     /// `None` in what older versions saved, whose videos went by another date.
     #[serde(default)]
     pub queue_order: Option<QueueOrder>,
+    /// The last block that this session knows how it ended: see `block`.
+    #[serde(default)]
+    pub last_block: Option<String>,
 }

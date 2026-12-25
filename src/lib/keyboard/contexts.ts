@@ -108,10 +108,31 @@ const isAltEditKey = altLetter("e");
 /// go on to save it.
 const isNewEnter = (event: KeyboardEvent) => event.key === "Enter" && !event.repeat;
 
+/// The number of a favorite folder. Not on a field or a list that is open,
+/// where a digit is something else.
+const isFavoriteKey = (event: KeyboardEvent) => {
+  const target = targetOf(event);
+  return (
+    /^[1-9]$/.test(event.key) &&
+    !event.repeat &&
+    !event.altKey &&
+    !hasModifier(event) &&
+    !isTextField(target) &&
+    !isOpenList(target)
+  );
+};
+const isOpenList = (target: HTMLElement | null) =>
+  target?.getAttribute?.("aria-haspopup") === "listbox" &&
+  target.getAttribute("aria-expanded") === "true";
+/// On a folder, these keys would seem to be for the folder.
+const isFolder = (target: HTMLElement | null) => !!target?.closest('[role="tree"]');
+const isRenameKey = (event: KeyboardEvent) =>
+  event.key === "F2" && !event.repeat && !event.altKey && !hasModifier(event);
+
 /// Every shortcut of the app, most specific situation first: what is on top of
 /// the screen answers before what is underneath.
 export function appShortcuts(app: App): ShortcutContext[] {
-  const { folderPicker, gallery, home, jobs, notices, preferences, updates, workspace } = app;
+  const { batch, folderPicker, gallery, home, jobs, notices, organizer, preferences, updates, workspace } = app;
   const actions = shortcutActions(app);
 
   /// Holding the key goes as fast as files can be shown. Queueing the repeats
@@ -139,6 +160,32 @@ export function appShortcuts(app: App): ShortcutContext[] {
       shortcuts: [],
     },
     {
+      // Files are being moved: only that can be stopped.
+      id: "progress",
+      active: () => workspace.blockShown,
+      exclusive: true,
+      shortcuts: [
+        {
+          id: "progress.cancel",
+          matches: key("Escape"),
+          when: () => !workspace.cancellingBlock,
+          run: workspace.cancelBlock,
+        },
+      ],
+    },
+    {
+      id: "drag",
+      active: () => !!organizer.drag,
+      exclusive: true,
+      shortcuts: [{ id: "drag.cancel", matches: key("Escape"), run: organizer.cancelDrag }],
+    },
+    {
+      id: "bulkRename",
+      active: () => !!organizer.rename,
+      exclusive: true,
+      shortcuts: [{ id: "bulkRename.close", matches: key("Escape"), run: organizer.closeRename }],
+    },
+    {
       // Listens for its own Escape.
       id: "update",
       active: () => updates.dialogOpen,
@@ -163,9 +210,9 @@ export function appShortcuts(app: App): ShortcutContext[] {
       ],
     },
     {
-      // The panel listens for its own Escape.
-      id: "batch",
-      active: () => jobs.panelOpen,
+      // Listens for its own Escape.
+      id: "batchReplace",
+      active: () => !!batch.replacing,
       exclusive: true,
       shortcuts: [],
     },
@@ -182,6 +229,12 @@ export function appShortcuts(app: App): ShortcutContext[] {
       active: () => app.showHelp,
       exclusive: true,
       shortcuts: [{ id: "help.close", matches: key("Escape"), run: app.closeHelp }],
+    },
+    {
+      id: "jobs",
+      active: () => jobs.panelOpen,
+      exclusive: true,
+      shortcuts: [{ id: "jobs.close", matches: key("Escape"), run: app.closeJobs }],
     },
     {
       id: "export",
@@ -207,6 +260,29 @@ export function appShortcuts(app: App): ShortcutContext[] {
       },
     },
     {
+      // Nothing here reaches the files of the view underneath.
+      id: "batch",
+      active: () => app.view === "batch",
+      exclusive: true,
+      shortcuts: [
+        {
+          id: "batch.clearSearch",
+          matches: (event) =>
+            event.key === "Escape" && targetOf(event) === batch.browser.searchField,
+          when: () => !!batch.browser.query,
+          run: () => (batch.browser.query = ""),
+        },
+        { id: "batch.close", matches: either(key("Escape"), mod("b")), run: app.closeBatch },
+        { id: "batch.options", matches: mod("o"), run: actions.options },
+        { id: "batch.search", matches: mod("f"), run: () => batch.browser.searchField?.focus() },
+        {
+          id: "batch.help",
+          matches: (event) => isHelpKey(event) && !isTextField(targetOf(event)),
+          run: app.openHelp,
+        },
+      ],
+    },
+    {
       // Under the dialogs, which can be opened from it.
       id: "welcome",
       active: () => preferences.showWelcome,
@@ -215,7 +291,7 @@ export function appShortcuts(app: App): ShortcutContext[] {
         { id: "welcome.close", matches: key("Escape"), run: app.closeWelcome },
         { id: "welcome.help", matches: isHelpKey, run: app.openHelp },
         { id: "welcome.options", matches: mod("o"), run: app.openOptions },
-        { id: "welcome.batch", matches: mod("b"), run: jobs.openPanel },
+        { id: "welcome.batch", matches: mod("b"), run: app.openBatch },
       ],
     },
     {
@@ -302,6 +378,37 @@ export function appShortcuts(app: App): ShortcutContext[] {
           matches: either(isEditKey, isAltEditKey),
           when: () => !!gallery.browser.cursorItem?.is_video,
           run: () => app.editFromGrid(gallery.browser.cursorItem),
+        },
+        {
+          id: "grid.favorite",
+          matches: isFavoriteKey,
+          run: (event) => app.moveToFavorite(Number(event.key)),
+        },
+        {
+          id: "grid.move",
+          matches: letter("m"),
+          when: () => organizer.targets.length > 0,
+          run: organizer.chooseFolder,
+        },
+        {
+          id: "grid.trash",
+          matches: either(
+            (event) =>
+              isDeleteKey(event) && !isTextField(targetOf(event)) && !isFolder(targetOf(event)),
+            (event) => mod("d")(event) && !event.repeat,
+          ),
+          run: () => void organizer.trash(),
+        },
+        {
+          id: "grid.rename",
+          matches: (event) => isRenameKey(event) && !isFolder(targetOf(event)),
+          run: organizer.openRename,
+        },
+        {
+          // While searching, it undoes what was typed.
+          id: "grid.undo",
+          matches: (event) => mod("z")(event) && !isTextField(targetOf(event)),
+          run: () => void organizer.undo(),
         },
         {
           id: "grid.leaveSearch",
@@ -433,6 +540,11 @@ export function appShortcuts(app: App): ShortcutContext[] {
           id: "review.trash",
           matches: (event) => isDeleteKey(event) && !isTextField(targetOf(event)),
           run: actions.trash,
+        },
+        {
+          id: "review.favorite",
+          matches: isFavoriteKey,
+          run: (event) => app.moveToFavorite(Number(event.key)),
         },
         { id: "review.disarm", matches: key("Escape"), when: armed, run: actions.cancel },
       ],

@@ -1,5 +1,5 @@
 .app-shell {
-  height: 100vh;
+  height: var(--window-h);
   overflow: hidden;
   display: flex;
   flex-direction: column;
@@ -50,14 +50,44 @@
 }
 
 .folder-name {
+  margin: 0;
   overflow: hidden;
+  font: inherit;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .progress-wrap {
   flex: 1;
+  min-width: 3rem;
   max-width: 280px;
+}
+
+.short {
+  display: none;
+}
+
+/* With a file on screen there is much to do from here: at the smallest size,
+   what is said in full by its tooltip keeps only its mark. */
+@media (max-width: 1080px) {
+  .app-header:has(.view-switch) .optional {
+    display: none;
+  }
+
+  .app-header:has(.view-switch) .short {
+    display: inline;
+  }
+}
+
+/* The button of an update leaves no room for the name of the folder. */
+@media (max-width: 1500px) {
+  .app-header:has(.view-switch):has(.update-chip) :not(.update-chip) > .optional {
+    display: none;
+  }
+
+  .app-header:has(.view-switch):has(.update-chip) .short {
+    display: inline;
+  }
 }
 
 .progress-bar {
@@ -144,59 +174,98 @@
 }
 
 .toast {
-  position: fixed;
-  /* Clears the header: top-right sat on top of the toolbar buttons. */
-  top: calc(var(--header-h) + 0.75rem);
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 100;
   display: flex;
   align-items: center;
   gap: 0.75rem;
-  max-width: min(420px, calc(100vw - 2rem));
-  padding: 0.85rem 1rem;
+  padding: 0.7rem 1rem;
+  border: 1px solid var(--border-strong);
   border-radius: var(--radius);
   background: var(--bg-elevated);
-  border: 1px solid var(--border);
+  font-size: 0.88rem;
+  overflow-wrap: anywhere;
+}
+
+/* What is said in passing floats where nothing is being used, and lets the
+   mouse through. */
+.notice-float {
+  position: fixed;
+  z-index: 100;
+  bottom: calc(var(--notice-h) + 4.75rem);
+  left: 50%;
+  width: max-content;
+  max-width: min(420px, calc(100vw - 2rem));
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.notice-float .toast {
   box-shadow: var(--shadow);
-  animation: toastIn 180ms ease;
+  animation: notice-in 180ms ease;
 }
 
-/* Over the picture: what is on its right is being used. */
-.app-shell:has(.editor) ~ .toast {
-  left: calc((100vw - clamp(320px, 28vw, 380px)) / 2);
+.toast.warning {
+  border-color: var(--accent);
 }
 
-/* Keeps the -50% centering that a plain slide would wipe out. */
-@keyframes toastIn {
+/* Over the picture, away from the controls of the video. */
+.app-shell:is(.layout-sidebar, .layout-bottom) ~ .notice-float,
+.app-shell:has(.editor) ~ .notice-float {
+  top: calc(var(--header-h) + 0.75rem);
+  bottom: auto;
+}
+
+.app-shell:is(.layout-sidebar, :has(.editor)) ~ .notice-float {
+  left: calc((100vw - min(22rem, 34vw)) / 2);
+  max-width: min(420px, calc(66vw - 2rem));
+}
+
+/* Below what those lines say. */
+.app-shell:has(.armed-banner, .resume-banner) ~ .notice-float {
+  top: calc(var(--header-h) + 4.25rem);
+}
+
+@keyframes notice-in {
   from {
     opacity: 0;
-    transform: translate(-50%, -8px);
-  }
-  to {
-    opacity: 1;
-    transform: translate(-50%, 0);
   }
 }
 
-.toast.error {
-  border-color: rgba(255, 107, 107, 0.35);
+/* Errors have their own place at the bottom, and the rest of the window makes
+   room for them: they stay, so they must not be on top of anything. */
+.notice-dock {
+  position: fixed;
+  z-index: 100;
+  inset: auto 0 0;
+  max-height: 40vh;
+  overflow-y: auto;
+  background: var(--bg-elevated);
+}
+
+.notice-dock .toast {
+  padding: 0.55rem 1.25rem;
+  border-width: 1px 0 0;
+  border-radius: 0;
+}
+
+.notice-dock .toast.error {
+  border-color: var(--danger-line);
+  background: var(--danger-soft);
 }
 
 .toast-dismiss {
-  flex-shrink: 0;
-  width: 1.5rem;
-  height: 1.5rem;
+  flex: none;
+  width: 1.75rem;
+  height: 1.75rem;
+  margin-left: auto;
+  border: 1px solid var(--border-strong);
   border-radius: 999px;
-  border: 1px solid var(--border);
   background: transparent;
-  color: var(--muted);
+  color: var(--text);
   line-height: 1;
 }
 
 .toast-dismiss:hover {
-  color: var(--text);
-  border-color: var(--border-strong);
+  background: var(--surface-hover);
 }
 
 .armed-banner {
@@ -221,7 +290,7 @@
   gap: 0.75rem 1rem;
   padding: 0.65rem 1rem;
   border-bottom: 1px solid var(--border);
-  background: rgba(96, 165, 250, 0.1);
+  background: var(--accent-soft);
   color: var(--text);
   font-size: 0.82rem;
 }

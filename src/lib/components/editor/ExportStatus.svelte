@@ -72,7 +72,9 @@
   <div class="export-status">
     <p role="status">{text}</p>
     {#if several}
-      <ul>
+      <!-- It scrolls, so the keyboard has to get to it. -->
+      <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+      <ul tabindex="0" aria-label={t(locale, "clips.list")}>
         {#each items as each (each.id)}
           <li class={{ failed: each.state === "failed" }}>
             <span class="clip-name">

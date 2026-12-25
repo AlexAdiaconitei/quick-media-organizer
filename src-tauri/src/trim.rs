@@ -6,12 +6,12 @@
 //! video in between. Other programs can, so it is checked again before the
 //! swap.
 
+use crate::backups;
 use crate::cut::{
     self, CutContext, CutDestination, CutError, CutOutput, CutPrecision, CutRequest, KeepRange,
     PreparedCut,
 };
 use crate::models::ActionResult;
-use crate::path_util::APP_FOLDER_NAME;
 use crate::state::AppState;
 use crate::video::FfmpegTools;
 use std::path::Path;
@@ -53,6 +53,9 @@ fn trim_with(
     let (folder, item, _claim) = {
         let mut guard = lock(state)?;
         let folder = guard.folder_path.clone().ok_or("No folder open")?;
+        if let Err(key) = guard.settle_first() {
+            return Ok(guard.fail(&key));
+        }
         let item = guard
             .current_item()
             .cloned()
@@ -80,7 +83,7 @@ fn trim_with(
         // The panel says that trimming replaces the file.
         destination: CutDestination::ReplaceOriginal { confirmed: true },
     };
-    let backup_dir = folder.join(APP_FOLDER_NAME).join("trim-backups");
+    let backup_dir = backups::folder_in(&folder);
     let prepared = match prepare(&request, &backup_dir) {
         Ok(prepared) => prepared,
         Err(error) => return explain(state, error),
@@ -126,6 +129,7 @@ fn lock(state: &Mutex<AppState>) -> Result<std::sync::MutexGuard<'_, AppState>, 
 mod tests {
     use super::*;
     use crate::cut::{TrimNote, TrimStage};
+    use crate::path_util::APP_FOLDER_NAME;
     use crate::storage::json::faults::{inject, Fault};
     use std::fs;
     use std::path::PathBuf;
@@ -291,7 +295,7 @@ mod tests {
             })
             .unwrap();
 
-            let backups = app_folder.join("trim-backups");
+            let backups = app_folder.join("backups");
             let notes: Vec<PathBuf> = fs::read_dir(&backups)
                 .unwrap()
                 .map(|entry| entry.unwrap().path())
@@ -349,7 +353,7 @@ mod tests {
         assert_eq!(result.message_key, "action.trimInUse");
         assert_eq!(leftovers(&video), Vec::<String>::new());
         let app_folder = video.with_file_name(APP_FOLDER_NAME);
-        assert!(!app_folder.join("trim-backups").exists());
+        assert!(!app_folder.join("backups").exists());
     }
 
     /// The window asks ffprobe about the new video as soon as it is trimmed.

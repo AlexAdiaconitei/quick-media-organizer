@@ -3,8 +3,8 @@ export const options = {
     options: {
       title: "Options",
       layout: "Layout",
-      layoutSidebar: "Preview left, controls right (portrait)",
-      layoutBottom: "Preview top, controls below",
+      layoutSidebar: "Picture on the left, controls on the right",
+      layoutBottom: "Picture on top, controls below",
       sort: "Sort order",
       sortExif: "Capture date (EXIF)",
       sortName: "File name",
@@ -12,7 +12,7 @@ export const options = {
       recursive: "Include subfolders",
       recursiveHint: "Re-scans all subfolders and may change queue order.",
       videoSound: "Play videos with sound",
-      videoSoundHint: "Autoplay with audio when reviewing clips.",
+      videoSoundHint: "Videos start on their own, with sound.",
       previewCache: "Space for video previews",
       previewCacheHint:
         "Copies of videos this computer cannot play directly. The oldest are deleted first.",
@@ -29,8 +29,8 @@ export const options = {
     options: {
       title: "Opciones",
       layout: "Disposición",
-      layoutSidebar: "Preview izquierda, controles derecha (vertical)",
-      layoutBottom: "Preview arriba, controles abajo",
+      layoutSidebar: "Imagen a la izquierda, controles a la derecha",
+      layoutBottom: "Imagen arriba, controles abajo",
       sort: "Orden",
       sortExif: "Fecha de captura (EXIF)",
       sortName: "Nombre de archivo",
@@ -38,7 +38,7 @@ export const options = {
       recursive: "Incluir subcarpetas",
       recursiveHint: "Vuelve a escanear subcarpetas y puede cambiar el orden de la cola.",
       videoSound: "Reproducir vídeos con sonido",
-      videoSoundHint: "Autoplay con audio al revisar clips.",
+      videoSoundHint: "Los vídeos empiezan solos y con sonido.",
       previewCache: "Espacio para vistas previas de vídeo",
       previewCacheHint:
         "Copias de los vídeos que este equipo no reproduce directamente. Se borran antes las más antiguas.",
@@ -48,7 +48,7 @@ export const options = {
       language: "Idioma",
       errorLog: "Registro de errores",
       errorLogHint: "Guardado para depuración. Se borra tras corregirlos.",
-      errorLogPath: "Archivo de log",
+      errorLogPath: "Archivo del registro",
     },
   },
 } as const;

@@ -110,4 +110,11 @@
     width: 7.5rem;
     min-width: 5rem;
   }
+
+  /* Next to other things it would take a row for itself. */
+  @container (max-width: 40rem) {
+    .tile-size {
+      display: none;
+    }
+  }
 </style>

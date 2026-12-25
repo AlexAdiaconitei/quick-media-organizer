@@ -17,7 +17,7 @@ const status = (/** @type {App} */ app) => app.page.locator(".grid-view footer [
 
 /** Chooses in one of the drop-down lists. @param {App} app @param {string} list @param {string} option */
 async function pick(app, list, option) {
-  await app.page.getByRole("button", { name: list, exact: true }).click();
+  await app.page.getByRole("button", { name: `${list}: ` }).click();
   await app.page.getByRole("option", { name: option, exact: true }).click();
 }
 
@@ -272,7 +272,7 @@ for (const locale of ["en", "es"]) {
     await app.capture(`grid-nothing-${locale}`);
     await page.getByRole("searchbox").fill("");
     await page.keyboard.press("Control+b");
-    await expect(page.locator(".batch-card .media-tile").first()).toBeVisible();
+    await expect(page.locator(".batch-view .media-tile").first()).toBeVisible();
     await page.waitForTimeout(800);
     await app.capture(`batch-${locale}`);
   });

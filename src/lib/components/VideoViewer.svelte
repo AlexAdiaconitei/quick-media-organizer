@@ -26,10 +26,12 @@
   } = $props();
 
   let preview = $state.raw<VideoPreview | null>(null);
+  // Not `item` itself: every answer of the backend brings another object, and
+  // the video would start over.
+  const path = $derived(item.paths[0]);
 
   $effect(() => {
     if (demoMode) return;
-    const [path] = item.paths;
     const opened = new VideoPreview(path, mediaKey, startAt(path));
     preview = opened;
     return () => {
@@ -38,7 +40,7 @@
     };
   });
 
-  const url = $derived(demoMode ? item.paths[0] : preview?.url);
+  const url = $derived(demoMode ? path : preview?.url);
 
   $effect(() => {
     if (!videoRef) return;

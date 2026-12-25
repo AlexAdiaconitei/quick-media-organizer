@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Dialog from "./Dialog.svelte";
   import { t, type Locale } from "../i18n";
 
   let {
@@ -9,6 +10,7 @@
     favorites,
     recent,
     existing,
+    title,
     onConfirm,
     onClose,
     onToggleFavorite,
@@ -20,6 +22,8 @@
     favorites: string[];
     recent: string[];
     existing: string[];
+    /// What the folder is for, when it is not for the file under review.
+    title?: string;
     onConfirm: () => void;
     onClose: () => void;
     onToggleFavorite: (folder: string) => void;
@@ -136,146 +140,130 @@
     }
   }
 
-  function handleBackdropClick() {
-    onClose();
-  }
-
   function isHighlighted(index: number) {
     return index === highlightedIndex;
   }
 </script>
 
 {#if open}
-  <div
-    class="modal-backdrop"
-    role="presentation"
-    onclick={handleBackdropClick}
-  >
-    <div
-      class="modal-card folder-picker-card"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="folder-picker-title"
-      tabindex="-1"
-    >
-      <h2 id="folder-picker-title">{t(locale, "folderPicker.title")}</h2>
+  <Dialog labelledby="folder-picker-title" class="folder-picker-card" {onClose}>
+    <h2 id="folder-picker-title">{title ?? t(locale, "folderPicker.title")}</h2>
 
-      <div class="folder-picker-search">
-        <label class="field-label" for="folder-picker-input">
-          {t(locale, "folderPicker.search")}
-        </label>
-        <input
-          bind:this={searchInput}
-          id="folder-picker-input"
-          class="rename-input"
-          bind:value={query}
-          autocomplete="off"
-          spellcheck="false"
-          role="combobox"
-          aria-autocomplete="list"
-          aria-expanded={isFiltering && activeMatches.length > 0}
-          aria-controls="folder-picker-suggestions"
-          placeholder={t(locale, "folderPicker.createHint")}
-          onkeydown={handleInputKeydown}
-        />
+    <div class="folder-picker-search">
+      <label class="field-label" for="folder-picker-input">
+        {t(locale, "folderPicker.search")}
+      </label>
+      <input
+        bind:this={searchInput}
+        id="folder-picker-input"
+        class="rename-input"
+        bind:value={query}
+        autocomplete="off"
+        spellcheck="false"
+        role="combobox"
+        aria-autocomplete="list"
+        aria-expanded={isFiltering && activeMatches.length > 0}
+        aria-controls="folder-picker-suggestions"
+        placeholder={t(locale, "folderPicker.createHint")}
+        onkeydown={handleInputKeydown}
+      />
 
-        {#if isFiltering}
-          <div
-            class="folder-suggestions-dropdown"
-            id="folder-picker-suggestions"
-            role="listbox"
-            aria-label={t(locale, "folderPicker.matches")}
-          >
-            {#if activeMatches.length}
-              {#each activeMatches as folder, index (folder)}
-                <button
-                  bind:this={optionRefs[index]}
-                  type="button"
-                  class="folder-suggestion-item"
-                  class:highlighted={isHighlighted(index)}
-                  role="option"
-                  aria-selected={isHighlighted(index)}
-                  onclick={() => pick(folder)}
-                  onmouseenter={() => {
-                    highlightedIndex = index;
-                  }}
-                >
-                  {folder}
-                </button>
-              {/each}
-            {:else}
-              <div class="folder-suggestion-empty">
-                {t(locale, "folderPicker.noMatches")}
-              </div>
-            {/if}
-          </div>
-        {/if}
-
-        <small class="folder-picker-hint">{t(locale, "folderPicker.keyboardHint")}</small>
-      </div>
-
-      {#if !isFiltering && favorites.length}
-        <h3>{t(locale, "folderPicker.favorites")}</h3>
-        <div class="folder-list">
-          {#each favorites as folder (folder)}
-            <button
-              type="button"
-              class="folder-item"
-              class:selected={selected === folder || query === folder}
-              onclick={() => pick(folder)}
-            >
-              ⭐ {folder}
-            </button>
-          {/each}
-        </div>
-      {/if}
-
-      {#if !isFiltering && recent.length}
-        <h3>{t(locale, "folderPicker.recent")}</h3>
-        <div class="folder-list">
-          {#each recent as folder (folder)}
-            <button
-              type="button"
-              class="folder-item"
-              class:selected={selected === folder || query === folder}
-              onclick={() => pick(folder)}
-            >
-              {folder}
-            </button>
-          {/each}
-        </div>
-      {/if}
-
-      {#if !isFiltering && browseSuggestions.length}
-        <h3>{t(locale, "folderPicker.existing")}</h3>
-        <div class="folder-list">
-          {#each browseSuggestions as folder (folder)}
-            <button
-              type="button"
-              class="folder-item"
-              class:selected={selected === folder || query === folder}
-              onclick={() => pick(folder)}
-            >
-              {folder}
-            </button>
-          {/each}
-        </div>
-      {/if}
-
-      <div class="modal-actions">
-        <button
-          type="button"
-          class="primary-btn"
-          disabled={!effectiveFolder}
-          onclick={confirmSelection}
+      {#if isFiltering}
+        <div
+          class="folder-suggestions-dropdown"
+          id="folder-picker-suggestions"
+          role="listbox"
+          aria-label={t(locale, "folderPicker.matches")}
         >
-          {t(locale, "folderPicker.confirm")}
-        </button>
-        <button type="button" class="ghost-btn" onclick={onClose}>{t(locale, "folderPicker.cancel")}</button>
-        {#if effectiveFolder}
-          <button type="button" class="ghost-btn" onclick={() => onToggleFavorite(effectiveFolder)}>⭐</button>
-        {/if}
-      </div>
+          {#if activeMatches.length}
+            {#each activeMatches as folder, index (folder)}
+              <button
+                bind:this={optionRefs[index]}
+                type="button"
+                class="folder-suggestion-item"
+                class:highlighted={isHighlighted(index)}
+                role="option"
+                aria-selected={isHighlighted(index)}
+                onclick={() => pick(folder)}
+                onmouseenter={() => {
+                  highlightedIndex = index;
+                }}
+              >
+                {folder}
+              </button>
+            {/each}
+          {:else}
+            <div class="folder-suggestion-empty">
+              {t(locale, "folderPicker.noMatches")}
+            </div>
+          {/if}
+        </div>
+      {/if}
+
+      <small class="folder-picker-hint">{t(locale, "folderPicker.keyboardHint")}</small>
     </div>
-  </div>
+
+    {#if !isFiltering && favorites.length}
+      <h3>{t(locale, "folderPicker.favorites")}</h3>
+      <div class="folder-list">
+        {#each favorites as folder (folder)}
+          <button
+            type="button"
+            class="folder-item"
+            class:selected={selected === folder || query === folder}
+            onclick={() => pick(folder)}
+          >
+            ⭐ {folder}
+          </button>
+        {/each}
+      </div>
+    {/if}
+
+    {#if !isFiltering && recent.length}
+      <h3>{t(locale, "folderPicker.recent")}</h3>
+      <div class="folder-list">
+        {#each recent as folder (folder)}
+          <button
+            type="button"
+            class="folder-item"
+            class:selected={selected === folder || query === folder}
+            onclick={() => pick(folder)}
+          >
+            {folder}
+          </button>
+        {/each}
+      </div>
+    {/if}
+
+    {#if !isFiltering && browseSuggestions.length}
+      <h3>{t(locale, "folderPicker.existing")}</h3>
+      <div class="folder-list">
+        {#each browseSuggestions as folder (folder)}
+          <button
+            type="button"
+            class="folder-item"
+            class:selected={selected === folder || query === folder}
+            onclick={() => pick(folder)}
+          >
+            {folder}
+          </button>
+        {/each}
+      </div>
+    {/if}
+
+    <div class="modal-actions">
+      <button
+        type="button"
+        class="primary-btn"
+        disabled={!effectiveFolder}
+        onclick={confirmSelection}
+      >
+        {t(locale, "folderPicker.confirm")}
+      </button>
+      <button type="button" class="ghost-btn" onclick={onClose}>{t(locale, "folderPicker.cancel")}</button>
+      {#if effectiveFolder}
+        <button type="button" class="ghost-btn" onclick={() => onToggleFavorite(effectiveFolder)}>⭐</button>
+      {/if}
+    </div>
+  </Dialog>
 {/if}

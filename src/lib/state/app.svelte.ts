@@ -2,22 +2,26 @@ import { listen } from "@tauri-apps/api/event";
 import { createContext, tick } from "svelte";
 
 import { initErrorReporting, invokeLogged, reportError } from "../errorReporter";
-import { t } from "../i18n";
+import { isProblem, jobName, jobOutcome } from "../batch";
+import { format, t } from "../i18n";
 import { getScreenshotMode } from "../screenshotDemo";
 import { failSplash, removeSplash } from "../splash";
-import type { Bootstrap, MediaItem, StorageNotice } from "../types";
+import type { BatchJobStatus, BatchSettings, BlockProgress, Bootstrap, MediaItem, StorageNotice } from "../types";
+import { Batch } from "./batch.svelte";
 import { applyScreenshotDemo } from "./demo";
 import { FolderPickerState } from "./folderPicker.svelte";
 import { Gallery } from "./gallery.svelte";
 import { Home } from "./home.svelte";
 import { Jobs } from "./jobs.svelte";
 import { Notices } from "./notices.svelte";
+import { Organizer } from "./organizer.svelte";
 import { Preferences } from "./preferences.svelte";
+import { StoredFiles } from "./storedFiles.svelte";
 import { VideoEditing, type EditorEntry } from "./videoEditing.svelte";
 import { Updates } from "./updates.svelte";
 import { Workspace } from "./workspace.svelte";
 
-export type AppView = "home" | "workspace" | "grid" | "editor";
+export type AppView = "home" | "workspace" | "grid" | "batch" | "editor";
 
 /// Wires the areas together. Each area owns its state; this only holds what
 /// spans several of them.
@@ -26,10 +30,20 @@ export class App {
   readonly preferences = new Preferences(this.notices);
   readonly jobs = new Jobs();
   readonly workspace = new Workspace(this.preferences, this.notices, this.jobs);
+  readonly batch = new Batch(this.workspace, this.jobs, this.preferences, this.notices);
   readonly home = new Home(this.workspace, this.preferences, this.notices, this.jobs);
   readonly gallery = new Gallery(this.workspace, this.notices);
   readonly folderPicker = new FolderPickerState(this.workspace, this.preferences, this.notices);
+  readonly organizer: Organizer = new Organizer(
+    this.workspace,
+    this.gallery,
+    this.folderPicker,
+    this.preferences,
+    this.notices,
+    () => this.focusMain(),
+  );
   readonly updates = new Updates(this.notices, this.preferences);
+  readonly storedFiles = new StoredFiles(this.workspace, this.preferences, this.notices);
   readonly screenshotMode = getScreenshotMode();
 
   /// False until the backend has said what there is. Nothing is drawn before:
@@ -40,9 +54,19 @@ export class App {
   /// The video in the editor, on top of whatever was on screen.
   editing = $state.raw<VideoEditing | null>(null);
   #stopFollowing = () => {};
+  /// What was said about jobs that went wrong, until their list is opened.
+  #aboutJobs: number[] = [];
+
+  constructor() {
+    this.jobs.onFinished = (job) => this.#tellFinished(job);
+    this.jobs.onRepeated = (from, to) => {
+      this.editing?.export.replaceJob(from.job_id, to.job_id);
+    };
+  }
 
   readonly view: AppView = $derived.by(() => {
     if (this.editing) return "editor";
+    if (this.batch.open) return "batch";
     if (this.preferences.showWelcome || !this.workspace.data.folder_path) return "home";
     return this.workspace.gridOpen ? "grid" : "workspace";
   });
@@ -58,6 +82,10 @@ export class App {
     this.showOptions ||
       this.showHelp ||
       this.jobs.panelOpen ||
+      !!this.batch.replacing ||
+      this.folderPicker.open ||
+      !!this.organizer.rename ||
+      this.workspace.blockShown ||
       this.updates.dialogOpen ||
       !!this.editing?.export.open ||
       !!this.notices.confirm,
@@ -84,6 +112,7 @@ export class App {
     const { home, jobs, notices, preferences, workspace } = this;
     // Before asking: from then on notices only arrive as events.
     await listen<StorageNotice>("storage-notice", ({ payload }) => this.#showNotice(payload));
+    await listen<BlockProgress>("block-progress", ({ payload }) => workspace.followBlock(payload));
     await listen("queue-dates-ready", () => void workspace.settleQueue());
     await listen("window-closing", () => void this.#confirmClosing());
     const bootstrap = await invokeLogged<Bootstrap>("get_bootstrap");
@@ -131,9 +160,39 @@ export class App {
     this.notices.showStorage(this.preferences.locale, notice);
   }
 
+  /// The editor says it itself about the video that is in it.
+  #tellFinished(job: BatchJobStatus) {
+    const { editing, jobs, notices } = this;
+    if (job.kind === "cut" && editing?.path === job.items[0]?.source_path) return;
+    if (job.cancelled) return;
+    const { locale } = this.preferences;
+    const about = { name: jobName(locale, job), outcome: jobOutcome(locale, job) };
+    if (!job.items.some(isProblem)) {
+      notices.show(format(locale, "jobs.finished", about), 5000);
+    } else if (!jobs.panelOpen) {
+      this.#aboutJobs.push(notices.problem(format(locale, "jobs.failed", about)));
+    }
+  }
+
+  toggleJobs = () => {
+    if (this.jobs.panelOpen) return this.closeJobs();
+    this.jobs.openPanel();
+    // The list says it better.
+    this.#aboutJobs.splice(0).forEach(this.notices.dismiss);
+  };
+
+  closeJobs = () => {
+    this.jobs.closePanel();
+    if (this.jobs.button?.isConnected) this.jobs.button.focus();
+    else this.focusMain();
+  };
+
   /// Puts the keyboard back on the view once nothing covers it.
   focusMain = () => {
     if (this.editing) this.editing.root?.focus();
+    else if (this.view === "batch") {
+      (this.batch.browser.root ?? this.batch.root)?.focus({ preventScroll: true });
+    }
     else if (this.view === "home") void this.home.focus();
     else if (this.view === "grid") this.gallery.browser.root?.focus({ preventScroll: true });
     else this.workspace.focusRename();
@@ -171,6 +230,45 @@ export class App {
     if (await this.workspace.goTo(item.paths[0])) this.closeGrid();
     // The list was old.
     else void this.gallery.refresh();
+  };
+
+  /// Everything, or only what is selected in the grid.
+  openBatch = () => {
+    if (this.view === "grid") this.#showBatch(this.gallery.browser.selectedItems);
+    else this.#showBatch();
+  };
+
+  /// What the buttons of the grid are for: the selection, or the file that the
+  /// keyboard is on.
+  optimizeTargets = () => this.#showBatch(this.organizer.targets);
+
+  /// The file under review, with all the settings.
+  optimizeCurrent = () => {
+    const { item } = this.workspace.data;
+    if (item) this.#showBatch([item], this.jobs.quickSettings);
+  };
+
+  #showBatch(items: readonly MediaItem[] = [], settings?: BatchSettings) {
+    if (this.view === "batch" || !this.workspace.idle || this.workspace.skipping) return;
+    if (this.view === "workspace") this.workspace.rememberVideo();
+    void this.batch.show(items, settings);
+    void tick().then(this.focusMain);
+  }
+
+  /// Back to where it was opened from. Jobs go on, and what was chosen stays.
+  closeBatch = () => {
+    this.batch.close();
+    void tick().then(this.focusMain);
+  };
+
+  /// The keys 1 to 9: what is selected, or the file under review.
+  moveToFavorite = (digit: number) => {
+    const folder = this.organizer.favorite(digit);
+    if (!folder) {
+      const message = format(this.preferences.locale, "bulk.noFavoriteAt", { number: digit });
+      this.notices.warn(message);
+    } else if (this.view === "grid") void this.organizer.moveTo(folder);
+    else void this.workspace.moveCurrent(folder);
   };
 
   editFromGrid = (item: MediaItem | null) => {
@@ -247,14 +345,24 @@ export class App {
     this.preferences.showMetadata = !this.preferences.showMetadata;
   };
 
+  /// What belongs to the open folder. Applying it reads the folder again.
+  #folderOptions(): string {
+    const { sort_mode, scan_recursive, rename_mode } = this.workspace.data;
+    return [sort_mode, scan_recursive, rename_mode].join();
+  }
+
+  #optionsBefore = "";
+
   openOptions = () => {
+    this.#optionsBefore = this.#folderOptions();
+    // What it knew may be old by now.
+    this.storedFiles.forget();
     this.showOptions = true;
   };
 
   closeOptions = async () => {
     this.showOptions = false;
-    this.focusMain();
-    if (await this.workspace.applyOptions()) await this.preferences.save();
+    if (this.#folderOptions() !== this.#optionsBefore) await this.workspace.applyOptions();
   };
 
   openHelp = () => {
@@ -263,7 +371,6 @@ export class App {
 
   closeHelp = () => {
     this.showHelp = false;
-    this.focusMain();
   };
 }
 
