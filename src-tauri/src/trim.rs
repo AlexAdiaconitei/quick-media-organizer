@@ -127,6 +127,7 @@ fn lock(state: &Mutex<AppState>) -> Result<std::sync::MutexGuard<'_, AppState>, 
 mod tests {
     use super::*;
     use crate::cut::{TrimNote, TrimStage};
+    use crate::storage::json::faults::{inject, Fault};
     use std::fs;
     use std::path::PathBuf;
 
@@ -279,10 +280,13 @@ mod tests {
             let dir = tempfile::tempdir().unwrap();
             let (state, video) = open_album(dir.path());
             let app_folder = video.with_file_name(APP_FOLDER_NAME);
-            if !can_save {
-                // In the place of the draft of the session.
-                fs::create_dir_all(app_folder.join("session.tmp")).unwrap();
-            }
+            let session = {
+                let state = state.lock().unwrap();
+                let id = state.workspace_id.clone().unwrap();
+                let folder = dir.path().join("data/workspaces").join(id.as_str());
+                folder.join("session.json")
+            };
+            let _fault = (!can_save).then(|| inject(&session, Fault::Fails));
             trim_with(&state, 0.0, 5.0, |_, backups| {
                 Ok(PreparedCut::replacing(&video, b"trimmed", "mp4", backups))
             })

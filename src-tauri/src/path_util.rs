@@ -5,7 +5,41 @@ pub const LEGACY_APP_FOLDER_NAME: &str = ".quick-photo-organizer";
 /// Half-written results that sit next to the user's files while ffmpeg works.
 pub const TRIM_TEMP_PREFIX: &str = ".trim-tmp-";
 pub const BATCH_TEMP_PREFIX: &str = ".qmo-tmp-";
+/// Results on their way out while the originals come back.
+pub const UNDO_TEMP_PREFIX: &str = ".qmo-undo-";
 pub const IGNORED_FOLDER_NAMES: &[&str] = &["_deleted", APP_FOLDER_NAME, LEGACY_APP_FOLDER_NAME];
+
+/// Shortens `stem` so that, followed by `rest` more characters, it is still a
+/// valid file name.
+pub fn shorten_stem(stem: &str, rest: usize) -> &str {
+    /// Characters of UTF-16 in Windows and macOS; elsewhere, bytes.
+    const LONGEST: usize = 255;
+    let width = |letter: char| {
+        if cfg!(any(windows, target_os = "macos")) {
+            letter.len_utf16()
+        } else {
+            letter.len_utf8()
+        }
+    };
+    let mut room = LONGEST.saturating_sub(rest);
+    let end = stem.char_indices().find(|(_, letter)| {
+        let fits = width(*letter) <= room;
+        room = room.saturating_sub(width(*letter));
+        !fits
+    });
+    end.map_or(stem, |(at, _)| stem[..at].trim_end())
+}
+
+/// The name of `path` after `prefix`, shortened if it would not fit.
+pub fn prefixed_name(prefix: &str, path: &Path) -> String {
+    let extension = path.extension().unwrap_or_default().to_string_lossy();
+    let stem = path.file_stem().unwrap_or_default().to_string_lossy();
+    let stem = shorten_stem(&stem, prefix.len() + extension.len() + 1);
+    match &*extension {
+        "" => format!("{prefix}{stem}"),
+        extension => format!("{prefix}{stem}.{extension}"),
+    }
+}
 
 pub fn normalize_rel_folder(input: &str) -> String {
     input.trim().replace('\\', "/")
@@ -72,7 +106,12 @@ pub fn validate_rel_folder(root: &Path, rel: &str) -> Result<String, String> {
 
 pub fn resolve_dest_dir(root: &Path, rel: &str) -> Result<PathBuf, String> {
     let rel = validate_rel_folder(root, rel)?;
-    Ok(root.join(rel))
+    // Joined part by part so it reads like a scanned path: the paths built
+    // from it are compared as text.
+    let parts = rel
+        .split('/')
+        .filter(|part| !part.is_empty() && *part != ".");
+    Ok(parts.fold(root.to_path_buf(), |path, part| path.join(part)))
 }
 
 pub fn is_path_inside_root(root: &Path, path: &Path) -> bool {

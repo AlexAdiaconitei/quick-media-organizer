@@ -152,6 +152,8 @@ mod tests {
             }],
             replacements: vec![],
             finalized: false,
+            workspace_id: None,
+            workspace_root: None,
         };
 
         let (markdown, csv) = write_batch_report(dir.path(), &job).unwrap();

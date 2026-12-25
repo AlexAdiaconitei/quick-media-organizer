@@ -1,0 +1,78 @@
+{
+  "folder_path": "C:\\qmo-s1-fixture\\Album",
+  "current_index": 1,
+  "current_item_paths": [
+    "C:\\qmo-s1-fixture\\Album\\IMG_0005.jpg"
+  ],
+  "sort_mode": "file_name",
+  "scan_recursive": false,
+  "rename_mode": "prefix_counter",
+  "counter_map": {
+    "C:\\qmo-s1-fixture\\Album\\trips/portugal|sunset": 1,
+    "C:\\qmo-s1-fixture\\Album|beach": 1
+  },
+  "recent_folders": [
+    "trips/portugal"
+  ],
+  "armed_folder": null,
+  "undo_stack": [
+    {
+      "type": "rename",
+      "moves": [
+        {
+          "from": "C:\\qmo-s1-fixture\\Album\\beach_001.jpg",
+          "to": "C:\\qmo-s1-fixture\\Album\\IMG_0001.jpg"
+        }
+      ],
+      "focus_paths": [
+        "C:\\qmo-s1-fixture\\Album\\IMG_0001.jpg"
+      ],
+      "stat_kind": "renamed"
+    },
+    {
+      "type": "trash",
+      "moves": [
+        {
+          "from": "C:\\qmo-s1-fixture\\Album\\_deleted\\beach_001.jpg",
+          "to": "C:\\qmo-s1-fixture\\Album\\beach_001.jpg"
+        }
+      ],
+      "focus_paths": [
+        "C:\\qmo-s1-fixture\\Album\\beach_001.jpg"
+      ],
+      "stat_kind": "trashed"
+    },
+    {
+      "type": "move_to_folder",
+      "moves": [
+        {
+          "from": "C:\\qmo-s1-fixture\\Album\\trips/portugal\\IMG_0002.jpg",
+          "to": "C:\\qmo-s1-fixture\\Album\\IMG_0002.jpg"
+        }
+      ],
+      "focus_paths": [
+        "C:\\qmo-s1-fixture\\Album\\IMG_0002.jpg"
+      ],
+      "stat_kind": "moved"
+    },
+    {
+      "type": "move_to_folder",
+      "moves": [
+        {
+          "from": "C:\\qmo-s1-fixture\\Album\\trips/portugal\\sunset_001.jpg",
+          "to": "C:\\qmo-s1-fixture\\Album\\IMG_0003.jpg"
+        }
+      ],
+      "focus_paths": [
+        "C:\\qmo-s1-fixture\\Album\\IMG_0003.jpg"
+      ],
+      "stat_kind": "moved"
+    }
+  ],
+  "stats": {
+    "renamed": 1,
+    "trashed": 1,
+    "moved": 2,
+    "skipped": 1
+  }
+}

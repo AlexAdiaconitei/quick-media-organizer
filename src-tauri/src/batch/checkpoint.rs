@@ -306,4 +306,19 @@ mod tests {
         assert_eq!(checkpoint.job.done, 2);
         assert_eq!(checkpoint.job.items[1].state, BatchItemState::Done);
     }
+
+    #[test]
+    fn a_checkpoint_from_0_2_0_names_no_workspace() {
+        let job = new_job_status("old".into(), vec![], None, true);
+        let checkpoint = BatchCheckpoint::new(job, BatchSettings::default(), &[]);
+        let mut old = serde_json::to_value(checkpoint).unwrap();
+        old["job"].as_object_mut().unwrap().remove("workspace_id");
+        let dir = tempfile::tempdir().unwrap();
+        let store = BatchCheckpointStore::new(dir.path());
+        fs::create_dir_all(&store.directory).unwrap();
+        fs::write(store.directory.join(ACTIVE_FILE), old.to_string()).unwrap();
+        let loaded = store.load().unwrap().unwrap();
+        assert_eq!(loaded.job.job_id, "old");
+        assert_eq!(loaded.job.workspace_id, None);
+    }
 }

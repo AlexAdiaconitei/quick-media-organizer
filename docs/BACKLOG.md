@@ -277,6 +277,12 @@ Aceptación:
 ### Fase S: workspaces y almacenamiento
 
 #### S1. Almacenamiento central y registro de workspaces (L)
+**Estado: integrada en `8fa4ac5`.** Tres pasadas de revisión independiente. `undo.rs` es el único camino
+para deshacer y `fs_util::rename_new` el único movimiento sin reemplazar. `list_workspaces` mira los discos (hasta
+1,5 s); `get_bootstrap` no. Los checkpoints siguen en `batch-jobs/`, y las copias en `trim-backups/` y `batch-backups/`
+(S3). Un lote interrumpido puede dejar `.qmo-replacing-*`, que quizá sea el único original: nunca se borra solo. Sin
+verificar: FAT, red, dos discos reales, macOS, Linux y corte de luz.
+
 Depende de: F1, F3. Resuelve: H3, H4, H7, H9, H10, H11, H12.
 
 - Módulo `storage` con el árbol de 4.1, `schema_version`, escritura atómica y copia
@@ -299,10 +305,10 @@ Depende de: F1, F3. Resuelve: H3, H4, H7, H9, H10, H11, H12.
 - `remove_workspace` quita la entrada y su sesión. Nunca borra media.
 
 Aceptación:
-- [ ] Test de H4: abrir una carpeta vacía o inexistente conserva el historial de la anterior.
-- [ ] Test de migración con una sesión real de 0.2.0 y con una de `.quick-photo-organizer`.
-- [ ] Test de deshacer tras mover el álbum y relocalizarlo.
-- [ ] Abrir y organizar sin borrar ni reemplazar no crea nada dentro del álbum.
+- [x] Test de H4: abrir una carpeta vacía o inexistente conserva el historial de la anterior.
+- [x] Test de migración con una sesión real de 0.2.0 y con una de `.quick-photo-organizer`.
+- [x] Test de deshacer tras mover el álbum y relocalizarlo.
+- [x] Abrir y organizar sin borrar ni reemplazar no crea nada dentro del álbum.
 
 #### S2. Splash, Inicio y primera ejecución (L)
 Depende de: F2, S1. Resuelve: H1, H2, H3.
@@ -347,7 +353,7 @@ Aceptación:
 ### Fase V: vídeo
 
 #### V1. Motor de corte (L)
-**Estado: integrada en `1a18089`.** Vídeo sintético de 2 h (4482 MB, resultado 3247 MB, quitando tres
+**Estado: integrada en `1a18089` y `d1f634e` (remates).** Vídeo sintético de 2 h (4482 MB, resultado 3247 MB, quitando tres
 partes): corte 15,7 / 19,2 / 16,4 s; copia en disco 10,0 / 6,8 / 9,8 s; mediana 1,68 veces. Contra una copia
 ya en caché (3,4 a 4,7 s) supera el triple. Antes el desfase era de 6 s; ahora, menos de 0,1 s. Las copias siguen en
 `trim-backups/`. Cada reemplazo deja una nota `<copia>.trim.json` hasta que el deshacer está guardado: S3 la
