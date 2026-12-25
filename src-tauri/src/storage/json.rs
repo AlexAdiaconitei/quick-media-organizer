@@ -8,18 +8,16 @@
 //!   error. Taking it for a missing one would replace it with defaults.
 
 use super::{NEWER_VERSION, UNREADABLE};
+use crate::fs_util::{is_open_elsewhere, while_held};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use std::fs::{self, File};
 use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::time::Duration;
 
 /// Shared by `settings.json`, `workspaces.json` and every `session.json`.
 pub const SCHEMA_VERSION: u32 = 1;
-
-const ERROR_SHARING_VIOLATION: i32 = 32;
 
 #[derive(Debug)]
 pub enum Parsed<T> {
@@ -114,6 +112,8 @@ pub fn write_atomically(path: &Path, content: &[u8]) -> Result<(), String> {
             file.sync_all()
         })
         .and_then(|()| replace(&temporary, path));
+    #[cfg(test)]
+    crate::fs_util::steps::taken(path);
     written.map_err(|error| {
         let _ = fs::remove_file(&temporary);
         error.to_string()
@@ -131,20 +131,10 @@ fn temporary_name(path: &Path) -> PathBuf {
 /// answers "access denied" if that is the destination, and "in use" if it is
 /// the file being renamed.
 fn replace(from: &Path, to: &Path) -> std::io::Result<()> {
-    let held = |error: &std::io::Error| {
-        error.kind() == ErrorKind::PermissionDenied
-            || (cfg!(windows) && error.raw_os_error() == Some(ERROR_SHARING_VIOLATION))
-    };
-    let mut attempts = 0;
-    loop {
-        match fs::rename(from, to) {
-            Err(error) if held(&error) && attempts < 10 => {
-                attempts += 1;
-                std::thread::sleep(Duration::from_millis(25));
-            }
-            result => return result,
-        }
-    }
+    while_held(
+        |error| error.kind() == ErrorKind::PermissionDenied || is_open_elsewhere(error),
+        || fs::rename(from, to),
+    )
 }
 
 /// Disks that fail, for tests: one write at a chosen path, on any system.
@@ -272,7 +262,8 @@ mod tests {
                 .open(dir.path().join(held))
                 .unwrap();
             let scan = std::thread::spawn(move || {
-                std::thread::sleep(Duration::from_millis(60));
+                // What it can take with the computer busy.
+                std::thread::sleep(std::time::Duration::from_millis(500));
                 drop(scanner);
             });
             replace(&from, &to).unwrap();

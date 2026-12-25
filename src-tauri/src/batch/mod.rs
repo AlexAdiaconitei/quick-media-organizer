@@ -1,18 +1,38 @@
+//! Jobs over the user's files: conversions and cuts.
+//!
+//! [`desktop`] starts them and records what they did, [`queue`] decides whose
+//! turn it is, [`runner`] works through the files of one, and [`checkpoint`]
+//! lets it go on after the app was closed.
+
 pub mod checkpoint;
+mod cutting;
 pub mod desktop;
 pub mod estimate;
 pub mod ffmpeg_args;
 #[cfg(test)]
 mod ffmpeg_smoke;
+mod pace;
+pub mod queue;
+pub mod reach;
 pub mod report;
 pub mod runner;
 pub mod video_backend;
 
-use crate::cut::Fingerprint;
 use crate::storage::WorkspaceId;
 use serde::{Deserialize, Serialize};
 
-pub use runner::{BatchRunner, SharedBatchState};
+use crate::cut::Fingerprint;
+pub use queue::JobQueue;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum JobKind {
+    /// Optimizes or converts files. One item per file.
+    #[default]
+    Convert,
+    /// Cuts one video. One item per file it writes.
+    Cut,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -276,6 +296,12 @@ pub enum BatchItemState {
     Cancelled,
 }
 
+impl BatchItemState {
+    pub fn is_over(self) -> bool {
+        !matches!(self, Self::Pending | Self::Running)
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BatchItemStatus {
     pub id: String,
@@ -292,6 +318,38 @@ pub struct BatchItemStatus {
     pub encoder_backend: Option<VideoBackend>,
     #[serde(default)]
     pub fallback_reason: Option<String>,
+    /// Keys of messages about a result that is good but needs a remark.
+    #[serde(default)]
+    pub notes: Vec<String>,
+}
+
+impl BatchItemStatus {
+    pub fn new(source: &str, media_type: BatchMediaType, size_before: u64) -> Self {
+        let name = std::path::Path::new(source).file_name();
+        Self {
+            id: source.to_string(),
+            source_path: source.to_string(),
+            file_name: name.map_or(source.into(), |name| name.to_string_lossy().into_owned()),
+            media_type,
+            state: BatchItemState::Pending,
+            progress: 0.0,
+            size_before,
+            size_after: None,
+            output_path: None,
+            error: None,
+            encoder_backend: None,
+            fallback_reason: None,
+            notes: Vec::new(),
+        }
+    }
+}
+
+/// What `batch://item` carries.
+#[derive(Debug, Clone, Serialize)]
+pub struct ItemUpdate<'a> {
+    pub job_id: &'a str,
+    #[serde(flatten)]
+    pub item: &'a BatchItemStatus,
 }
 
 /// One in-place replacement, kept so the session can register it for undo.
@@ -308,12 +366,30 @@ pub struct BatchReplacement {
     /// the same one. Missing in checkpoints from 0.2.0.
     #[serde(default)]
     pub converted_file: Option<Fingerprint>,
+    /// Only in cuts: see [`crate::cut::CutReport::note`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BatchJobStatus {
     pub job_id: String,
+    #[serde(default)]
+    pub kind: JobKind,
+    /// There is work left. Also true while it waits for its turn.
     pub running: bool,
+    /// Waiting for the jobs before it.
+    #[serde(default)]
+    pub queued: bool,
+    /// Of the whole job, from 0 to 1.
+    #[serde(default)]
+    pub progress: f32,
+    /// Seconds of video per second. `None` with photos, or while unknown.
+    #[serde(default)]
+    pub speed: Option<f32>,
+    /// `None` until there is something to go by.
+    #[serde(default)]
+    pub seconds_left: Option<u64>,
     pub cancelled: bool,
     pub total: usize,
     pub done: usize,
@@ -328,6 +404,7 @@ pub struct BatchJobStatus {
     pub items: Vec<BatchItemStatus>,
     #[serde(default)]
     pub replacements: Vec<BatchReplacement>,
+    /// The result is recorded in the workspace and can be undone.
     #[serde(default)]
     pub finalized: bool,
     /// The workspace that was open at the start, where it can be undone.
@@ -338,6 +415,11 @@ pub struct BatchJobStatus {
     /// is recorded.
     #[serde(default)]
     pub workspace_root: Option<String>,
+    /// A folder that is not there. The job goes on with `retry_batch_job`, or
+    /// when the app starts and finds it. With `running` it is also `queued`;
+    /// without, it was discarded, and what it had done is recorded then.
+    #[serde(default)]
+    pub waiting_for: Option<String>,
 }
 
 impl BatchJobStatus {
@@ -346,6 +428,11 @@ impl BatchJobStatus {
         BatchProgressSummary {
             job_id: self.job_id.clone(),
             running: self.running,
+            queued: self.queued,
+            progress: self.progress,
+            speed: self.speed,
+            seconds_left: self.seconds_left,
+            waiting_for: self.waiting_for.clone(),
             cancelled: self.cancelled,
             total: self.total,
             done: self.done,
@@ -361,6 +448,11 @@ impl BatchJobStatus {
 pub struct BatchProgressSummary {
     pub job_id: String,
     pub running: bool,
+    pub queued: bool,
+    pub progress: f32,
+    pub speed: Option<f32>,
+    pub seconds_left: Option<u64>,
+    pub waiting_for: Option<String>,
     pub cancelled: bool,
     pub total: usize,
     pub done: usize,

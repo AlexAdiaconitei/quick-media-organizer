@@ -321,7 +321,8 @@ fn a_detected_hardware_backend_completes_a_real_encode() {
     settings.video.max_height = Some(480);
 
     let paths = vec![source.to_string_lossy().to_string()];
-    let plans = plan_items_with_capabilities(&paths, &settings, &capabilities.video_backends);
+    let plans =
+        plan_items_with_capabilities(&paths, &settings, &capabilities.video_backends, &|_| false);
     let statuses = plans.iter().map(|item| item.status.clone()).collect();
     let job = Arc::new(Mutex::new(new_job_status(
         "hardware-smoke".into(),

@@ -210,6 +210,15 @@ export interface BatchItemStatus {
   error?: string | null;
   encoder_backend?: VideoBackend | null;
   fallback_reason?: string | null;
+  /// Message keys of what the user should know about a finished item.
+  notes: string[];
+}
+
+export type JobKind = "convert" | "cut";
+
+/// Payload of `batch://item`.
+export interface JobItemUpdate extends BatchItemStatus {
+  job_id: string;
 }
 
 export interface BatchReplacement {
@@ -218,9 +227,12 @@ export interface BatchReplacement {
   converted_path: string;
 }
 
-export interface BatchJobStatus {
+/// Payload of `batch://progress`.
+export interface BatchProgressSummary {
   job_id: string;
+  /// Not over yet. It may still be waiting for its turn: see `queued`.
   running: boolean;
+  queued: boolean;
   cancelled: boolean;
   total: number;
   done: number;
@@ -228,6 +240,19 @@ export interface BatchJobStatus {
   skipped: number;
   bytes_before: number;
   bytes_after: number;
+  /// Of the whole job, from 0 to 1.
+  progress: number;
+  /// Seconds of video done per second. Null if there is none, or not known yet.
+  speed?: number | null;
+  seconds_left?: number | null;
+  /// A folder that is not there. The job goes on with `retry_batch_job`. If it
+  /// is not `running` it was discarded, and is recorded when the disk is back.
+  waiting_for?: string | null;
+}
+
+/// Payload of `batch://done`, and what the commands return.
+export interface BatchJobStatus extends BatchProgressSummary {
+  kind: JobKind;
   started_at: string;
   finished_at?: string | null;
   output_dir?: string | null;
@@ -238,18 +263,6 @@ export interface BatchJobStatus {
   /// The workspace where the batch can be undone.
   workspace_id?: string | null;
   workspace_root?: string | null;
-}
-
-export interface BatchProgressSummary {
-  job_id: string;
-  running: boolean;
-  cancelled: boolean;
-  total: number;
-  done: number;
-  failed: number;
-  skipped: number;
-  bytes_before: number;
-  bytes_after: number;
 }
 
 export interface BatchPreset {

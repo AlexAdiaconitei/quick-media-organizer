@@ -16,10 +16,13 @@ mod data_loss_tests;
 mod details;
 mod encoder_gate;
 mod error_log;
+mod file_locks;
 mod fs_util;
 mod instance;
 #[cfg(test)]
 mod ipc_tests;
+#[cfg(test)]
+mod job_tests;
 mod media;
 mod metadata;
 mod models;
@@ -41,8 +44,9 @@ mod video;
 mod workspace_tests;
 mod workspaces;
 
-use batch::desktop::JobGate;
-use batch::{BatchRunner, SharedBatchState};
+use batch::checkpoint::CheckpointStore;
+use batch::desktop::{EncoderSource, JobGate, Sequence};
+use batch::JobQueue;
 use capabilities::{CapabilityStore, InstalledFfmpeg};
 use commands::StateQueue;
 use details::AlbumDetails;
@@ -70,6 +74,7 @@ macro_rules! command_handler {
             $crate::commands::workspace::open_folder,
             $crate::commands::workspace::get_bootstrap,
             $crate::commands::workspace::list_workspaces,
+            $crate::commands::workspace::get_workspace_cover,
             $crate::commands::workspace::open_workspace,
             $crate::commands::workspace::add_workspace,
             $crate::commands::workspace::update_workspace,
@@ -116,11 +121,12 @@ macro_rules! command_handler {
             $crate::commands::batch::get_last_batch_settings,
             $crate::commands::batch::estimate_batch_size,
             $crate::commands::batch::start_batch_job,
+            $crate::commands::batch::start_cut_job,
             $crate::commands::batch::cancel_batch_job,
-            $crate::commands::batch::get_batch_job,
+            $crate::commands::batch::retry_batch_job,
+            $crate::commands::batch::list_jobs,
             $crate::commands::batch::finalize_batch_job,
             $crate::commands::batch::scan_folder_media,
-            $crate::commands::batch::get_active_batch_job,
             // Settings
             $crate::commands::settings::get_app_settings,
             $crate::commands::settings::complete_first_run,
@@ -148,9 +154,11 @@ fn manage_state<R: Runtime>(
     app_data_dir: PathBuf,
     cache_dir: PathBuf,
     capabilities: CapabilityStore,
+    encoder: EncoderSource,
 ) {
     let error_log = ErrorLog::new(&app_data_dir, app_paths::debug_log_dir());
     app.manage(SharedErrorLog::new(error_log));
+    app.manage(CheckpointStore::new(&app_data_dir));
     let window = app.clone();
     let details = AlbumDetails::new(&cache_dir, move || {
         let _ = window.emit(QUEUE_DATES_EVENT, ());
@@ -162,6 +170,7 @@ fn manage_state<R: Runtime>(
         let _ = window.emit(STORAGE_NOTICE_EVENT, notice);
     });
     app.manage(Arc::clone(&state.storage));
+    app.manage(state.locks.clone());
     app.manage(preview::desktop::connect(
         app,
         &cache_dir,
@@ -170,9 +179,11 @@ fn manage_state<R: Runtime>(
     app.manage(SharedState::new(state));
     app.manage(Closing::default());
     app.manage(StateQueue::default());
-    app.manage(SharedBatchState::new(BatchRunner::new()));
+    app.manage(JobQueue::default());
+    app.manage(Sequence::default());
     app.manage(JobGate::default());
     app.manage(capabilities);
+    app.manage(encoder);
 }
 
 fn manage_thumbnails<R: Runtime>(app: &AppHandle<R>, cache_dir: &Path) {
@@ -232,7 +243,8 @@ pub fn run() {
             let old_previews = app_data_dir.clone();
             std::thread::spawn(move || app_paths::delete_old_previews(&old_previews));
             manage_thumbnails(app.handle(), &cache_dir);
-            manage_state(app.handle(), app_data_dir, cache_dir, capabilities);
+            let encoder = EncoderSource::installed(app.handle());
+            manage_state(app.handle(), app_data_dir, cache_dir, capabilities, encoder);
             batch::desktop::resume_in_background(app.handle());
             Ok(())
         })

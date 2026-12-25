@@ -311,6 +311,8 @@ Aceptación:
 - [x] Abrir y organizar sin borrar ni reemplazar no crea nada dentro del álbum.
 
 #### S2. Splash, Inicio y primera ejecución (L)
+**Estado: integrada en `669f140`.** 369 pruebas de Rust, 276 de frontend, 12 de la línea de tiempo y 43 e2e, tres de ellas con sustitutos de PowerShell (ver V6). La app abre siempre en Inicio y el arranque no enseña las reglas si hay carpetas (la e2e mira cada frame). Queda cerca de 1 s de fondo oscuro liso mientras carga WebView2: el logo no puede salir antes. Soltar carpetas está probado con el evento de Tauri, no arrastrando desde el explorador. La captura de bienvenida de la web y `docs/screenshots` es la antigua: queda para U2. Sin verificar: macOS y Linux.
+
 Depende de: F2, S1. Resuelve: H1, H2, H3.
 
 - Splash en `app.html` con HTML y CSS en línea: logo y spinner desde la primera imagen, con
@@ -329,10 +331,10 @@ Depende de: F2, S1. Resuelve: H1, H2, H3.
 - Teclado completo: flechas, `Enter`, `Supr` para quitar con confirmación.
 
 Aceptación:
-- [ ] Una e2e graba el arranque con workspaces y comprueba que las reglas no aparecen en
+- [x] Una e2e graba el arranque con workspaces y comprueba que las reglas no aparecen en
       ningún momento.
-- [ ] Diez arranques seguidos terminan en Inicio.
-- [ ] Desconectar la carpeta muestra "no disponible" y ofrece localizarla.
+- [x] Diez arranques seguidos terminan en Inicio.
+- [x] Desconectar la carpeta muestra "no disponible" y ofrece localizarla.
 
 #### S3. Copias y espacio en disco (M)
 Depende de: S1, V1. Resuelve: H8.
@@ -386,6 +388,8 @@ Aceptación:
       copiar el resultado en ese disco. Se anotan ambos tiempos.
 
 #### V2. Cola de trabajos única (L)
+**Estado: integrada en `4b0583d`.** 420 pruebas de Rust, 290 de frontend, 12 de la línea de tiempo y 48 e2e, tres de ellas con sustitutos de PowerShell (ver V6). Los trabajos van a una cola, solo bloquean sus archivos y continúan tras cerrar la app. Se conserva la posición aunque una conversión cambie el nombre, y el álbum solo se vuelve a leer si se escribió algo en él. Guardar el estado cuesta unos 23 ms con 500 archivos y 190 ms con 5.000 (compilación de depuración). La segunda revisión no fue independiente: ver la decisión 36. Sin verificar: un disco extraíble o de red real, un corte de luz, macOS y Linux.
+
 Depende de: V1. Resuelve: H19, D6.
 
 - El runner del lote se generaliza a trabajos `Convert` y `Cut`, con cola. Se conservan
@@ -398,9 +402,9 @@ Depende de: V1. Resuelve: H19, D6.
 - Al terminar, los archivos nuevos entran en la cola del workspace sin perder la posición.
 
 Aceptación:
-- [ ] Test: renombrar otro archivo funciona durante un trabajo; el que está en uso se rechaza.
-- [ ] Test: dos trabajos se ejecutan en orden y cancelar uno no afecta al otro.
-- [ ] Los tests del lote siguen pasando.
+- [x] Test: renombrar otro archivo funciona durante un trabajo; el que está en uso se rechaza.
+- [x] Test: dos trabajos se ejecutan en orden y cancelar uno no afecta al otro.
+- [x] Los tests del lote siguen pasando.
 
 #### V3. Línea de tiempo (L)
 **Estado: integrada en `7c4c4c0`.** Lógica en `src/lib/editor/`, componente en `src/lib/components/timeline/`,

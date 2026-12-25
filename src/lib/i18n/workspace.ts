@@ -34,6 +34,7 @@ export const workspace = {
       notAVideo: "Current item is not a video.",
       trimTooShort: "Trim range is too short. Move the start/end markers apart.",
       trimNothing: "Nothing to trim — the full video is selected.",
+      fileInUse: "A job is using “{name}”. Wait for it to finish or cancel it, then try again.",
       undoUnavailable: "This action can no longer be undone.",
       undoBlocked:
         "Not undone, because there is another file called “{name}” in its place. Move or rename that one and try again.",
@@ -114,6 +115,7 @@ export const workspace = {
       notAVideo: "El archivo actual no es un vídeo.",
       trimTooShort: "El recorte es demasiado corto. Separa los marcadores de inicio y fin.",
       trimNothing: "No hay nada que recortar: está seleccionado el vídeo entero.",
+      fileInUse: "Un trabajo está usando «{name}». Espera a que termine o cancélalo y vuelve a intentarlo.",
       undoUnavailable: "Esta acción ya no se puede deshacer.",
       undoBlocked:
         "No se ha deshecho porque hay otro archivo llamado «{name}» en su lugar. Muévelo o cámbiale el nombre y vuelve a intentarlo.",

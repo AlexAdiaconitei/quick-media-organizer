@@ -14,6 +14,11 @@ entries out of `Unreleased` and into a `## [x.y.z]` section.
 - The app now remembers every folder you work on, with its position, counters and
   undo history. A folder that was moved or changed drive letter can be pointed
   to its new place without losing any of it.
+- Added Home, the list of your folders with their progress and when you last opened
+  them. From there you can open, add, pin, rename, locate, show in the file
+  explorer or remove them from the list, with the mouse or the keyboard. Folders
+  can also be dropped on it, and "← Home" goes back to it at any moment.
+- Home shows when batch work is running or was interrupted.
 - Added a "Detect again" button to the batch video settings, for when the
   graphics driver or FFmpeg has changed.
 - Added support for `.mts`, `.m2ts`, `.ts`, `.webm` and `.mpg` videos. Trimming a
@@ -25,12 +30,32 @@ entries out of `Unreleased` and into a `## [x.y.z]` section.
   changed).
 - Added `Alt+[` and `Alt+]` to set the video trim points from any focus,
   including the name field.
+- Several batch jobs can wait in line. They run one after another, and each can
+  be cancelled on its own.
+- A job shows how much of it is done, its speed and the time left.
+- A job whose disk is disconnected waits for it instead of failing, also after a
+  restart, and the other jobs go on. It can be tried again or cancelled, and what
+  it had already done can still be undone.
 - HEIC and TIFF photos are now shown on Windows, through a JPEG copy in the cache
   folder. It needs FFmpeg; the original is not touched.
 - Videos now show their capture date, dimensions and length.
 
 ### Changed
 
+- You can keep organizing while a job runs. Only the files it is using cannot be
+  renamed, moved, deleted or restored until it is done with them, and the app
+  says so if you try.
+- When a job ends, its new files join the open queue and you stay on the file you
+  were looking at.
+- A folder cannot be taken off the list, nor located elsewhere, while it has jobs
+  in progress.
+- The app always starts on Home instead of reopening the last folder. The last one
+  is selected, so `Enter` opens it.
+- The welcome screen appears once, only when there are no folders yet, however it
+  is closed. It is in Help afterwards.
+- The window shows the logo from its first moment instead of a white or empty
+  screen. If starting takes over 10 seconds, it offers to retry and to see the
+  log.
 - The batch grid shows thumbnails of photos, HEIC files and videos, made in the
   background, instead of loading every original. Albums with thousands of files
   scroll smoothly.
@@ -64,6 +89,10 @@ entries out of `Unreleased` and into a `## [x.y.z]` section.
 
 ### Fixed
 
+- The welcome screen no longer flashes at every start, nor comes back when "Don't
+  show again" was not ticked.
+- `Esc` closes Help and Options when they are opened from the welcome screen.
+- A message that appears twice in a short time stays as long as it should.
 - Cleaning up video previews no longer deletes the one being watched or just
   made, even when it is larger than the limit.
 - A video whose picture cannot be decoded no longer plays only its sound.
@@ -120,6 +149,16 @@ entries out of `Unreleased` and into a `## [x.y.z]` section.
 - `[`, `]` and `Esc` work after clicking the video or a button.
 - Pressing the arrows quickly can no longer leave a different file on screen
   from the one the next action applies to.
+- If the app closes while a batch job is replacing a file, at any moment,
+  reopening it finishes the replacement or puts the original back. It no longer
+  stays hidden, nor is the file converted a second time.
+- A job that cannot be saved no longer replaces originals, and the app says so.
+- Replacing a file, or undoing it, no longer fails because something was reading
+  that file for a moment, such as the app itself just after opening an album.
+- A damaged file of an interrupted job is kept as a copy, and one from a newer
+  version of the app is left alone. The app says so in both cases.
+- A converted file never overwrites one that took its name while the job was
+  running.
 
 ## [0.2.0] - 2026-08-29
 

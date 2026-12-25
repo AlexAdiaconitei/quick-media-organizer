@@ -11,17 +11,17 @@ import type { App } from "./app.svelte";
 /// Preferences are never saved from here: nothing calls `startSaving`.
 export function applyScreenshotDemo(app: App, mode: ScreenshotMode) {
   const { jobs, preferences, workspace } = app;
-  if (mode === "welcome") return;
-
-  preferences.showWelcome = false;
+  if (mode === "welcome") {
+    preferences.showWelcome = true;
+    return;
+  }
 
   if (mode.startsWith("batch-")) {
     workspace.data = buildScreenshotWorkspaceState();
     jobs.items = buildScreenshotBatchItems();
-    jobs.demoJob =
-      mode === "batch-progress" || mode === "batch-done"
-        ? buildScreenshotBatchJob(mode === "batch-done")
-        : null;
+    if (mode === "batch-progress" || mode === "batch-done") {
+      jobs.list = [buildScreenshotBatchJob(mode === "batch-done")];
+    }
     jobs.demoStep = mode === "batch-settings" ? "settings" : null;
     jobs.panelOpen = true;
     return;

@@ -2,8 +2,9 @@
 //!
 //! Cutting a large file takes a while, so the app state is only locked at both
 //! ends: to learn which video to trim and, once the result is ready, to swap
-//! the files and record the undo entry. Anything may happen to the video in
-//! between, which is why it is checked again before the swap.
+//! the files and record the undo entry. Nothing else in the app can touch the
+//! video in between. Other programs can, so it is checked again before the
+//! swap.
 
 use crate::cut::{
     self, CutContext, CutDestination, CutError, CutOutput, CutPrecision, CutRequest, KeepRange,
@@ -30,6 +31,7 @@ pub fn trim_current_video(
                 tools: &tools,
                 video_backends: &|| Ok(Vec::new()),
                 backup_dir,
+                temp_tag: "",
                 cancel: &AtomicBool::new(false),
                 on_progress: &|_| {},
             },
@@ -48,7 +50,7 @@ fn trim_with(
     static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
     let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
 
-    let (folder, item) = {
+    let (folder, item, _claim) = {
         let mut guard = lock(state)?;
         let folder = guard.folder_path.clone().ok_or("No folder open")?;
         let item = guard
@@ -58,7 +60,11 @@ fn trim_with(
         if !item.is_video {
             return Ok(guard.fail("action.notAVideo"));
         }
-        (folder, item)
+        let claim = match guard.locks.claim(&[], &item.paths) {
+            Ok(claim) => claim,
+            Err(used) => return Ok(guard.in_use(&used)),
+        };
+        (folder, item, claim)
     };
 
     let request = CutRequest {
@@ -100,16 +106,8 @@ fn trim_with(
 
 /// Problems the user can act on become a message; the rest are errors.
 fn explain(state: &Mutex<AppState>, error: CutError) -> Result<ActionResult, String> {
-    let key = match &error {
-        CutError::TooShort | CutError::InvalidRanges => "action.trimTooShort",
-        CutError::NothingToCut => "action.trimNothing",
-        CutError::SourceChanged => "action.trimInterrupted",
-        CutError::InUse => "action.trimInUse",
-        CutError::NoSpace { .. } => "action.trimNoSpace",
-        CutError::Unreliable(_) => "action.trimUnreliable",
-        CutError::InvalidRequest(_) | CutError::Cancelled | CutError::Failed(_) => {
-            return Err(error.to_string())
-        }
+    let Some(key) = error.message_key() else {
+        return Err(error.to_string());
     };
     eprintln!("[QMO] Trim refused: {error}");
     Ok(lock(state)?.fail(key))
@@ -353,6 +351,35 @@ mod tests {
         assert!(!app_folder.join("trim-backups").exists());
     }
 
+    /// The window asks ffprobe about the new video as soon as it is trimmed.
+    #[cfg(windows)]
+    #[test]
+    fn a_trim_is_undone_although_the_new_video_is_being_read() {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_SHARE_READ_AND_WRITE: u32 = 3;
+        let dir = tempfile::tempdir().unwrap();
+        let (state, video) = open_album(dir.path());
+        let original = fs::read(&video).unwrap();
+        let trimmed = trim_with(&state, 1.0, 5.0, |_, backups| {
+            Ok(PreparedCut::replacing(&video, b"trimmed", "mp4", backups))
+        });
+        assert!(trimmed.unwrap().success);
+
+        let reader = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(FILE_SHARE_READ_AND_WRITE)
+            .open(&video)
+            .unwrap();
+        std::thread::scope(|scope| {
+            scope.spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(400));
+                drop(reader);
+            });
+            assert!(state.lock().unwrap().undo_last().unwrap().success);
+        });
+        assert_eq!(fs::read(&video).unwrap(), original);
+    }
+
     #[test]
     fn a_video_that_changed_meanwhile_is_not_overwritten() {
         let dir = tempfile::tempdir().unwrap();
@@ -371,22 +398,23 @@ mod tests {
     }
 
     #[test]
-    fn a_video_deleted_meanwhile_stays_deleted() {
+    fn a_video_cannot_be_deleted_while_it_is_trimmed() {
         let dir = tempfile::tempdir().unwrap();
         let (state, video) = open_album(dir.path());
 
         let result = trim_with(&state, 1.0, 5.0, |_, backups| {
             let prepared = PreparedCut::replacing(&video, b"trimmed", "mp4", backups);
-            state.lock().unwrap().trash_current().unwrap();
+            let refused = state.lock().unwrap().trash_current().unwrap();
+            assert_eq!(refused.message_key, "action.fileInUse");
             Ok(prepared)
         })
         .unwrap();
 
-        assert_eq!(result.message_key, "action.trimInterrupted");
-        assert!(!video.exists());
-        let trashed = video.with_file_name("_deleted").join("clip.mp4");
-        assert_eq!(fs::read(trashed).unwrap(), b"the original video");
-        assert_eq!(leftovers(&video), ["clip.mp4"]);
+        assert!(result.success);
+        assert_eq!(fs::read(&video).unwrap(), b"trimmed");
+        // It is free again.
+        let mut state = state.lock().unwrap();
+        assert!(state.trash_current().unwrap().success);
     }
 
     #[test]

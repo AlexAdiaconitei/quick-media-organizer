@@ -1,4 +1,5 @@
 use super::{blocking, log_notice, with_state};
+use crate::batch::desktop::{self, JobGate};
 use crate::models::{AppSettings, FrontendState, MediaItem, RenameMode, SortMode};
 use crate::state::SharedState;
 use crate::storage::{Folder, Notice, Storage, WorkspaceId};
@@ -35,6 +36,9 @@ async fn open<R: Runtime>(
     request: Request,
 ) -> Result<FrontendState, String> {
     blocking(app, command, move |app| {
+        // Until the interrupted jobs are back, nobody knows which files they
+        // use.
+        drop(app.state::<JobGate>().enter());
         let state = app.state::<SharedState>();
         workspaces::open(&state, &request)?;
         let mut state = state.lock().map_err(|error| error.to_string())?;
@@ -92,6 +96,17 @@ pub async fn list_workspaces<R: Runtime>(app: AppHandle<R>) -> Result<Vec<Worksp
 }
 
 #[tauri::command]
+pub async fn get_workspace_cover<R: Runtime>(
+    app: AppHandle<R>,
+    id: WorkspaceId,
+) -> Result<Option<MediaItem>, String> {
+    blocking(&app, "get_workspace_cover", move |app| {
+        workspaces::cover(&app.state::<Arc<Storage>>(), &id)
+    })
+    .await
+}
+
+#[tauri::command]
 pub async fn open_workspace<R: Runtime>(
     app: AppHandle<R>,
     id: WorkspaceId,
@@ -144,9 +159,13 @@ pub async fn remove_workspace<R: Runtime>(
     id: WorkspaceId,
     confirmed: Option<bool>,
 ) -> Result<FrontendState, String> {
-    with_state(&app, "remove_workspace", move |state| {
-        state.remove_workspace(&id, confirmed.unwrap_or(false))?;
-        Ok(state.to_frontend_state())
+    blocking(&app, "remove_workspace", move |app| {
+        desktop::without_jobs(app, &id, || {
+            let state = app.state::<SharedState>();
+            let mut state = state.lock().map_err(|error| error.to_string())?;
+            state.remove_workspace(&id, confirmed.unwrap_or(false))?;
+            Ok(state.to_frontend_state())
+        })
     })
     .await
 }
@@ -161,12 +180,14 @@ pub async fn relocate_workspace<R: Runtime>(
     confirmed: Option<bool>,
 ) -> Result<WorkspaceInfo, String> {
     blocking(&app, "relocate_workspace", move |app| {
-        let workspace = workspaces::relocate(
-            &app.state::<SharedState>(),
-            &id,
-            Path::new(&path),
-            confirmed.unwrap_or(false),
-        )?;
+        let workspace = desktop::without_jobs(app, &id, || {
+            workspaces::relocate(
+                &app.state::<SharedState>(),
+                &id,
+                Path::new(&path),
+                confirmed.unwrap_or(false),
+            )
+        })?;
         Ok(WorkspaceInfo::new(workspace, Availability::Available))
     })
     .await
