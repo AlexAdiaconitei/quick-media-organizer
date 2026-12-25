@@ -2,13 +2,15 @@
 //! the app was closed halfway.
 
 use super::runner::{
-    replacement, CutWork, ItemOutcome, ItemPlan, MediaEncoder, PlannedItem, ProcessContext,
+    replacement, BatchEvents, CutWork, ItemOutcome, ItemPlan, MediaEncoder, PlannedItem,
+    ProcessContext,
 };
 use super::{BatchItemStatus, BatchMediaType, BatchReplacement};
 use crate::cut::{
-    CutDestination, CutError, CutOutput, CutRequest, CutWarning, Fingerprint, KeepRange, TrimNote,
-    TrimStage,
+    CutDestination, CutError, CutOutput, CutRequest, CutWarning, Fingerprint, KeepRange,
+    Publication, TrimNote, TrimStage,
 };
+use crate::fs_util::rename_new;
 use crate::path_util::{APP_FOLDER_NAME, TRIM_TEMP_PREFIX};
 use crate::video::CANCELLED;
 use serde::{Deserialize, Serialize};
@@ -40,11 +42,12 @@ impl CutPlan {
         )
     }
 
-    fn source(&self) -> &Path {
+    pub fn source(&self) -> &Path {
         Path::new(&self.request.source)
     }
 
-    fn folder(&self) -> PathBuf {
+    /// Where the results go.
+    pub fn folder(&self) -> PathBuf {
         match &self.request.destination {
             CutDestination::Folder { path } => PathBuf::from(path),
             _ => folder_of(self.source()),
@@ -109,7 +112,7 @@ pub fn plan(
         .collect())
 }
 
-pub(super) fn run<E: MediaEncoder + ?Sized, V>(
+pub(super) fn run<E: MediaEncoder + ?Sized, V: BatchEvents>(
     index: usize,
     plan: &CutPlan,
     context: &ProcessContext<'_, E, V>,
@@ -134,6 +137,8 @@ pub(super) fn run<E: MediaEncoder + ?Sized, V>(
     if context.cancel.load(Ordering::Relaxed) {
         return Err(CANCELLED.into());
     }
+    let result = prepared.seal().map_err(explain)?;
+    context.record(index, plan.replaces_original(), Some(result))?;
     let report = prepared.publish().map_err(explain)?;
     let output = report.outputs.first().ok_or("The cut wrote no file.")?;
     let result = Fingerprint::of(output).ok();
@@ -170,21 +175,36 @@ pub enum Resume {
     StartOver,
     /// It had already taken the place of the original.
     Finished(BatchReplacement),
+    /// The new file was already there.
+    Published(PathBuf),
     /// The video is not the one that was going to be cut.
     SourceChanged,
 }
 
-pub fn resume(plan: &CutPlan) -> Resume {
-    if plan.source_file.matches(plan.source()) {
-        delete_temporaries(plan);
-        return Resume::StartOver;
+pub fn resume(plan: &CutPlan, result: Option<&Publication>) -> Resume {
+    let mut interrupted = None;
+    if !plan.source_file.matches(plan.source()) {
+        // The original may be halfway, and its note says where.
+        interrupted = find_interrupted(plan);
+        match &interrupted {
+            Some(Halfway::Replaced(done)) => {
+                delete_temporaries(plan);
+                return Resume::Finished(done.clone());
+            }
+            Some(Halfway::Aside { backup, note }) if rename_new(backup, plan.source()).is_ok() => {
+                let _ = fs::remove_file(note);
+            }
+            _ => {}
+        }
+        if !plan.source_file.matches(plan.source()) {
+            return Resume::SourceChanged;
+        }
     }
-    // From here on nothing is deleted: the original may be halfway, and its
-    // note says where.
-    match find_finished(plan) {
-        Some(done) => Resume::Finished(done),
-        None => Resume::SourceChanged,
-    }
+    let published = result
+        .filter(|_| interrupted.is_none() && !plan.replaces_original())
+        .and_then(Publication::find);
+    delete_temporaries(plan);
+    published.map_or(Resume::StartOver, Resume::Published)
 }
 
 fn delete_temporaries(plan: &CutPlan) {
@@ -199,9 +219,15 @@ fn delete_temporaries(plan: &CutPlan) {
     }
 }
 
-/// Cutting again what is already cut would lose the parts for good, so look
-/// for the note of a replacement that got to the end.
-fn find_finished(plan: &CutPlan) -> Option<BatchReplacement> {
+enum Halfway {
+    /// Cutting again what is already cut would lose the parts for good.
+    Replaced(BatchReplacement),
+    /// The original has to return.
+    Aside { backup: PathBuf, note: PathBuf },
+}
+
+/// Looks for the note of a replacement that was under way.
+fn find_interrupted(plan: &CutPlan) -> Option<Halfway> {
     if !plan.replaces_original() {
         return None;
     }
@@ -209,21 +235,25 @@ fn find_finished(plan: &CutPlan) -> Option<BatchReplacement> {
         .join(APP_FOLDER_NAME)
         .join("trim-backups");
     let source = std::path::absolute(plan.source()).ok()?;
-    let finished = |path: &Path| {
+    let halfway = |path: &Path| {
         let folder = path.parent()?;
         let note = TrimNote::read(path).ok()?;
         let is_this_one = note.original_file == plan.source_file
-            && note.path_of(folder, &note.original) == source
-            && note.stage_on_disk(folder) == TrimStage::Replaced;
-        is_this_one.then(|| BatchReplacement {
-            converted_file: Some(note.result_file),
-            note: Some(text(path)),
-            ..replacement(
-                &note.path_of(folder, &note.backup),
-                plan.source(),
-                &note.path_of(folder, &note.output),
-            )
-        })
+            && note.path_of(folder, &note.original) == source;
+        let backup = note.path_of(folder, &note.backup);
+        match note.stage_on_disk(folder) {
+            _ if !is_this_one => None,
+            TrimStage::Replaced => Some(Halfway::Replaced(BatchReplacement {
+                converted_file: Some(note.result_file),
+                note: Some(text(path)),
+                ..replacement(&backup, plan.source(), &note.path_of(folder, &note.output))
+            })),
+            TrimStage::OriginalAside { .. } => Some(Halfway::Aside {
+                backup,
+                note: path.to_path_buf(),
+            }),
+            TrimStage::Untouched | TrimStage::Unclear => None,
+        }
     };
     [plan.backup_dir.clone(), beside]
         .into_iter()
@@ -232,7 +262,7 @@ fn find_finished(plan: &CutPlan) -> Option<BatchReplacement> {
         .filter_map(Result::ok)
         .map(|entry| entry.path())
         .filter(|path| TrimNote::is_note(path))
-        .find_map(|path| finished(&path))
+        .find_map(|path| halfway(&path))
 }
 
 fn folder_of(file: &Path) -> PathBuf {

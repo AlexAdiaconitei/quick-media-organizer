@@ -1,6 +1,8 @@
 //! Jobs as the window sees them: through commands, with an encoder that waits
 //! to be told to finish.
 
+mod resume;
+
 use crate::batch::desktop::{resume_in_background, EncoderSource, JobGate};
 use crate::batch::runner::{CutWork, MediaEncoder};
 use crate::cut::{CutError, CutRequest, PreparedCut};
@@ -67,7 +69,13 @@ impl MediaEncoder for HeldEncoder {
         }
         fs::remove_file(&draft).unwrap();
         let content = b"cut";
-        Ok(PreparedCut::fake(request, content, "mp4", work.backup_dir))
+        Ok(PreparedCut::fake(
+            request,
+            content,
+            "mp4",
+            work.backup_dir,
+            work.temp_tag,
+        ))
     }
 }
 
@@ -443,7 +451,7 @@ fn a_cut_that_was_already_in_place_is_not_cut_again() {
     before.wait_for_start();
     let request = serde_json::from_value(cut_request(&files[0], replace_with_cut())).unwrap();
     let backups = album.join(".quick-media-organizer/trim-backups");
-    let cut = PreparedCut::fake(&request, b"cut", "mp4", &backups);
+    let cut = PreparedCut::fake(&request, b"cut", "mp4", &backups, "");
     cut.publish().unwrap();
 
     let after = Bench::open(&data, &album);

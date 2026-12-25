@@ -8,7 +8,7 @@ use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
@@ -32,7 +32,7 @@ use super::{
 };
 use crate::cut::{
     self, move_to_free_name, names_beside, CutContext, CutError, CutRequest, Fingerprint,
-    PreparedCut,
+    PreparedCut, Publication,
 };
 use crate::fs_util::{
     apply_timestamps, copy_file_preserve, read_timestamps, remove_file, rename_new,
@@ -119,6 +119,21 @@ pub trait BatchEvents: Send + Sync {
     fn item(&self, item: &BatchItemStatus);
     fn progress(&self, summary: &BatchProgressSummary);
     fn done(&self, job: &BatchJobStatus);
+
+    /// Writes down that an item is being worked on and, once it has a result
+    /// about to get its name, how to recognise it. On disk when it returns:
+    /// after a crash, this is what tells whether the item was halfway.
+    fn record(&self, _index: usize, _result: Option<Publication>) -> Result<(), String> {
+        Ok(())
+    }
+
+    /// A folder that the item needs and that is not there.
+    fn missing_folder(&self, _index: usize) -> Option<PathBuf> {
+        None
+    }
+
+    /// The job stopped because of that, with work left.
+    fn waiting(&self, _job: &BatchJobStatus) {}
 }
 
 /// One unit of work, fully resolved before any worker starts, so two workers
@@ -147,6 +162,13 @@ pub struct EncodePlan {
     pub overwritten_file: Option<Fingerprint>,
 }
 
+impl EncodePlan {
+    /// Whether some file of the user makes way for the result.
+    pub fn replaces_files(&self) -> bool {
+        self.replace_original || self.overwritten_target.is_some()
+    }
+}
+
 /// How to do one item. Conversions look in a checkpoint as they did in 0.2.0,
 /// which knew nothing else.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -156,8 +178,15 @@ pub enum ItemPlan {
     Encode(Box<EncodePlan>),
 }
 
-#[cfg(test)]
 impl ItemPlan {
+    pub fn replaces_files(&self) -> bool {
+        match self {
+            Self::Encode(plan) => plan.replaces_files(),
+            Self::Cut(plan) => plan.replaces_original(),
+        }
+    }
+
+    #[cfg(test)]
     pub fn encode(&self) -> &EncodePlan {
         match self {
             Self::Encode(plan) => plan,
@@ -427,9 +456,9 @@ pub fn run_job<E, V>(
 
     // Rebuild aggregates from statuses so a resumed job keeps its completed
     // work while a fresh job counts planning failures exactly once.
-    recalculate_terminal_state(&job);
     let pace = {
         let mut guard = job.lock().unwrap_or_else(PoisonError::into_inner);
+        recalculate_terminal_state(&mut guard);
         guard.queued = false;
         Pace::start(&guard.items, weights(&guard.items, &plans))
     };
@@ -448,6 +477,7 @@ pub fn run_job<E, V>(
     // opened concurrently. CPU and still-image work remain fully concurrent.
     // Jobs take turns, so a gate per job is enough.
     let hardware_gate = Mutex::new(());
+    let missing_folder = OnceLock::new();
     let context = ProcessContext {
         settings: &settings,
         job: &job,
@@ -455,13 +485,14 @@ pub fn run_job<E, V>(
         events: events.as_ref(),
         cancel: &cancel,
         hardware_gate: &hardware_gate,
+        missing_folder: &missing_folder,
         pace: &pace,
     };
 
     std::thread::scope(|scope| {
         for _ in 0..workers {
             scope.spawn(|| {
-                while !cancel.load(Ordering::Relaxed) {
+                while !cancel.load(Ordering::Relaxed) && missing_folder.get().is_none() {
                     let Some((index, plan)) = work.get(next.fetch_add(1, Ordering::Relaxed)) else {
                         break;
                     };
@@ -471,7 +502,10 @@ pub fn run_job<E, V>(
         }
     });
 
-    finish_job(&job, &cancel, events.as_ref());
+    match missing_folder.get() {
+        Some(folder) => wait_for_folder(&job, folder, events.as_ref()),
+        None => finish_job(&job, &cancel, events.as_ref()),
+    }
 }
 
 /// How much of the job each item is: seconds for the pieces of a cut, which
@@ -499,6 +533,7 @@ pub(super) struct ProcessContext<'a, E: ?Sized, V> {
     events: &'a V,
     pub cancel: &'a AtomicBool,
     hardware_gate: &'a Mutex<()>,
+    missing_folder: &'a OnceLock<PathBuf>,
     pub pace: &'a Pace,
 }
 
@@ -507,6 +542,20 @@ impl<E: ?Sized, V> ProcessContext<'_, E, V> {
     pub fn add_replacements(&self, replacements: impl IntoIterator<Item = BatchReplacement>) {
         let mut job = self.job.lock().unwrap_or_else(PoisonError::into_inner);
         job.replacements.extend(replacements);
+    }
+}
+
+impl<E: ?Sized, V: BatchEvents> ProcessContext<'_, E, V> {
+    /// See [`BatchEvents::record`]. Only fails if a file is at stake: without
+    /// that note, a crash halfway could lose the way back to it.
+    pub fn record(
+        &self,
+        index: usize,
+        replaces_files: bool,
+        result: Option<Publication>,
+    ) -> Result<(), String> {
+        let recorded = self.events.record(index, result);
+        recorded.or_else(|error| if replaces_files { Err(error) } else { Ok(()) })
     }
 }
 
@@ -544,17 +593,23 @@ fn process_one<E: MediaEncoder + ?Sized, V: BatchEvents>(
         }
     };
 
-    let (outcome, temporary) = match plan {
-        ItemPlan::Encode(plan) => (
-            encode(index, plan, context, &on_progress)
-                .and_then(|original| finalize_output(plan, original, context)),
-            Some(&plan.temp_output),
-        ),
-        // It deletes its own.
-        ItemPlan::Cut(plan) => (cutting::run(index, plan, context, &on_progress), None),
-    };
-    if let (Err(_), Some(temporary)) = (&outcome, temporary) {
-        let _ = fs::remove_file(temporary);
+    let recorded = context.record(index, plan.replaces_files(), None);
+    let outcome = recorded.and_then(|()| match plan {
+        ItemPlan::Encode(plan) => encode(index, plan, context, &on_progress)
+            .and_then(|original| finalize_output(index, plan, original, context))
+            .inspect_err(|_| {
+                let _ = fs::remove_file(&plan.temp_output);
+            }),
+        // It deletes its own temporary files.
+        ItemPlan::Cut(plan) => cutting::run(index, plan, context, &on_progress),
+    });
+    if outcome.as_ref().is_err_and(|error| error != CANCELLED) {
+        // It says nothing about the file. The item stays as it is, because it
+        // may be halfway.
+        if let Some(folder) = events.missing_folder(index) {
+            let _ = context.missing_folder.set(folder);
+            return;
+        }
     }
 
     let status = update_item(job, index, |item| match outcome {
@@ -693,7 +748,8 @@ pub(super) enum ItemOutcome {
 
 /// Verifies the temp file, applies the savings rules, then puts it in place.
 /// The original is only removed once the replacement is proven good.
-fn finalize_output<E: MediaEncoder + ?Sized, V>(
+fn finalize_output<E: MediaEncoder + ?Sized, V: BatchEvents>(
+    index: usize,
     plan: &EncodePlan,
     original: Fingerprint,
     context: &ProcessContext<'_, E, V>,
@@ -747,7 +803,14 @@ fn finalize_output<E: MediaEncoder + ?Sized, V>(
     }
 
     // Before anyone else can reach it.
-    let converted_file = Fingerprint::of(&plan.temp_output).ok();
+    let converted_file = Fingerprint::of(&plan.temp_output)
+        .map_err(|error| format!("Converted file missing: {error}"))?;
+    let result = Publication {
+        temporary: plan.temp_output.clone(),
+        wanted: plan.final_output.clone(),
+        file: converted_file,
+    };
+    context.record(index, plan.replaces_files(), Some(result))?;
     if !plan.replace_original {
         let published = if plan.overwritten_target.is_some() {
             fs::rename(&plan.temp_output, &plan.final_output).map(|()| plan.final_output.clone())
@@ -872,7 +935,7 @@ fn finalize_output<E: MediaEncoder + ?Sized, V>(
         .map(|(target, backup)| replacement(&backup, target, &output));
     let replacements = of_the_original.into_iter().chain(of_the_target);
     context.add_replacements(replacements.map(|done| BatchReplacement {
-        converted_file,
+        converted_file: Some(converted_file),
         ..done
     }));
 
@@ -893,26 +956,43 @@ pub(super) fn replacement(backup: &Path, original: &Path, converted: &Path) -> B
     }
 }
 
-/// How a file that was being replaced when the app died goes on.
+/// How a file that was not done when the app died goes on.
 pub enum Interrupted {
     /// The original is where it was.
     StartOver,
     /// The converted file is in its place. Converting that one would lose
     /// quality, and the way back to the original.
-    Finished(Vec<BatchReplacement>),
+    Finished {
+        output: PathBuf,
+        replacements: Vec<BatchReplacement>,
+    },
     /// Neither. Nothing was touched.
     SourceChanged,
 }
 
-/// Undoes, or takes as done, what [`finalize_output`] left halfway.
-/// `size_before` is all that 0.2.0 wrote down about the original.
-pub fn take_up_again(plan: &EncodePlan, size_before: u64) -> Interrupted {
+/// Undoes, or takes as done, what [`finalize_output`] left halfway. The
+/// original never stays hidden, whether there is a backup or not.
+///
+/// 0.2.0 did not write down which items it was working on, nor `result`, and
+/// all it said about the original is `size_before`.
+pub fn take_up_again(
+    plan: &EncodePlan,
+    size_before: u64,
+    result: Option<&Publication>,
+) -> Interrupted {
     let is_original = |path: &Path| match plan.input_file {
         Some(file) => file.matches(path),
         None => fs::metadata(path).is_ok_and(|file| file.len() == size_before),
     };
     let is_old_target = |path: &Path| plan.overwritten_file.is_some_and(|file| file.matches(path));
-    if !plan.replace_original || is_original(&plan.input) {
+    let published = result.and_then(Publication::find);
+    if !plan.replace_original {
+        return published.map_or(Interrupted::StartOver, |output| Interrupted::Finished {
+            output,
+            replacements: Vec::new(),
+        });
+    }
+    if is_original(&plan.input) {
         return Interrupted::StartOver;
     }
 
@@ -921,27 +1001,45 @@ pub fn take_up_again(plan: &EncodePlan, size_before: u64) -> Interrupted {
     let is_in_place = plan.final_output.is_file()
         && !is_old_target(&plan.final_output)
         && !plan.temp_output.exists();
-    if is_in_place {
-        let Some(backup) = find_backup(&plan.input, is_original) else {
+    if published.is_some() || is_in_place {
+        let backup = keep_original(&plan.input, is_original);
+        // It is only hidden in the middle of a replacement.
+        let target = plan.overwritten_target.as_ref();
+        let is_target_hidden =
+            || target.is_some_and(|target| find_displaced(target, is_old_target).is_some());
+        if backup.is_none() && published.is_none() && !is_target_hidden() {
             return Interrupted::SourceChanged;
-        };
-        // `converted_file` stays unknown: the result may have ended under
-        // another name, and undo must not delete a file that is not ours.
+        }
         let of_the_target = plan.overwritten_target.as_ref().and_then(|target| {
-            find_backup(target, is_old_target).map(|backup| replacement(&backup, target, target))
+            let backup = keep_original(target, is_old_target);
+            // 0.2.0 did not say what that file was like, but it always made a
+            // backup of it a moment before.
+            let newest = || newest_backup(target).filter(|_| plan.overwritten_file.is_none());
+            Some((backup.or_else(newest)?, target))
         });
-        let of_the_original = replacement(&backup, &plan.input, &plan.final_output);
-        return Interrupted::Finished(
-            std::iter::once(of_the_original)
-                .chain(of_the_target)
-                .collect(),
-        );
+        // Otherwise it stays unknown: the result may have ended under another
+        // name, and undo must not delete a file that is not ours.
+        let converted_file = published.as_ref().and(result).map(|result| result.file);
+        let output = published.unwrap_or_else(|| plan.final_output.clone());
+        let replaced = backup.map(|backup| (backup, &plan.input));
+        let replacements = replaced
+            .into_iter()
+            .chain(of_the_target)
+            .map(|(backup, original)| BatchReplacement {
+                converted_file,
+                ..replacement(&backup, original, &output)
+            })
+            .collect();
+        return Interrupted::Finished {
+            output,
+            replacements,
+        };
     }
 
-    put_back(&plan.input, is_original);
     if let Some(target) = &plan.overwritten_target {
         put_back(target, is_old_target);
     }
+    put_back(&plan.input, is_original);
     if is_original(&plan.input) {
         Interrupted::StartOver
     } else {
@@ -949,36 +1047,92 @@ pub fn take_up_again(plan: &EncodePlan, size_before: u64) -> Interrupted {
     }
 }
 
-/// Never on top of another file: beside it, if the name was taken.
-fn put_back(original: &Path, is_it: impl Fn(&Path) -> bool) {
-    let displaced = find_displaced(original, &is_it);
-    if let Some(copy) = displaced.or_else(|| find_backup(original, &is_it)) {
-        if let Err(error) = move_to_name(&copy, original) {
-            eprintln!(
-                "[QMO][batch] Could not put {} back: {error}",
-                original.display()
-            );
+/// The way back to an original whose place is taken by the result. If it was
+/// still hidden and has no backup, it becomes one.
+fn keep_original(original: &Path, is_it: impl Fn(&Path) -> bool) -> Option<PathBuf> {
+    let backup = find_backup(original, &is_it);
+    let Some(displaced) = find_displaced(original, &is_it) else {
+        return backup;
+    };
+    let same =
+        |backup: &PathBuf| Fingerprint::of(&displaced).is_ok_and(|file| file.matches(backup));
+    if let Some(backup) = backup.filter(same) {
+        let _ = remove_file(&displaced);
+        return Some(backup);
+    }
+    let place = backup_path_for(original);
+    let kept = place
+        .parent()
+        .map_or(Ok(()), fs::create_dir_all)
+        .and_then(|()| rename_new(&displaced, &place));
+    match kept {
+        Ok(()) => Some(place),
+        Err(_) => {
+            // At least where it can be seen.
+            return_to(&displaced, original);
+            None
         }
     }
 }
 
+/// Never on top of another file: beside it, if the name was taken.
+fn put_back(original: &Path, is_it: impl Fn(&Path) -> bool) {
+    let displaced = find_displaced(original, &is_it);
+    // A backup can belong to an earlier job.
+    let backup = || find_backup(original, &is_it).filter(|_| !original.exists());
+    if let Some(copy) = displaced.or_else(backup) {
+        return_to(&copy, original);
+    }
+}
+
+fn return_to(copy: &Path, original: &Path) {
+    if let Err(error) = move_to_name(copy, original) {
+        eprintln!(
+            "[QMO][batch] Could not put {} back: {error}",
+            original.display()
+        );
+    }
+}
+
+/// Only its own replacement hides a file under its name, so it is that one
+/// even if nothing else is known about it.
 fn find_displaced(original: &Path, is_it: impl Fn(&Path) -> bool) -> Option<PathBuf> {
-    find_file(original.parent()?, |name, path| {
-        let rest = name
-            .strip_prefix(DISPLACED_PREFIX)
-            .and_then(|rest| rest.get(STAMP_LENGTH..)?.strip_prefix('-'));
-        rest.is_some_and(|rest| is_named_after(&stem_of(Path::new(rest)), path, original))
-            && is_it(path)
+    let folder = original.parent()?;
+    let stem = |name: &str| {
+        let rest = name.strip_prefix(DISPLACED_PREFIX)?.get(STAMP_LENGTH..)?;
+        Some(stem_of(Path::new(rest.strip_prefix('-')?)))
+    };
+    let known = find_file(folder, |name, path| {
+        stem(name).is_some_and(|stem| is_named_after(&stem, path, original)) && is_it(path)
+    });
+    known.or_else(|| {
+        find_file(folder, |name, path| {
+            stem(name).is_some_and(|stem| stem == stem_of(original))
+                && path.extension() == original.extension()
+        })
     })
 }
 
 fn find_backup(original: &Path, is_it: impl Fn(&Path) -> bool) -> Option<PathBuf> {
     find_file(backup_path_for(original).parent()?, |_, path| {
-        let stem = stem_of(path);
-        let end = stem.len().checked_sub(STAMP_LENGTH + 1);
-        let stem = end.and_then(|end| stem.get(..end));
-        stem.is_some_and(|stem| is_named_after(stem, path, original)) && is_it(path)
+        is_backup_of(path, original) && is_it(path)
     })
+}
+
+fn newest_backup(original: &Path) -> Option<PathBuf> {
+    let backups = fs::read_dir(backup_path_for(original).parent()?).ok()?;
+    backups
+        .filter_map(|entry| Some(entry.ok()?.path()))
+        .filter(|path| is_backup_of(path, original))
+        // Their names only differ in the date.
+        .max()
+}
+
+fn is_backup_of(path: &Path, original: &Path) -> bool {
+    let stem = stem_of(path);
+    let end = stem.len().checked_sub(STAMP_LENGTH + 1);
+    let stem = end.and_then(|end| stem.get(..end));
+    stem.is_some_and(|stem| is_named_after(stem, path, original))
 }
 
 /// `stem` is what the name of `copy` says about its original. Very long ones
@@ -1084,10 +1238,7 @@ fn apply_terminal_state(job: &Mutex<BatchJobStatus>, status: &BatchItemStatus) {
     }
 }
 
-fn recalculate_terminal_state(job: &Mutex<BatchJobStatus>) {
-    let Ok(mut guard) = job.lock() else {
-        return;
-    };
+fn recalculate_terminal_state(guard: &mut BatchJobStatus) {
     let mut done = 0;
     let mut failed = 0;
     let mut skipped = 0;
@@ -1140,7 +1291,12 @@ pub fn fail_job<V: BatchEvents>(job: &Mutex<BatchJobStatus>, reason: &str, event
     });
 }
 
-/// `unfinished` decides what becomes of the items that did not get to the end.
+/// Ends a job that was discarded while it waited for its disk.
+pub fn cancel_rest(job: &mut BatchJobStatus) {
+    recalculate_terminal_state(job);
+    end(job, true, |item| item.state = BatchItemState::Cancelled);
+}
+
 fn close<V: BatchEvents>(
     job: &Mutex<BatchJobStatus>,
     cancelled: bool,
@@ -1149,33 +1305,43 @@ fn close<V: BatchEvents>(
 ) {
     let snapshot = {
         let mut guard = job.lock().unwrap_or_else(PoisonError::into_inner);
-        guard.running = false;
-        guard.queued = false;
-        guard.cancelled = cancelled;
-        guard.speed = None;
-        guard.seconds_left = None;
-        guard.finished_at = Some(chrono::Local::now().to_rfc3339());
-        for item in guard.items.iter_mut().filter(|item| {
-            matches!(
-                item.state,
-                BatchItemState::Pending | BatchItemState::Running
-            )
-        }) {
-            unfinished(item);
-        }
-        guard.failed = guard
-            .items
-            .iter()
-            .filter(|item| item.state == BatchItemState::Failed)
-            .count();
-        if !cancelled {
-            guard.progress = 1.0;
-        }
+        end(&mut guard, cancelled, unfinished);
         guard.clone()
     };
 
     events.progress(&snapshot.summary());
     events.done(&snapshot);
+}
+
+/// `unfinished` decides what becomes of the items that did not get to the end.
+fn end(job: &mut BatchJobStatus, cancelled: bool, unfinished: impl Fn(&mut BatchItemStatus)) {
+    job.running = false;
+    job.queued = false;
+    job.cancelled = cancelled;
+    job.speed = None;
+    job.seconds_left = None;
+    job.finished_at = Some(chrono::Local::now().to_rfc3339());
+    for item in job.items.iter_mut().filter(|item| !item.state.is_over()) {
+        unfinished(item);
+    }
+    let failed = |item: &&BatchItemStatus| item.state == BatchItemState::Failed;
+    job.failed = job.items.iter().filter(failed).count();
+    if !cancelled {
+        job.progress = 1.0;
+    }
+}
+
+fn wait_for_folder<V: BatchEvents>(job: &Mutex<BatchJobStatus>, folder: &Path, events: &V) {
+    let snapshot = {
+        let mut guard = job.lock().unwrap_or_else(PoisonError::into_inner);
+        guard.queued = true;
+        guard.waiting_for = Some(folder.to_string_lossy().into_owned());
+        guard.speed = None;
+        guard.seconds_left = None;
+        guard.clone()
+    };
+    events.waiting(&snapshot);
+    events.progress(&snapshot.summary());
 }
 
 pub fn new_job_status(
@@ -1208,6 +1374,7 @@ pub fn new_job_status(
         finalized: false,
         workspace_id: None,
         workspace_root: None,
+        waiting_for: None,
     }
 }
 

@@ -13,6 +13,7 @@ pub mod ffmpeg_args;
 mod ffmpeg_smoke;
 mod pace;
 pub mod queue;
+pub mod reach;
 pub mod report;
 pub mod runner;
 pub mod video_backend;
@@ -295,6 +296,12 @@ pub enum BatchItemState {
     Cancelled,
 }
 
+impl BatchItemState {
+    pub fn is_over(self) -> bool {
+        !matches!(self, Self::Pending | Self::Running)
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BatchItemStatus {
     pub id: String,
@@ -408,6 +415,11 @@ pub struct BatchJobStatus {
     /// is recorded.
     #[serde(default)]
     pub workspace_root: Option<String>,
+    /// A folder that is not there. The job goes on with `retry_batch_job`, or
+    /// when the app starts and finds it. With `running` it is also `queued`;
+    /// without, it was discarded, and what it had done is recorded then.
+    #[serde(default)]
+    pub waiting_for: Option<String>,
 }
 
 impl BatchJobStatus {
@@ -420,6 +432,7 @@ impl BatchJobStatus {
             progress: self.progress,
             speed: self.speed,
             seconds_left: self.seconds_left,
+            waiting_for: self.waiting_for.clone(),
             cancelled: self.cancelled,
             total: self.total,
             done: self.done,
@@ -439,6 +452,7 @@ pub struct BatchProgressSummary {
     pub progress: f32,
     pub speed: Option<f32>,
     pub seconds_left: Option<u64>,
+    pub waiting_for: Option<String>,
     pub cancelled: bool,
     pub total: usize,
     pub done: usize,

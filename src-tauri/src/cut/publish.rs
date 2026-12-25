@@ -1,7 +1,7 @@
 //! Temporary files of a cut and the moment they get their final names.
 
 use super::container::Container;
-use super::files::{is_in_use, move_to_free_name, numbered_names, Fingerprint};
+use super::files::{is_in_use, move_to_free_name, numbered_names, Fingerprint, Publication};
 use super::note::TrimNote;
 use super::{CutDestination, CutError, CutOutput, CutReport, CutRequest, CutWarning, KeepRange};
 use crate::fs_util::{apply_timestamps, read_timestamps, rename_new, TimestampSnapshot};
@@ -140,14 +140,20 @@ impl PreparedCut {
             precision: super::CutPrecision::Keyframe,
             destination: CutDestination::ReplaceOriginal { confirmed: true },
         };
-        Self::fake(&request, content, extension, backup_dir)
+        Self::fake(&request, content, extension, backup_dir, "")
     }
 
     /// Any cut with a single result that did not go through ffmpeg.
     #[cfg(test)]
-    pub fn fake(request: &CutRequest, content: &[u8], extension: &str, backup_dir: &Path) -> Self {
+    pub fn fake(
+        request: &CutRequest,
+        content: &[u8],
+        extension: &str,
+        backup_dir: &Path,
+        temp_tag: &str,
+    ) -> Self {
         let source = Path::new(&request.source);
-        let mut space = Workspace::new(source.parent().unwrap().to_path_buf(), "");
+        let mut space = Workspace::new(source.parent().unwrap().to_path_buf(), temp_tag);
         let result = space.temporary(extension);
         fs::write(&result, content).unwrap();
         let container = if extension == "mkv" {
@@ -167,17 +173,39 @@ impl PreparedCut {
         )
     }
 
-    /// Only renames, so it is quick enough to run with the app state locked.
-    pub fn publish(self) -> Result<CutReport, CutError> {
-        if !self.original.matches(&self.source) {
-            return Err(CutError::SourceChanged);
-        }
+    /// Leaves the result as it will be when it is published, so that whoever
+    /// has to recognise it afterwards can write down how. Of a cut with a
+    /// single result.
+    pub fn seal(&self) -> Result<Publication, CutError> {
+        self.date_results()?;
+        let temporary = &self.results[0];
+        let wanted = match self.destination {
+            CutDestination::ReplaceOriginal { .. } => self.names_in_place().next(),
+            _ => numbered_names(self.space.folder(), &self.stem(0), self.extension()).next(),
+        };
+        Ok(Publication {
+            temporary: temporary.clone(),
+            wanted: wanted.unwrap_or_default(),
+            file: Fingerprint::of(temporary)?,
+        })
+    }
+
+    fn date_results(&self) -> Result<(), CutError> {
         let dates = Dates::of(&self.source)?;
         for result in &self.results {
             // Best effort: the files are good. Done before they get their
             // names, so that they do not change any more afterwards.
             let _ = dates.apply(result);
         }
+        Ok(())
+    }
+
+    /// Only renames, so it is quick enough to run with the app state locked.
+    pub fn publish(self) -> Result<CutReport, CutError> {
+        if !self.original.matches(&self.source) {
+            return Err(CutError::SourceChanged);
+        }
+        self.date_results()?;
         let (outputs, backup, note) = match self.destination {
             CutDestination::ReplaceOriginal { .. } => {
                 let replaced = self.replace_original()?;

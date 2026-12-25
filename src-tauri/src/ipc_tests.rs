@@ -176,6 +176,8 @@ fn commands_that_touch_disk_or_spawn_processes_leave_the_main_thread() {
         ),
         ("get_state", json!({})),
         ("list_queue_items", json!({})),
+        ("cancel_batch_job", json!({ "jobId": "none" })),
+        ("retry_batch_job", json!({ "jobId": "none" })),
         ("set_armed_folder", json!({ "folder": null })),
         ("toggle_favorite_folder", json!({ "folder": "trip" })),
         ("skip_current", json!({ "delta": 1 })),
@@ -441,13 +443,13 @@ fn a_batch_keeps_its_checkpoint_until_its_undo_is_saved() {
     let session = data.join("workspaces").join(id.as_str().unwrap());
     let fault = inject(&session.join("session.json"), Fault::Fails);
     finalize("first").unwrap_err();
-    assert!(!store.load()[0].job.finalized);
+    assert!(!store.load(&Default::default())[0].job.finalized);
     let jobs = app.call("list_jobs", json!({})).result.unwrap();
     assert_eq!(jobs[0]["finalized"], false);
     drop(fault);
 
     assert_eq!(finalize("first").unwrap()["notice"], Value::Null);
-    assert!(store.load().is_empty());
+    assert!(store.load(&Default::default()).is_empty());
     let opened = app.call("open_workspace", json!({ "id": id }));
     opened.result.unwrap();
     let state = app.app.state::<SharedState>();
@@ -457,6 +459,6 @@ fn a_batch_keeps_its_checkpoint_until_its_undo_is_saved() {
     let notice = finalize("second").unwrap()["notice"].clone();
     assert_eq!(notice["key"], "storage.batchNotUndoable");
     assert_eq!(notice["args"]["path"], album.to_string_lossy().as_ref());
-    assert!(store.load().is_empty());
+    assert!(store.load(&Default::default()).is_empty());
     assert_eq!(state.lock().unwrap().undo_stack.len(), 1);
 }

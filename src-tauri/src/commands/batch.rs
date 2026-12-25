@@ -1,14 +1,14 @@
 use super::{blocking, with_state};
 use crate::batch::desktop;
 use crate::batch::runner::FfmpegEncoder;
-use crate::batch::{BatchEstimate, BatchJobStatus, BatchPreset, BatchSettings, JobQueue};
+use crate::batch::{BatchEstimate, BatchJobStatus, BatchPreset, BatchSettings};
 use crate::capabilities::CapabilityStore;
 use crate::cut::CutRequest;
 use crate::media::{IMAGE_EXTENSIONS, VIDEO_EXTENSIONS};
 use crate::models::MediaItem;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
-use tauri::{AppHandle, Manager, Runtime, State};
+use tauri::{AppHandle, Manager, Runtime};
 
 /// Metadata for files picked outside the open album.
 #[tauri::command]
@@ -143,10 +143,28 @@ pub async fn start_cut_job<R: Runtime>(
     .await
 }
 
-/// Works for any job, also for one that is still waiting. The rest go on.
+/// Works for any job, also for one that is still waiting. The rest go on. One
+/// that waits for its disk is over too, but what it had already done may only
+/// be recorded when the disk is back.
 #[tauri::command]
-pub fn cancel_batch_job(jobs: State<'_, JobQueue>, job_id: String) -> Result<(), String> {
-    jobs.cancel(&job_id)
+pub async fn cancel_batch_job<R: Runtime>(app: AppHandle<R>, job_id: String) -> Result<(), String> {
+    blocking(&app, "cancel_batch_job", move |app| {
+        desktop::cancel_job(app, &job_id)
+    })
+    .await
+}
+
+/// For a job with `waiting_for`. `jobs.folderAway` means that the folder is
+/// still not there, and that nothing changed.
+#[tauri::command]
+pub async fn retry_batch_job<R: Runtime>(
+    app: AppHandle<R>,
+    job_id: String,
+) -> Result<BatchJobStatus, String> {
+    blocking(&app, "retry_batch_job", move |app| {
+        desktop::retry_job(app, &job_id)
+    })
+    .await
 }
 
 /// Applies a finished job to the workspace it was started in. Safe to call

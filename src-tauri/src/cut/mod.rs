@@ -18,7 +18,7 @@ mod ranges;
 mod space;
 mod verify;
 
-pub use files::{move_to_free_name, names_beside, set_aside, Fingerprint};
+pub use files::{move_to_free_name, names_beside, set_aside, Fingerprint, Publication};
 pub use note::{TrimNote, TrimStage};
 pub use publish::PreparedCut;
 

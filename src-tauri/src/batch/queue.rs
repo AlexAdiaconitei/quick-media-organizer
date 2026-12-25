@@ -37,6 +37,11 @@ impl Job {
         self.status.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// For its disk: see [`BatchJobStatus::waiting_for`].
+    pub fn is_waiting(&self) -> bool {
+        self.status().waiting_for.is_some()
+    }
+
     pub fn snapshot(&self) -> BatchJobStatus {
         self.status().clone()
     }
@@ -59,12 +64,15 @@ pub struct JobQueue(Arc<Mutex<Jobs>>);
 impl JobQueue {
     pub fn next_job_id(&self) -> String {
         let mut jobs = self.lock();
-        jobs.counter += 1;
-        format!(
-            "job-{}-{}",
-            chrono::Local::now().format("%Y%m%d%H%M%S"),
-            jobs.counter
-        )
+        loop {
+            jobs.counter += 1;
+            let now = chrono::Local::now().format("%Y%m%d%H%M%S");
+            let id = format!("job-{now}-{}", jobs.counter);
+            // One of the last run could have it.
+            if jobs.all.iter().all(|(other, _)| *other != id) {
+                return id;
+            }
+        }
     }
 
     /// Puts a job at the end. `work` runs it, on another thread, and must
@@ -85,6 +93,11 @@ impl JobQueue {
     pub fn add_finished(&self, job: Job) {
         let id = job.status().job_id.clone();
         self.lock().keep(id, job);
+    }
+
+    /// Before adding it again.
+    pub fn forget(&self, job_id: &str) {
+        self.lock().all.retain(|(id, _)| id != job_id);
     }
 
     fn work(&self) {
@@ -117,7 +130,11 @@ impl JobQueue {
     /// Whether a job of that workspace is waiting, running or not recorded.
     pub fn is_busy(&self, workspace: &WorkspaceId) -> bool {
         let jobs = self.list();
-        let mut unfinished = jobs.iter().filter(|job| !job.finalized);
+        // A discarded one only waits for its disk to be recorded.
+        let is_discarded = |job: &BatchJobStatus| job.waiting_for.is_some() && !job.running;
+        let mut unfinished = jobs
+            .iter()
+            .filter(|job| !job.finalized && !is_discarded(job));
         unfinished.any(|job| job.workspace_id.as_ref() == Some(workspace))
     }
 

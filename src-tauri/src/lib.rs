@@ -100,6 +100,7 @@ macro_rules! command_handler {
             $crate::commands::batch::start_batch_job,
             $crate::commands::batch::start_cut_job,
             $crate::commands::batch::cancel_batch_job,
+            $crate::commands::batch::retry_batch_job,
             $crate::commands::batch::list_jobs,
             $crate::commands::batch::finalize_batch_job,
             $crate::commands::batch::scan_folder_media,
