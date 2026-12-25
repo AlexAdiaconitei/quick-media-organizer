@@ -27,8 +27,12 @@ test("one armed folder takes a run of files until Esc", async ({ album, launch }
     await name.fill(title);
     await name.press("Enter");
     await expect.poll(() => jpgs(join(album, "trip"))).toHaveLength(index + 1);
+    // The file moves before the app has saved it, and keys are ignored until then.
+    const next = `IMG_000${index + 2}.jpg`;
+    await expect(page.locator("img.preview-media")).toHaveAttribute("alt", next);
     await expect(banner).toContainText("trip");
   }
+  expect((await jpgs(join(album, "trip"))).sort()).toEqual(["one.jpg", "two.jpg"]);
 
   await expect(name).toHaveValue("");
   await page.keyboard.press("ArrowRight");

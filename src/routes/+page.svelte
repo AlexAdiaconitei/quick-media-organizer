@@ -11,6 +11,7 @@
   import UpdateDialog from "$lib/components/UpdateDialog.svelte";
   import WorkspaceBanners from "$lib/components/WorkspaceBanners.svelte";
   import WorkspaceShortcutBar from "$lib/components/WorkspaceShortcutBar.svelte";
+  import { translate } from "$lib/i18n";
   import { appShortcuts } from "$lib/keyboard/contexts";
   import { createKeyHandler } from "$lib/keyboard/registry";
   import { App, setApp } from "$lib/state/app.svelte";
@@ -132,4 +133,5 @@
   onCancel={() => (notices.confirm = null)}
 />
 
-<Toast message={notices.message} error={notices.isError} onDismiss={notices.dismiss} />
+<!-- Errors from the backend are message keys; other text comes out as it is. -->
+<Toast message={translate(locale, notices.message)} error={notices.isError} onDismiss={notices.dismiss} />

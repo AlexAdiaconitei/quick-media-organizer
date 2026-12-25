@@ -35,8 +35,16 @@ export const workspace = {
       trimTooShort: "Trim range is too short. Move the start/end markers apart.",
       trimNothing: "Nothing to trim — the full video is selected.",
       undoUnavailable: "This action can no longer be undone.",
+      undoBlocked:
+        "Not undone, because there is another file called “{name}” in its place. Move or rename that one and try again.",
       trimInterrupted: "The video changed or was moved while it was being trimmed, so it was left as it is.",
+      undoMissing:
+        "Not undone, because “{name}” is no longer where the app left it. Put it back and try again.",
+      undoGone:
+        "This change can no longer be undone: its files were deleted or moved outside the app. You can still undo the earlier ones.",
       undoneKept: "Undone. The file that was in its place is now “{name}”.",
+      undoneKeptMany:
+        "Undone. {count} files that were in the way have a new name now, such as “{name}”.",
       trimInUse: "Another program is using this video, or it is protected. Close it there and try again.",
       trimTracksDropped: "Extra data tracks, such as sensor data, were not included.",
       trimGapKept: "A short part could not be removed without re-encoding.",
@@ -106,8 +114,16 @@ export const workspace = {
       trimTooShort: "El recorte es demasiado corto. Separa los marcadores de inicio y fin.",
       trimNothing: "No hay nada que recortar: está seleccionado el vídeo entero.",
       undoUnavailable: "Esta acción ya no se puede deshacer.",
+      undoBlocked:
+        "No se ha deshecho porque hay otro archivo llamado «{name}» en su lugar. Muévelo o cámbiale el nombre y vuelve a intentarlo.",
       trimInterrupted: "El vídeo ha cambiado o se ha movido durante el recorte, así que se ha dejado como estaba.",
+      undoMissing:
+        "No se ha deshecho, porque «{name}» ya no está donde lo dejó la app. Devuélvelo a su sitio y vuelve a intentarlo.",
+      undoGone:
+        "Este cambio ya no se puede deshacer: sus archivos se borraron o se movieron fuera de la app. Los anteriores sí se pueden deshacer.",
       undoneKept: "Deshecho. El archivo que ocupaba su lugar ahora es «{name}».",
+      undoneKeptMany:
+        "Deshecho. {count} archivos que estorbaban tienen ahora otro nombre, como «{name}».",
       trimInUse: "Otro programa está usando este vídeo, o está protegido. Ciérralo allí y vuelve a intentarlo.",
       trimTracksDropped: "No se han incluido pistas de datos adicionales, como las de sensores.",
       trimGapKept: "Una parte breve no se podía quitar sin recodificar.",

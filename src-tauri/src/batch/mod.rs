@@ -8,6 +8,8 @@ pub mod report;
 pub mod runner;
 pub mod video_backend;
 
+use crate::cut::Fingerprint;
+use crate::storage::WorkspaceId;
 use serde::{Deserialize, Serialize};
 
 pub use runner::{BatchRunner, SharedBatchState};
@@ -302,6 +304,10 @@ pub struct BatchReplacement {
     /// File written by the conversion; undo removes it when it differs from
     /// `original_path` (format changed, e.g. .heic -> .jpg).
     pub converted_path: String,
+    /// That file as it was left, so that undo only deletes it if it is still
+    /// the same one. Missing in checkpoints from 0.2.0.
+    #[serde(default)]
+    pub converted_file: Option<Fingerprint>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -324,6 +330,14 @@ pub struct BatchJobStatus {
     pub replacements: Vec<BatchReplacement>,
     #[serde(default)]
     pub finalized: bool,
+    /// The workspace that was open at the start, where it can be undone.
+    /// Missing in checkpoints from 0.2.0.
+    #[serde(default)]
+    pub workspace_id: Option<WorkspaceId>,
+    /// Where its album was then. It can be located elsewhere before the batch
+    /// is recorded.
+    #[serde(default)]
+    pub workspace_root: Option<String>,
 }
 
 impl BatchJobStatus {

@@ -1,7 +1,9 @@
+use crate::path_util::{prefixed_name, BATCH_TEMP_PREFIX};
 use filetime::FileTime;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
 
 #[derive(Debug, Clone, Copy)]
 pub struct TimestampSnapshot {
@@ -27,34 +29,167 @@ pub fn copy_file_preserve(from: &Path, to: &Path) -> io::Result<u64> {
         fs::create_dir_all(parent)?;
     }
     let copied = fs::copy(from, to)?;
-    if let Err(error) = apply_timestamps(to, &snap) {
-        let _ = fs::remove_file(to);
+    let dated = with_write_access(to, |path| apply_timestamps(path, &snap));
+    if let Err(error) = dated {
+        let _ = remove_file(to);
         return Err(error);
     }
     Ok(copied)
 }
 
-pub fn move_file_preserve(from: &Path, to: &Path) -> io::Result<()> {
-    let snap = read_timestamps(from)?;
+/// Read-only files too, which Windows refuses to delete.
+pub fn remove_file(path: &Path) -> io::Result<()> {
+    match fs::remove_file(path) {
+        Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
+            with_write_access(path, |path| fs::remove_file(path))
+        }
+        result => result,
+    }
+}
 
+/// Windows does not let anyone date or delete a read-only file. Elsewhere that
+/// depends on its folder and its owner.
+#[cfg(windows)]
+#[expect(
+    clippy::permissions_set_readonly_false,
+    reason = "it only opens a file to everyone on Unix"
+)]
+fn with_write_access(path: &Path, act: impl Fn(&Path) -> io::Result<()>) -> io::Result<()> {
+    let original = fs::metadata(path)?.permissions();
+    if !original.readonly() {
+        return act(path);
+    }
+    let mut writable = original.clone();
+    writable.set_readonly(false);
+    fs::set_permissions(path, writable)?;
+    let result = act(path);
+    if path.exists() {
+        fs::set_permissions(path, original)?;
+    }
+    result
+}
+
+#[cfg(not(windows))]
+fn with_write_access(path: &Path, act: impl Fn(&Path) -> io::Result<()>) -> io::Result<()> {
+    act(path)
+}
+
+/// Moves a file with its timestamps. Never replaces another one: if `to` is
+/// taken the error is `AlreadyExists` and nothing changes.
+pub fn move_file_preserve(from: &Path, to: &Path) -> io::Result<()> {
     if let Some(parent) = to.parent() {
         fs::create_dir_all(parent)?;
     }
+    match rename_new(from, to) {
+        Err(err) if is_cross_device(&err) => move_to_another_disk(from, to),
+        result => result,
+    }
+}
 
-    match fs::rename(from, to) {
-        Ok(()) => {
-            apply_timestamps(to, &snap)?;
-            Ok(())
+/// The copy arrives under a temporary name the queue ignores, so only a whole
+/// file ever gets the final one.
+fn move_to_another_disk(from: &Path, to: &Path) -> io::Result<()> {
+    static COUNTER: AtomicU32 = AtomicU32::new(0);
+    let prefix = format!(
+        "{BATCH_TEMP_PREFIX}move-{}-{}-",
+        std::process::id(),
+        COUNTER.fetch_add(1, Ordering::Relaxed)
+    );
+    let arriving = to.with_file_name(prefixed_name(&prefix, to));
+    if let Err(error) = copy_file_preserve(from, &arriving).and_then(|_| rename_new(&arriving, to))
+    {
+        let _ = remove_file(&arriving);
+        return Err(error);
+    }
+    remove_file(from).inspect_err(|_| {
+        let _ = remove_file(to);
+    })
+}
+
+/// A rename within a volume. `fs::rename` replaces the destination on every
+/// system. This one fails with `AlreadyExists`, and the system checks and moves
+/// in a single step.
+#[cfg(windows)]
+pub fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
+    use windows_sys::Win32::Storage::FileSystem::MoveFileExW;
+
+    let (from, to) = (wide_path(from)?, wide_path(to)?);
+    // SAFETY: both are NUL-terminated strings that outlive the call.
+    match unsafe { MoveFileExW(from.as_ptr(), to.as_ptr(), 0) } {
+        0 => Err(io::Error::last_os_error()),
+        _ => Ok(()),
+    }
+}
+
+#[cfg(not(windows))]
+pub fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
+    rename_by_linking(from, to)
+}
+
+/// A path as the Windows API takes it. Near the old limit of 260 characters
+/// it needs the `\\?\` form, which `std` also adds on its own.
+#[cfg(windows)]
+fn wide_path(path: &Path) -> io::Result<Vec<u16>> {
+    use std::ffi::OsString;
+    use std::os::windows::ffi::OsStrExt;
+    use std::path::{Component, Prefix};
+
+    const LONG: usize = 240;
+    let path = std::path::absolute(path)?;
+    let mut full = OsString::new();
+    if path.as_os_str().len() < LONG {
+        full.push(&path);
+    } else {
+        let mut parts = path.components();
+        match parts.next() {
+            Some(Component::Prefix(prefix)) => match prefix.kind() {
+                Prefix::UNC(server, share) => {
+                    full.push(r"\\?\UNC\");
+                    full.push(server);
+                    full.push(r"\");
+                    full.push(share);
+                    full.push(parts.as_path());
+                }
+                Prefix::Disk(_) => {
+                    full.push(r"\\?\");
+                    full.push(&path);
+                }
+                _ => full.push(&path),
+            },
+            _ => full.push(&path),
         }
-        Err(err) if is_cross_device(&err) => {
-            copy_file_preserve(from, to)?;
-            if let Err(remove_err) = fs::remove_file(from) {
+    }
+    let mut wide: Vec<u16> = full.encode_wide().collect();
+    if wide.contains(&0) {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    wide.push(0);
+    Ok(wide)
+}
+
+/// Unlike a rename, a hard link refuses a name that is taken.
+#[cfg(any(not(windows), test))]
+fn rename_by_linking(from: &Path, to: &Path) -> io::Result<()> {
+    match fs::hard_link(from, to) {
+        Ok(()) => fs::remove_file(from).inspect_err(|_| {
+            let _ = fs::remove_file(to);
+        }),
+        Err(error)
+            if matches!(
+                error.kind(),
+                io::ErrorKind::AlreadyExists | io::ErrorKind::NotFound
+            ) || is_cross_device(&error) =>
+        {
+            Err(error)
+        }
+        // exFAT and some network shares have no hard links: keep the name with
+        // an empty file for the instant until the rename.
+        Err(_) => {
+            fs::File::create_new(to)?;
+            fs::rename(from, to).inspect_err(|_| {
                 let _ = fs::remove_file(to);
-                return Err(remove_err);
-            }
-            Ok(())
+            })
         }
-        Err(err) => Err(err),
     }
 }
 
@@ -107,5 +242,55 @@ fn is_cross_device(err: &io::Error) -> bool {
     #[cfg(not(windows))]
     {
         matches!(err.raw_os_error(), Some(18) | Some(152))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_move_never_replaces_a_file() {
+        type Move = fn(&Path, &Path) -> io::Result<()>;
+        let ways: [Move; 3] = [move_file_preserve, rename_by_linking, move_to_another_disk];
+        for way in ways {
+            let dir = tempfile::tempdir().unwrap();
+            let (from, to) = (dir.path().join("from.jpg"), dir.path().join("to.jpg"));
+            fs::write(&from, "mine").unwrap();
+            fs::write(&to, "theirs").unwrap();
+            let error = way(&from, &to).unwrap_err();
+            assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
+            assert_eq!(fs::read_to_string(&from).unwrap(), "mine");
+            assert_eq!(fs::read_to_string(&to).unwrap(), "theirs");
+
+            fs::remove_file(&to).unwrap();
+            let before = read_timestamps(&from).unwrap().modified;
+            let mut permissions = fs::metadata(&from).unwrap().permissions();
+            permissions.set_readonly(true);
+            fs::set_permissions(&from, permissions).unwrap();
+            way(&from, &to).unwrap();
+            assert_eq!(fs::read_to_string(&to).unwrap(), "mine");
+            assert_eq!(read_timestamps(&to).unwrap().modified, before);
+            assert!(fs::metadata(&to).unwrap().permissions().readonly());
+            assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+        }
+    }
+
+    #[test]
+    fn files_deep_inside_long_paths_are_moved() {
+        let dir = tempfile::tempdir().unwrap();
+        let deep = dir.path().join("a".repeat(120)).join("b".repeat(120));
+        fs::create_dir_all(&deep).unwrap();
+        fs::write(deep.join("a.jpg"), "photo").unwrap();
+        move_file_preserve(&deep.join("a.jpg"), &deep.join("_deleted/a.jpg")).unwrap();
+        assert_eq!(fs::read(deep.join("_deleted/a.jpg")).unwrap(), b"photo");
+
+        // The administrative share is not available everywhere.
+        let text = deep.to_string_lossy().replacen(':', "$", 1);
+        let share = Path::new(r"\\localhost").join(text);
+        if cfg!(windows) && share.is_dir() {
+            move_file_preserve(&share.join("_deleted/a.jpg"), &share.join("b.jpg")).unwrap();
+            assert!(deep.join("b.jpg").is_file());
+        }
     }
 }

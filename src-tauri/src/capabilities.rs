@@ -139,7 +139,7 @@ fn write(file: &Path, answer: &Remembered) -> Result<(), String> {
         fs::create_dir_all(parent).map_err(|error| error.to_string())?;
     }
     let content = serde_json::to_string_pretty(answer).map_err(|error| error.to_string())?;
-    crate::session::write_atomically(file, &content)
+    crate::storage::json::write_atomically(file, content.as_bytes())
 }
 
 #[cfg(test)]
