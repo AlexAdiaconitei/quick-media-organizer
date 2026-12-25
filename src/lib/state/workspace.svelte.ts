@@ -1,3 +1,5 @@
+import { tick } from "svelte";
+
 import { invokeLogged, reportError } from "../errorReporter";
 import { format, t, translate } from "../i18n";
 import { modLabel } from "../shortcuts";
@@ -67,6 +69,8 @@ export class Workspace {
   /// Settles when the last call that replaces `data` has been answered.
   #lastTurn: Promise<unknown> = Promise.resolve();
   #skipsInFlight = 0;
+  /// A folder has been asked for since the app started.
+  #opened = false;
 
   constructor(preferences: Preferences, notices: Notices, jobs: Jobs) {
     this.#preferences = preferences;
@@ -74,11 +78,33 @@ export class Workspace {
     this.#jobs = jobs;
   }
 
+  /// Ready to type the next name, unless a dialog is open: what is being typed
+  /// there would end up in the name of the file.
   focusRename() {
-    queueMicrotask(() => this.renameInput?.focus());
+    // After drawing, so that a dialog that has just closed does not count.
+    void tick().then(() => {
+      if (this.renameInput && !document.querySelector('[aria-modal="true"]')) {
+        this.renameInput.focus();
+      }
+    });
+  }
+
+  /// Opens the folder of the last time, unless the user was quicker and has
+  /// already asked for one.
+  async resume(path: string) {
+    if (this.#opened) return;
+    this.#notices.show(t(this.#preferences.locale, "resumingFolder"));
+    await this.open(path);
+  }
+
+  /// What the backend had when the app started. A folder asked for before the
+  /// answer arrives is newer.
+  start(state: FrontendState) {
+    if (!this.#opened) this.data = state;
   }
 
   async open(path: string) {
+    this.#opened = true;
     const state = await this.#inTurn(async () => {
       this.data = await invokeLogged<FrontendState>("open_folder", { path });
       return this.data;
