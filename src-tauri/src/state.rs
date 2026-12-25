@@ -1,6 +1,7 @@
-use crate::batch::{BatchJobStatus, BatchReplacement};
+use crate::batch::{BatchItemState, BatchItemStatus, BatchJobStatus, BatchReplacement};
 use crate::cut::{CutReport, CutWarning, Fingerprint};
 use crate::details::{AlbumDetails, KnownDetails, Reading};
+use crate::file_locks::{FileInUse, FileLocks};
 use crate::fs_util::execute_moves;
 use crate::media::{
     build_media_item_from_paths, read_album, refresh_item_size, sort_items, Album, Scope,
@@ -17,8 +18,8 @@ use crate::rename::{
 };
 use crate::storage::json::SCHEMA_VERSION;
 use crate::storage::{
-    rebase, same_path, Folder, Identity, Match, Snapshot, Storage, Workspace, WorkspaceId,
-    WorkspaceSummary, UNAVAILABLE,
+    is_inside, rebase, same_path, Folder, Identity, Match, Snapshot, Storage, Workspace,
+    WorkspaceId, WorkspaceSummary, UNAVAILABLE,
 };
 use crate::undo::{are_all_gone, pending, restore, InTheWay, RestoreError, Written};
 use crate::workspaces::Request;
@@ -30,6 +31,9 @@ use std::time::Duration;
 const MAX_UNDO: usize = 100;
 
 pub struct AppState {
+    /// Every action claims the files it is going to touch. The same ones for
+    /// every workspace: a job goes on after its own is closed.
+    pub locks: FileLocks,
     pub storage: Arc<Storage>,
     pub workspace_id: Option<WorkspaceId>,
     /// Goes up with every request to open or close, so that a slow one cannot
@@ -87,6 +91,7 @@ impl AppState {
         details: Arc<AlbumDetails>,
     ) -> Self {
         Self {
+            locks: FileLocks::default(),
             storage,
             workspace_id: None,
             open_requests: 0,
@@ -226,6 +231,7 @@ impl AppState {
 
     /// Replaces what is open. The caller has saved it first.
     pub(crate) fn replace_with(&mut self, mut next: Self) {
+        next.locks = self.locks.clone();
         next.app_settings = std::mem::take(&mut self.app_settings);
         next.open_requests = self.open_requests;
         next.opening = self.opening.take();
@@ -460,6 +466,10 @@ impl AppState {
             .cloned()
             .ok_or("No media item selected")?;
 
+        if let Some(used) = self.locks.first_in_use(&item.paths) {
+            return Ok(self.in_use(&used));
+        }
+
         let old_index = self.current_index;
         let sources: Vec<PathBuf> = item.paths.iter().map(PathBuf::from).collect();
         let extensions = extensions_for_paths(&sources);
@@ -472,6 +482,10 @@ impl AppState {
         )
         .ok_or("Invalid name")?;
 
+        let _claim = match self.claim_moves(&sources, &dest_names, &folder) {
+            Ok(claim) => claim,
+            Err(used) => return Ok(self.in_use(&used)),
+        };
         let completed = execute_moves(&sources, &dest_names, &folder)?;
         self.mark_item_processed(&item);
         let new_paths: Vec<String> = completed
@@ -509,11 +523,19 @@ impl AppState {
             .cloned()
             .ok_or("No media item selected")?;
 
+        if let Some(used) = self.locks.first_in_use(&item.paths) {
+            return Ok(self.in_use(&used));
+        }
+
         let deleted_dir = folder.join("_deleted");
         std::fs::create_dir_all(&deleted_dir).map_err(|e| e.to_string())?;
 
         let sources: Vec<PathBuf> = item.paths.iter().map(PathBuf::from).collect();
         let dest_names = resolve_group_trash_names(&deleted_dir, &sources);
+        let _claim = match self.claim_moves(&sources, &dest_names, &deleted_dir) {
+            Ok(claim) => claim,
+            Err(used) => return Ok(self.in_use(&used)),
+        };
         let completed = execute_moves(&sources, &dest_names, &deleted_dir)?;
         self.mark_item_processed(&item);
         let undo_moves = completed
@@ -545,12 +567,14 @@ impl AppState {
             .ok_or("Choose a folder first")?;
         let rel = validate_rel_folder(&root, &rel)?;
         let dest_dir = resolve_dest_dir(&root, &rel)?;
-        std::fs::create_dir_all(&dest_dir).map_err(|e| e.to_string())?;
 
         let item = self
             .current_item()
             .cloned()
             .ok_or("No media item selected")?;
+        if let Some(used) = self.locks.first_in_use(&item.paths) {
+            return Ok(self.in_use(&used));
+        }
 
         let sources: Vec<PathBuf> = item.paths.iter().map(PathBuf::from).collect();
         let extensions = extensions_for_paths(&sources);
@@ -573,6 +597,10 @@ impl AppState {
             resolve_group_original_names(&dest_dir, &sources)
         };
 
+        let _claim = match self.claim_moves(&sources, &dest_names, &dest_dir) {
+            Ok(claim) => claim,
+            Err(used) => return Ok(self.in_use(&used)),
+        };
         let completed = execute_moves(&sources, &dest_names, &dest_dir)?;
         self.mark_item_processed(&item);
         let undo_moves = completed
@@ -699,6 +727,18 @@ impl AppState {
                 self.undo_stack.pop();
                 return Ok(self.fail("action.undoUnavailable"));
             }
+        };
+
+        let mut touched: Vec<&String> = moves
+            .iter()
+            .flat_map(|pair| [&pair.from, &pair.to])
+            .collect();
+        if let UndoAction::ConvertMedia { remove_paths, .. } = &action {
+            touched.extend(remove_paths);
+        }
+        let _claim = match self.locks.claim(&[], &touched) {
+            Ok(claim) => claim,
+            Err(used) => return Ok(self.in_use(&used)),
         };
 
         let written = written_by(&action);
@@ -839,49 +879,25 @@ impl AppState {
         self.items.clone()
     }
 
-    /// Registers an in-place batch conversion so it can be undone, and rebuilds
-    /// the queue (names and extensions may have changed).
-    pub fn apply_batch_replacements(
-        &mut self,
-        replacements: &[BatchReplacement],
-    ) -> Result<usize, String> {
-        if replacements.is_empty() {
-            if let Some(item) = self.items.get_mut(self.current_index) {
-                refresh_item_size(item);
-            }
-            return Ok(0);
-        }
-
-        if has_conversion(&self.undo_stack, replacements) {
-            let originals: Vec<String> = replacements
-                .iter()
-                .map(|replaced| replaced.original_path.clone())
-                .collect();
-            self.rescan_preserving_position(&originals);
-            self.save();
-            return Ok(0);
-        }
-        self.push_undo(conversion(replacements));
-        self.rescan_where_it_is();
-        self.save();
-        Ok(replacements.len())
-    }
-
-    /// Leaves a finished batch undoable from the workspace it was started in,
-    /// open or not. `false` if there is none to keep it: the user has to be
+    /// Takes in what a finished job did, in the workspace it was started in,
+    /// open or not: replaced originals can be undone from there. New files also
+    /// join the open queue, without moving it from where it is.
+    ///
+    /// `false` if there is no workspace to keep the undo: the user has to be
     /// told, because only the backups are left. After an error nothing may be
     /// taken for finished; doing it again is safe, even once it was undone.
     pub fn record_batch(&mut self, job: &BatchJobStatus) -> Result<bool, String> {
-        if job.replacements.is_empty() {
-            self.apply_batch_replacements(&[])?;
+        let mut job = job.clone();
+        if job.replacements.is_empty() && !job.replaces_originals {
+            self.take_in(&job, &[]);
             self.storage.flush()?;
             return Ok(true);
         }
         let mut registered = self.storage.workspaces()?.into_iter();
         let owner = registered.find(|entry| Some(&entry.id) == job.workspace_id.as_ref());
         let Some(owner) = owner else {
-            self.rescan_where_it_is();
-            return Ok(false);
+            self.take_in(&job, &renames(&job));
+            return Ok(job.replacements.is_empty());
         };
 
         let is_open = self.workspace_id.as_ref() == Some(&owner.id);
@@ -889,36 +905,76 @@ impl AppState {
             Some(folder) if is_open => folder.clone(),
             _ => PathBuf::from(&owner.path),
         };
-        let mut replacements = job.replacements.clone();
-        if let Some(old_root) = &job.workspace_root {
-            for replaced in &mut replacements {
-                for path in [
-                    &mut replaced.backup_path,
-                    &mut replaced.original_path,
-                    &mut replaced.converted_path,
-                ] {
-                    *path = rebase(old_root, &root, path);
-                }
+        if let Some(old_root) = job.workspace_root.take() {
+            for path in paths_of(&mut job) {
+                *path = rebase(&old_root, &root, path);
             }
         }
+        let renamed = renames(&job);
+        let replacements = &job.replacements;
         let backups = replacements.iter().map(|item| item.backup_path.as_str());
-        if is_present(&owner) && are_all_gone(&root, backups) {
-            // Already undone, or the user deleted them.
-            self.rescan_where_it_is();
-        } else if is_open {
-            self.apply_batch_replacements(&replacements)?;
-        } else {
+        // Already undone, or the user deleted them.
+        let is_over =
+            !replacements.is_empty() && is_present(&owner) && are_all_gone(&root, backups);
+        if !is_over && is_open {
+            if !replacements.is_empty() && !has_conversion(&self.undo_stack, replacements) {
+                self.push_undo(conversion(replacements));
+            }
+        } else if !is_over && !(replacements.is_empty() && renamed.is_empty()) {
             self.storage.change_session(&owner.id, |session| {
-                if !has_conversion(&session.undo_stack, &replacements) {
-                    push_capped(&mut session.undo_stack, conversion(&replacements));
+                if !replacements.is_empty() && !has_conversion(&session.undo_stack, replacements) {
+                    push_capped(&mut session.undo_stack, conversion(replacements));
                 }
+                follow_renames(session, &renamed);
             })?;
-            // The open queue can show some of those files too.
-            self.rescan_where_it_is();
         }
+        // The open queue can show some of those files too.
+        self.take_in(&job, &renamed);
         // Saving is retried on its own, but here it has to have worked.
         self.storage.flush()?;
         Ok(true)
+    }
+
+    /// Shows in the open queue the files that `job` wrote. `renamed` are the
+    /// ones it left under another name.
+    fn take_in(&mut self, job: &BatchJobStatus, renamed: &[(String, String)]) {
+        let is_here = |path: &str| {
+            let album = self.folder_path.as_deref();
+            album.is_some_and(|album| is_inside(album, path))
+        };
+        let replaced = job.replacements.iter().map(|done| &done.converted_path);
+        if !outputs(job).chain(replaced).any(|path| is_here(path)) {
+            return;
+        }
+
+        for (from, to) in renamed {
+            if self.processed_paths.contains(from) {
+                self.processed_paths.insert(to.clone());
+            }
+        }
+        let current = self.current_item().map(|item| item.paths.clone());
+        let mut focus = current.unwrap_or_default();
+        for (from, to) in renamed {
+            if focus.contains(from) {
+                focus.push(to.clone());
+            }
+        }
+        let was_complete = self.session_complete;
+        let known: HashSet<String> = self
+            .items
+            .iter()
+            .flat_map(|item| item.paths.iter())
+            .chain(renamed.iter().map(|(_, to)| to))
+            .cloned()
+            .collect();
+        self.rescan_preserving_position(&focus);
+        if was_complete {
+            // Unless the job brought something to review.
+            self.session_complete = self.items.iter().all(|item| {
+                self.is_item_processed(item) || item.paths.iter().any(|path| known.contains(path))
+            });
+        }
+        self.save();
     }
 
     /// Whether none of `files` of the open album exists any more.
@@ -931,14 +987,6 @@ impl AppState {
             (Some(album), Some(workspace)) => is_present(&workspace) && are_all_gone(album, files),
             _ => false,
         }
-    }
-
-    fn rescan_where_it_is(&mut self) {
-        let current_paths = self
-            .current_item()
-            .map(|item| item.paths.clone())
-            .unwrap_or_default();
-        self.rescan_preserving_position(&current_paths);
     }
 
     /// Re-scans the open folder and keeps the queue on `focus_paths` when it
@@ -1399,6 +1447,22 @@ impl AppState {
         }
     }
 
+    fn claim_moves(
+        &self,
+        sources: &[PathBuf],
+        names: &[String],
+        folder: &Path,
+    ) -> Result<crate::file_locks::FileClaim, FileInUse> {
+        let mut files = sources.to_vec();
+        files.extend(names.iter().map(|name| folder.join(name)));
+        self.locks.claim(&[], &files)
+    }
+
+    /// Nothing was changed: a job is using that file.
+    pub(crate) fn in_use(&mut self, file: &FileInUse) -> ActionResult {
+        self.result(false, "action.fileInUse", vec![("name", file.file_name())])
+    }
+
     fn ok(&mut self, key: &str) -> ActionResult {
         self.result(true, key, Vec::new())
     }
@@ -1427,6 +1491,55 @@ impl AppState {
             undo_history_trimmed,
             notes: Vec::new(),
             state: self.to_frontend_state(),
+        }
+    }
+}
+
+/// The files that `job` wrote.
+fn outputs(job: &BatchJobStatus) -> impl Iterator<Item = &String> {
+    let is_done = |item: &&BatchItemStatus| item.state == BatchItemState::Done;
+    let done = job.items.iter().filter(is_done);
+    done.filter_map(|item| item.output_path.as_ref())
+}
+
+/// The files that `job` left under another name, such as a photo that changed
+/// format, and that name.
+fn renames(job: &BatchJobStatus) -> Vec<(String, String)> {
+    if !job.replaces_originals {
+        return Vec::new();
+    }
+    let done = |item: &&BatchItemStatus| item.state == BatchItemState::Done;
+    job.items
+        .iter()
+        .filter(done)
+        .filter_map(|item| Some((item.source_path.clone(), item.output_path.clone()?)))
+        .filter(|(from, to)| from != to)
+        .collect()
+}
+
+fn paths_of(job: &mut BatchJobStatus) -> impl Iterator<Item = &mut String> {
+    let replaced = job.replacements.iter_mut().flat_map(|done| {
+        [
+            &mut done.backup_path,
+            &mut done.original_path,
+            &mut done.converted_path,
+        ]
+    });
+    let items = job
+        .items
+        .iter_mut()
+        .flat_map(|item| std::iter::once(&mut item.source_path).chain(&mut item.output_path));
+    replaced.chain(items)
+}
+
+/// Keeps the place and the progress of a session whose files got other names.
+fn follow_renames(session: &mut SessionData, renamed: &[(String, String)]) {
+    for (from, to) in renamed {
+        if session.processed_paths.contains(from) && !session.processed_paths.contains(to) {
+            session.processed_paths.push(to.clone());
+        }
+        if session.current_item_paths.contains(from) && !session.current_item_paths.contains(to) {
+            session.current_item_paths.push(to.clone());
         }
     }
 }

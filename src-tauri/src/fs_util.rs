@@ -4,6 +4,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone, Copy)]
 pub struct TimestampSnapshot {
@@ -34,17 +35,22 @@ pub fn copy_file_preserve(from: &Path, to: &Path) -> io::Result<u64> {
         let _ = remove_file(to);
         return Err(error);
     }
+    #[cfg(test)]
+    steps::taken(to);
     Ok(copied)
 }
 
 /// Read-only files too, which Windows refuses to delete.
 pub fn remove_file(path: &Path) -> io::Result<()> {
-    match fs::remove_file(path) {
+    let removed = match fs::remove_file(path) {
         Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
             with_write_access(path, |path| fs::remove_file(path))
         }
         result => result,
-    }
+    };
+    #[cfg(test)]
+    steps::taken(path);
+    removed
 }
 
 /// Windows does not let anyone date or delete a read-only file. Elsewhere that
@@ -111,15 +117,50 @@ fn move_to_another_disk(from: &Path, to: &Path) -> io::Result<()> {
 /// A rename within a volume. `fs::rename` replaces the destination on every
 /// system. This one fails with `AlreadyExists`, and the system checks and moves
 /// in a single step.
-#[cfg(windows)]
 pub fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
     // Windows does not rename what ffmpeg is reading for a preview.
     let _hold = crate::readers::hold(from);
-    rename_on_windows(from, to)
+    let renamed = rename_if_free(from, to);
+    #[cfg(test)]
+    steps::taken(to);
+    renamed
+}
+
+/// With the computer busy, a scan of milliseconds can take a good part of a
+/// second.
+const HELD_AT_MOST: Duration = Duration::from_secs(2);
+
+/// Tries again while `is_held` says that someone has the file, but not forever.
+/// On Windows, antivirus and backup tools hold files for a moment.
+pub fn while_held<T>(
+    is_held: impl Fn(&io::Error) -> bool,
+    mut act: impl FnMut() -> io::Result<T>,
+) -> io::Result<T> {
+    let give_up = Instant::now() + HELD_AT_MOST;
+    loop {
+        match act() {
+            Err(error) if is_held(&error) && Instant::now() < give_up => {
+                std::thread::sleep(Duration::from_millis(25));
+            }
+            result => return result,
+        }
+    }
+}
+
+/// Someone has the file open in a way that keeps it where it is.
+pub fn is_open_elsewhere(error: &io::Error) -> bool {
+    const ERROR_SHARING_VIOLATION: i32 = 32;
+    cfg!(windows) && error.raw_os_error() == Some(ERROR_SHARING_VIOLATION)
+}
+
+/// [`rename_new`] for jobs, whose work would be lost. The app itself reads the
+/// videos of an album when it opens, and ffprobe keeps them where they are.
+pub fn rename_once_free(from: &Path, to: &Path) -> io::Result<()> {
+    while_held(is_open_elsewhere, || rename_new(from, to))
 }
 
 #[cfg(windows)]
-fn rename_on_windows(from: &Path, to: &Path) -> io::Result<()> {
+fn rename_if_free(from: &Path, to: &Path) -> io::Result<()> {
     use windows_sys::Win32::Storage::FileSystem::MoveFileExW;
 
     let (from, to) = (wide_path(from)?, wide_path(to)?);
@@ -131,7 +172,7 @@ fn rename_on_windows(from: &Path, to: &Path) -> io::Result<()> {
 }
 
 #[cfg(not(windows))]
-pub fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
+fn rename_if_free(from: &Path, to: &Path) -> io::Result<()> {
     rename_by_linking(from, to)
 }
 
@@ -251,6 +292,42 @@ fn is_cross_device(err: &io::Error) -> bool {
     #[cfg(not(windows))]
     {
         matches!(err.raw_os_error(), Some(18) | Some(152))
+    }
+}
+
+/// Lets a test look at the disk after each change, which is where the app can
+/// be killed.
+#[cfg(test)]
+pub mod steps {
+    use std::path::{Path, PathBuf};
+    use std::sync::{Arc, Mutex};
+
+    type Look = Arc<dyn Fn() + Send + Sync>;
+    static WATCHED: Mutex<Vec<(PathBuf, Look)>> = Mutex::new(Vec::new());
+
+    /// Lasts until it is dropped.
+    pub struct Watch(PathBuf);
+
+    pub fn watch(folder: &Path, look: impl Fn() + Send + Sync + 'static) -> Watch {
+        let entry = (folder.to_path_buf(), Arc::new(look) as Look);
+        WATCHED.lock().unwrap().push(entry);
+        Watch(folder.to_path_buf())
+    }
+
+    impl Drop for Watch {
+        fn drop(&mut self) {
+            WATCHED.lock().unwrap().retain(|(path, _)| *path != self.0);
+        }
+    }
+
+    pub fn taken(changed: &Path) {
+        let watched = WATCHED.lock().unwrap();
+        let mut found = watched.iter().filter(|(path, _)| changed.starts_with(path));
+        let look = found.next().map(|(_, look)| Arc::clone(look));
+        drop(watched);
+        if let Some(look) = look {
+            look();
+        }
     }
 }
 

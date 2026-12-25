@@ -4,6 +4,7 @@
 //! answers before `on_message` returns, from that same thread, and would
 //! freeze the window for as long as it takes.
 
+use crate::batch::desktop::{EncoderSource, JobGate};
 use crate::batch::FfmpegCapabilities;
 use crate::capabilities::{CapabilitySource, CapabilityStore, Detection, FfmpegIdentity};
 use crate::state::SharedState;
@@ -17,19 +18,19 @@ use std::time::Duration;
 use tauri::ipc::{CallbackFn, InvokeBody, InvokeResponse, InvokeResponseBody};
 use tauri::test::{mock_builder, mock_context, noop_assets, MockRuntime, INVOKE_KEY};
 use tauri::webview::InvokeRequest;
-use tauri::{App, Listener, Manager, WebviewWindow, WebviewWindowBuilder};
+use tauri::{App, AppHandle, Listener, Manager, WebviewWindow, WebviewWindowBuilder};
 
 /// Generous: it only decides how long a broken build takes to fail.
 const ANSWER_TIMEOUT: Duration = Duration::from_secs(30);
 
-struct Answer {
+pub struct Answer {
     thread: ThreadId,
-    result: Result<Value, Value>,
+    pub result: Result<Value, Value>,
 }
 
 /// An ffmpeg whose detection counts itself and can be held halfway.
 #[derive(Default)]
-struct FakeFfmpeg {
+pub struct FakeFfmpeg {
     detections: Arc<AtomicUsize>,
     hold: Option<(Sender<()>, Mutex<Receiver<()>>)>,
 }
@@ -60,26 +61,38 @@ impl CapabilitySource for FakeFfmpeg {
     }
 }
 
-struct TestApp {
-    app: App<MockRuntime>,
+pub struct TestApp {
+    pub app: App<MockRuntime>,
     window: WebviewWindow<MockRuntime>,
 }
 
 impl TestApp {
     fn new(data_dir: &Path, ffmpeg: FakeFfmpeg) -> Self {
+        let app = Self::unopened(data_dir, ffmpeg, EncoderSource::installed);
+        app.app.state::<JobGate>().open();
+        app
+    }
+
+    /// Before the interrupted jobs are back.
+    pub fn unopened(
+        data_dir: &Path,
+        ffmpeg: FakeFfmpeg,
+        encoder: impl FnOnce(&AppHandle<MockRuntime>) -> EncoderSource,
+    ) -> Self {
         let app = mock_builder()
             .invoke_handler(crate::command_handler!())
             .build(mock_context(noop_assets()))
             .unwrap();
         let capabilities =
             CapabilityStore::new(data_dir.join("capabilities.json"), Box::new(ffmpeg));
+        let encoder = encoder(app.handle());
         crate::manage_state(
             app.handle(),
             data_dir.to_path_buf(),
             data_dir.join("cache"),
             capabilities,
+            encoder,
         );
-        app.state::<crate::batch::desktop::JobGate>().open();
         let window = WebviewWindowBuilder::new(&app, "main", Default::default())
             .build()
             .unwrap();
@@ -120,7 +133,7 @@ impl TestApp {
         receiver
     }
 
-    fn call(&self, command: &str, args: Value) -> Answer {
+    pub fn call(&self, command: &str, args: Value) -> Answer {
         self.send(command, args)
             .recv_timeout(ANSWER_TIMEOUT)
             .unwrap_or_else(|_| panic!("{command} never answered"))
@@ -163,6 +176,8 @@ fn commands_that_touch_disk_or_spawn_processes_leave_the_main_thread() {
         ),
         ("get_state", json!({})),
         ("list_queue_items", json!({})),
+        ("cancel_batch_job", json!({ "jobId": "none" })),
+        ("retry_batch_job", json!({ "jobId": "none" })),
         ("set_armed_folder", json!({ "folder": null })),
         ("toggle_favorite_folder", json!({ "folder": "trip" })),
         ("skip_current", json!({ "delta": 1 })),
@@ -221,7 +236,17 @@ fn commands_that_touch_disk_or_spawn_processes_leave_the_main_thread() {
             json!({ "paths": [], "settings": settings }),
         ),
         ("finalize_batch_job", json!({ "jobId": "none" })),
-        ("get_active_batch_job", json!({})),
+        ("list_jobs", json!({})),
+        (
+            "start_cut_job",
+            json!({ "request": {
+                "source": album.join("a.jpg"),
+                "keep": [],
+                "output": "joined",
+                "precision": { "mode": "keyframe" },
+                "destination": { "mode": "sibling" },
+            } }),
+        ),
         (
             "report_error",
             json!({ "source": "test", "message": "test" }),
@@ -290,7 +315,7 @@ fn a_normal_start_never_probes_the_encoders() {
         "check_ffmpeg",
         "get_batch_presets",
         "get_last_batch_settings",
-        "get_active_batch_job",
+        "list_jobs",
     ] {
         app.call(command, json!({})).result.unwrap();
     }
@@ -405,8 +430,9 @@ fn only_the_old_previews_are_deleted_from_the_data_folder() {
 /// would leave backups that nobody knows about.
 #[test]
 fn a_batch_keeps_its_checkpoint_until_its_undo_is_saved() {
-    use crate::batch::checkpoint::{BatchCheckpoint, BatchCheckpointStore};
-    use crate::batch::{runner::new_job_status, BatchReplacement, SharedBatchState};
+    use crate::batch::checkpoint::{BatchCheckpoint, CheckpointStore};
+    use crate::batch::queue::{Job, JobQueue};
+    use crate::batch::{runner::new_job_status, BatchReplacement};
     use crate::storage::json::faults::{inject, Fault};
 
     let dir = tempfile::tempdir().unwrap();
@@ -419,7 +445,7 @@ fn a_batch_keeps_its_checkpoint_until_its_undo_is_saved() {
 
     let path = |name: &str| album.join(name).to_string_lossy().to_string();
     std::fs::write(path("a.bak"), "original").unwrap();
-    let store = BatchCheckpointStore::new(&data);
+    let store = app.app.state::<CheckpointStore>();
     let finish = |name: &str, workspace: &Value| {
         let mut job = new_job_status(name.into(), vec![], None, true);
         job.running = false;
@@ -429,14 +455,12 @@ fn a_batch_keeps_its_checkpoint_until_its_undo_is_saved() {
             original_path: path("a.jpg"),
             converted_path: path("a.jpg"),
             converted_file: None,
+            note: None,
         });
         let checkpoint = BatchCheckpoint::new(job.clone(), Default::default(), &[]);
         store.save(&checkpoint).unwrap();
-        app.app
-            .state::<SharedBatchState>()
-            .lock()
-            .unwrap()
-            .register(Arc::new(Mutex::new(job)), Default::default(), name);
+        let job = Job::new(job, Default::default());
+        app.app.state::<JobQueue>().add_finished(job);
     };
     let finalize = |name: &str| {
         app.call("finalize_batch_job", json!({ "jobId": name }))
@@ -447,13 +471,13 @@ fn a_batch_keeps_its_checkpoint_until_its_undo_is_saved() {
     let session = data.join("workspaces").join(id.as_str().unwrap());
     let fault = inject(&session.join("session.json"), Fault::Fails);
     finalize("first").unwrap_err();
-    assert!(!store.load().unwrap().unwrap().job.finalized);
-    let active = app.call("get_active_batch_job", json!({})).result.unwrap();
-    assert_eq!(active["finalized"], false);
+    assert!(!store.load(&Default::default())[0].job.finalized);
+    let jobs = app.call("list_jobs", json!({})).result.unwrap();
+    assert_eq!(jobs[0]["finalized"], false);
     drop(fault);
 
     assert_eq!(finalize("first").unwrap()["notice"], Value::Null);
-    assert!(store.load().unwrap().is_none());
+    assert!(store.load(&Default::default()).is_empty());
     let opened = app.call("open_workspace", json!({ "id": id }));
     opened.result.unwrap();
     let state = app.app.state::<SharedState>();
@@ -463,6 +487,6 @@ fn a_batch_keeps_its_checkpoint_until_its_undo_is_saved() {
     let notice = finalize("second").unwrap()["notice"].clone();
     assert_eq!(notice["key"], "storage.batchNotUndoable");
     assert_eq!(notice["args"]["path"], album.to_string_lossy().as_ref());
-    assert!(store.load().unwrap().is_none());
+    assert!(store.load(&Default::default()).is_empty());
     assert_eq!(state.lock().unwrap().undo_stack.len(), 1);
 }

@@ -1,9 +1,7 @@
-import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { openPath } from "@tauri-apps/plugin-opener";
 import { tick } from "svelte";
 
-import { activeJob } from "../batch";
 import { invokeLogged } from "../errorReporter";
 import {
   filterWorkspaces,
@@ -12,7 +10,8 @@ import {
   sortWorkspaces,
 } from "../home";
 import { format, t, translate } from "../i18n";
-import type { BatchJobStatus, BatchProgressSummary, Bootstrap, WorkspaceInfo } from "../types";
+import type { BatchJobStatus, Bootstrap, WorkspaceInfo } from "../types";
+import { jobToShow, type Jobs } from "./jobs.svelte";
 import type { Notices } from "./notices.svelte";
 import type { Preferences } from "./preferences.svelte";
 import type { Workspace } from "./workspace.svelte";
@@ -21,9 +20,6 @@ const UNAVAILABLE = "storage.unavailable";
 /// A disk that is waking up is asked again a few times, not forever.
 const RECHECK_MS = 4000;
 const RECHECKS = 3;
-/// The batch panel closes a job that is over by itself; only one that stays
-/// like that needs the user.
-const JOB_SETTLE_MS = 1500;
 
 /// The list of folders and what can be done from it.
 export class Home {
@@ -35,7 +31,6 @@ export class Home {
   renamingId = $state<string | null>(null);
   menu = $state<{ id: string; x: number; y: number } | null>(null);
   dropping = $state(false);
-  job = $state.raw<BatchJobStatus | null>(null);
   /// Handles to the mounted elements, null while they are not on screen.
   list = $state<HTMLElement | null>(null);
   searchField = $state<HTMLInputElement | null>(null);
@@ -51,14 +46,23 @@ export class Home {
   #workspace: Workspace;
   #preferences: Preferences;
   #notices: Notices;
+  #jobs: Jobs;
   /// Only the answer to the last question about the list counts.
   #asked = 0;
   #recheck: ReturnType<typeof setTimeout> | undefined;
 
-  constructor(workspace: Workspace, preferences: Preferences, notices: Notices) {
+  constructor(workspace: Workspace, preferences: Preferences, notices: Notices, jobs: Jobs) {
     this.#workspace = workspace;
     this.#preferences = preferences;
     this.#notices = notices;
+    this.#jobs = jobs;
+  }
+
+  /// The job to tell about, of one folder or of any.
+  job(folderId?: string): BatchJobStatus | null {
+    const { list, unrecorded } = this.#jobs;
+    const jobs = folderId ? list.filter((job) => job.workspace_id === folderId) : list;
+    return jobToShow(jobs, unrecorded);
   }
 
   find(id: string | null | undefined): WorkspaceInfo | undefined {
@@ -316,27 +320,6 @@ export class Home {
       this.dropping = isActive() && (payload.type === "enter" || payload.type === "over");
       if (payload.type === "drop" && isActive()) void this.add(payload.paths, true);
     });
-  }
-
-  /// Keeps `job` on the one that is running or waiting for the user.
-  async followJob() {
-    await Promise.all([
-      listen<BatchProgressSummary>("batch://progress", ({ payload }) => {
-        if (this.job?.job_id === payload.job_id) this.job = { ...this.job, ...payload };
-        else void this.#refreshJob();
-      }),
-      listen("batch://done", () => void this.#refreshJob()),
-    ]);
-    await this.#refreshJob();
-  }
-
-  async #refreshJob() {
-    let job = await activeJob();
-    if (job && !job.running) {
-      await new Promise((settled) => setTimeout(settled, JOB_SETTLE_MS));
-      job = await activeJob();
-    }
-    this.job = job && !job.finalized ? job : null;
   }
 
   async #pickFolder(): Promise<string | null> {

@@ -81,6 +81,10 @@ can see which ones took the slow path.
   height={1514}
 />
 
+You can keep organizing meanwhile. Only the files a job is using are locked: try
+to rename, move or delete one and the app tells you to wait. Jobs you add run one
+after another, and cancelling one leaves the others alone.
+
 Every completed file is checkpointed. If the app closes mid-run — crash, reboot,
 impatience — the next launch keeps the finished results, deletes the incomplete
 temporary output, and restarts only what was still pending.

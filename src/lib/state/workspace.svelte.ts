@@ -3,7 +3,7 @@ import { tick } from "svelte";
 import { invokeLogged, reportError } from "../errorReporter";
 import { format, t, translate } from "../i18n";
 import { modLabel } from "../shortcuts";
-import type { ActionResult, FrontendState } from "../types";
+import type { ActionResult, BatchJobStatus, FinalizedBatch, FrontendState } from "../types";
 import { formatBytes } from "../utils";
 import type { Jobs } from "./jobs.svelte";
 import type { Notices } from "./notices.svelte";
@@ -60,24 +60,27 @@ export class Workspace {
       this.data.total > 0 &&
       !this.data.session_complete,
   );
-  /// No action or job is holding the files.
-  readonly idle = $derived.by(() => !this.actionInFlight && !this.opening && !this.#jobs.running);
+  /// Jobs do not count: each one only holds its own files.
+  readonly idle = $derived(!this.actionInFlight && !this.opening);
   readonly finished = $derived(
     !!this.data.folder_path && (!!this.data.session_complete || this.data.total === 0),
   );
 
+  #jobs: Jobs;
   #preferences: Preferences;
   #notices: Notices;
-  #jobs: Jobs;
   /// Settles when the last call that replaces `data` has been answered.
   #lastTurn: Promise<unknown> = Promise.resolve();
   #skipsInFlight = 0;
   #openings = 0;
+  /// A job was recorded while a folder was opening, which may not know it.
+  #missedJob = false;
 
   constructor(preferences: Preferences, notices: Notices, jobs: Jobs) {
     this.#preferences = preferences;
     this.#notices = notices;
     this.#jobs = jobs;
+    jobs.finalize = (job) => this.#finalizeJob(job);
   }
 
   /// Ready to type the next name, unless a dialog is open: what is being typed
@@ -147,6 +150,12 @@ export class Workspace {
     }
     this.focusRename();
     void this.#notices.refreshErrorLog();
+    if (this.#missedJob) {
+      this.#missedJob = false;
+      void this.#replaceState("get_state");
+    }
+    // Opening a folder can repair what kept its jobs from being recorded.
+    void this.#jobs.recordFinished();
     return true;
   }
 
@@ -292,6 +301,33 @@ export class Workspace {
     });
   }
 
+  /// Records what a job did, so that it can be undone, and shows its files.
+  async #finalizeJob(job: BatchJobStatus) {
+    const shown = this.data.item;
+    try {
+      await this.#inTurn(async () => {
+        const [openings, wasOpening] = [this.#openings, !!this.opening];
+        const { state, notice } = await invokeLogged<FinalizedBatch>("finalize_batch_job", {
+          jobId: job.job_id,
+        });
+        // Opening is out of turn, so either answer can be the newer one.
+        if (this.opening) this.#missedJob = true;
+        else if (wasOpening || openings !== this.#openings) void this.#replaceState("get_state");
+        else this.data = state;
+        if (notice) this.#notices.showStorage(this.#preferences.locale, notice);
+      });
+    } catch (error) {
+      // It is tried again later: see `Jobs.recordFinished`. The user already
+      // knows that the disk of a discarded job is not there.
+      if (job.waiting_for) return;
+      this.#notices.fail(error);
+      return;
+    }
+    job.finalized = true;
+    const replaced = job.replacements.some((done) => shown?.paths.includes(done.original_path));
+    if (replaced) this.#reloadTrimmedVideo();
+  }
+
   /// Runs calls that replace `data` one after another. Sent together, their
   /// answers could arrive in another order and leave an old file on screen.
   #inTurn<T>(call: () => Promise<T>): Promise<T> {
@@ -318,8 +354,8 @@ export class Workspace {
     }
   }
 
-  /// One action at a time, and none while a job owns the files or while the
-  /// next file is on its way: it would act on one the user has not seen.
+  /// One action at a time, and none while the next file is on its way: it
+  /// would act on one the user has not seen.
   async #run(action: () => Promise<void>) {
     if (!this.idle || this.skipping) return;
     this.actionInFlight = true;
@@ -334,6 +370,8 @@ export class Workspace {
   #applyResult(result: ActionResult, trim?: ActionResult | null) {
     const { locale } = this.#preferences;
     this.data = result.state;
+    // It was about the file before this action.
+    if (result.success) this.#notices.trim = "";
     let message =
       result.success && trim
         ? t(locale, "trim.savedWithRename")

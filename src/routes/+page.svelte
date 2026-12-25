@@ -34,7 +34,10 @@
   onMount(() => {
     app.start();
     window.addEventListener("keydown", handleKeydown);
-    return () => window.removeEventListener("keydown", handleKeydown);
+    return () => {
+      window.removeEventListener("keydown", handleKeydown);
+      app.stop();
+    };
   });
 </script>
 
@@ -106,21 +109,19 @@
 
 <BatchPanel
   {locale}
+  {jobs}
   open={jobs.panelOpen}
   hasQueue={!!workspace.data.folder_path && workspace.data.total > 0}
   queueFolder={workspace.data.folder_path ?? null}
   initialItems={jobs.items}
   initialSettings={jobs.items && !demoMode ? jobs.quickSettings : null}
   autoStart={jobs.autoStart}
-  demoJob={jobs.demoJob}
   demoStep={jobs.demoStep}
   {demoMode}
-  onRunningChange={(running) => (jobs.running = running)}
   onClose={() => {
     jobs.closePanel();
     app.focusMain();
   }}
-  onSessionChanged={(state) => (workspace.data = state)}
   onError={(message) => notices.fail(message)}
 />
 

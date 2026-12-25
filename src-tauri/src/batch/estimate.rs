@@ -217,12 +217,17 @@ mod tests {
     use super::*;
     use std::sync::atomic::AtomicBool;
 
-    use crate::batch::runner::MediaEncoder;
+    use crate::batch::runner::{CutWork, MediaEncoder};
     use crate::batch::{VideoBackend, VideoBackendCapability, VideoCodec};
+    use crate::cut::{CutError, CutRequest, PreparedCut};
 
     struct RatioEncoder;
 
     impl MediaEncoder for RatioEncoder {
+        fn cut(&self, _: &CutRequest, _: CutWork<'_>) -> Result<PreparedCut, CutError> {
+            unimplemented!()
+        }
+
         fn probe_duration(&self, _path: &Path) -> Option<f64> {
             Some(10.0)
         }

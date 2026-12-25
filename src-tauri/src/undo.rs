@@ -3,7 +3,7 @@
 //! app wrote and nobody has touched since.
 
 use crate::cut::{set_aside, Fingerprint};
-use crate::fs_util::move_file_preserve;
+use crate::fs_util::{is_open_elsewhere, move_file_preserve, while_held};
 use crate::models::PathPair;
 use crate::path_util::{prefixed_name, UNDO_TEMP_PREFIX};
 use crate::storage::is_inside;
@@ -141,7 +141,7 @@ struct Undoable(Vec<(PathBuf, PathBuf)>);
 
 impl Undoable {
     fn move_file(&mut self, from: &Path, to: &Path) -> Result<(), RestoreError> {
-        move_file_preserve(from, to).map_err(|error| match error.kind() {
+        move_once_free(from, to).map_err(|error| match error.kind() {
             ErrorKind::AlreadyExists => RestoreError::Taken(to.to_path_buf()),
             _ => failed(error),
         })?;
@@ -150,7 +150,7 @@ impl Undoable {
     }
 
     fn set_aside(&mut self, path: &Path) -> Result<PathBuf, RestoreError> {
-        let place = set_aside(path).map_err(failed)?;
+        let place = while_held(is_open_elsewhere, || set_aside(path)).map_err(failed)?;
         self.0.push((path.to_path_buf(), place.clone()));
         Ok(place)
     }
@@ -159,7 +159,7 @@ impl Undoable {
 impl Drop for Undoable {
     fn drop(&mut self) {
         for (from, to) in self.0.iter().rev() {
-            if let Err(error) = move_file_preserve(to, from) {
+            if let Err(error) = move_once_free(to, from) {
                 eprintln!(
                     "[QMO] {} stays at {}: {error}",
                     from.display(),
@@ -168,6 +168,11 @@ impl Drop for Undoable {
             }
         }
     }
+}
+
+/// The app may be reading the file that it has just written.
+fn move_once_free(from: &Path, to: &Path) -> io::Result<()> {
+    while_held(is_open_elsewhere, || move_file_preserve(from, to))
 }
 
 fn displaced_path(path: &Path) -> PathBuf {

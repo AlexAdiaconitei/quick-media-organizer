@@ -13,7 +13,7 @@ vi.mock("../errorReporter", () => ({
   initErrorReporting: () => {},
 }));
 
-import { buildScreenshotVideoWorkspaceState } from "../screenshotDemo";
+import { buildScreenshotBatchJob, buildScreenshotVideoWorkspaceState } from "../screenshotDemo";
 import { App } from "../state/app.svelte";
 import { appShortcuts } from "./contexts";
 import { createKeyHandler } from "./registry";
@@ -235,12 +235,19 @@ describe("while typing a name", () => {
 });
 
 describe("while something is running", () => {
-  it("takes no file action during a job, but still opens panels", () => {
-    app.jobs.running = true;
-    for (const combo of ["Ctrl+z", "Ctrl+d", "Ctrl+f", "Enter", "ArrowRight"]) {
-      expect(press(combo), combo).toBeNull();
+  it("keeps organizing during a job", () => {
+    app.jobs.list = [buildScreenshotBatchJob()];
+    expect(app.jobs.running).toBe(true);
+    expect(app.workspaceDisabled).toBe(false);
+    for (const [combo, id] of [
+      ["Ctrl+z", "file.undo"],
+      ["Ctrl+f", "folderPicker.open"],
+      ["ArrowRight", "workspace.next"],
+    ]) {
+      app.workspace.actionInFlight = false;
+      expect(press(combo), combo).toBe(id);
+      app.folderPicker.open = false;
     }
-    expect(press("Ctrl+o")).toBe("options.open");
   });
 
   it("swallows the skip shortcut without skipping", () => {

@@ -1,5 +1,7 @@
 import { getErrorLog, getErrorLogPath } from "../errorReporter";
+import { translate, type Locale } from "../i18n";
 import type { ShortcutAction } from "../keyboard/reference";
+import type { StorageNotice } from "../types";
 
 export interface ConfirmPrompt {
   message: string;
@@ -35,6 +37,10 @@ export class Notices {
 
   fail(error: unknown, duration = 8000) {
     this.show(String(error), true, duration);
+  }
+
+  showStorage(locale: Locale, { key, args }: StorageNotice) {
+    this.show(translate(locale, key, args), true, 12000);
   }
 
   dismiss = () => {

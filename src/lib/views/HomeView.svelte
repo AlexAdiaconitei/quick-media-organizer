@@ -11,10 +11,12 @@
   const locale = $derived(preferences.locale);
   const menuFolder = $derived(home.find(home.menu?.id));
   const jobText = $derived.by(() => {
-    const { job } = home;
+    const job = home.job();
     if (!job) return "";
     const name = home.find(job.workspace_id)?.name ?? "";
-    const key = job.running ? "home.jobRunning" : "home.jobPending";
+    let key = "home.jobPending";
+    if (job.waiting_for) key = "home.jobWaiting";
+    else if (job.running) key = "home.jobRunning";
     return format(locale, name ? `${key}In` : key, {
       name,
       done: job.done + job.failed + job.skipped,

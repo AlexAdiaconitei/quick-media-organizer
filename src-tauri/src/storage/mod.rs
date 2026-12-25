@@ -41,6 +41,8 @@ pub const UNKNOWN_WORKSPACE: &str = "storage.unknownWorkspace";
 pub const BUSY: &str = "storage.busy";
 pub const ALREADY_REGISTERED: &str = "storage.alreadyRegistered";
 pub const CLOSED_SESSION_CORRUPT: &str = "storage.closedSessionCorrupt";
+/// Of a workspace that was going to be removed or located elsewhere.
+pub const UNFINISHED_JOBS: &str = "storage.unfinishedJobs";
 /// These ask before going on: see `workspaces::relocate` and
 /// `AppState::remove_workspace`.
 pub const DIFFERENT_ALBUM: &str = "storage.differentAlbum";
@@ -65,10 +67,6 @@ impl Storage {
             queue: Mutex::default(),
             settings_out_of_reach: AtomicBool::new(false),
         }
-    }
-
-    pub fn data_dir(&self) -> &Path {
-        &self.data_dir
     }
 
     pub fn new_id(&self) -> WorkspaceId {

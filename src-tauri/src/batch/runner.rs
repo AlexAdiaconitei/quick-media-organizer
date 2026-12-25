@@ -1,22 +1,24 @@
-//! Batch job runner.
+//! Works through the files of one job.
 //!
 //! Deliberately independent from `AppState`: encoding a folder takes minutes,
 //! and holding the app-state mutex for that long would freeze every other
 //! command. Workers only touch the job's own mutex, for microseconds at a time.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
+use super::cutting::{self, CutPlan};
 use super::ffmpeg_args::{
     classify_path, image_flags, output_extension, output_file_name, resolve_output_path,
     temp_output_path,
 };
+use super::pace::Pace;
 #[cfg(test)]
 use super::video_backend::software_capability;
 use super::video_backend::{
@@ -25,116 +27,62 @@ use super::video_backend::{
 };
 use super::{
     AudioMode, BatchItemState, BatchItemStatus, BatchJobStatus, BatchMediaType,
-    BatchProgressSummary, BatchReplacement, BatchSettings, ConflictPolicy, OutputMode,
+    BatchProgressSummary, BatchReplacement, BatchSettings, ConflictPolicy, JobKind, OutputMode,
     VideoBackend, VideoBackendCapability,
 };
-use crate::cut::{move_to_free_name, names_beside, Fingerprint};
+use crate::cut::{
+    self, move_to_free_name, names_beside, CutContext, CutError, CutRequest, Fingerprint,
+    PreparedCut, Publication,
+};
 use crate::fs_util::{
     apply_timestamps, copy_file_preserve, read_timestamps, remove_file, rename_new,
+    rename_once_free,
 };
 use crate::path_util::{is_path_inside_root, prefixed_name, APP_FOLDER_NAME};
 use crate::video::{backup_file_name, EncodeRequest, FfmpegTools, CANCELLED};
 
 const PROGRESS_EVENT_INTERVAL: Duration = Duration::from_millis(250);
 
-pub type SharedBatchState = Mutex<BatchRunner>;
-
-/// Registry of jobs. One job runs at a time; finished jobs stay around so the
-/// UI can re-attach after a window reload.
-#[derive(Default)]
-pub struct BatchRunner {
-    jobs: HashMap<String, Arc<Mutex<BatchJobStatus>>>,
-    cancels: HashMap<String, Arc<AtomicBool>>,
-    /// Registration order, so the oldest job is the one that gets forgotten.
-    order: Vec<String>,
-    active: Option<String>,
-    counter: u64,
-}
-
-/// Finished jobs are kept so the panel can re-attach after a window reload,
-/// but each one holds a status entry per file: only the most recent few stay.
-const MAX_REMEMBERED_JOBS: usize = 4;
-
-impl BatchRunner {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    pub fn next_job_id(&mut self) -> String {
-        self.counter += 1;
-        format!(
-            "job-{}-{}",
-            chrono::Local::now().format("%Y%m%d%H%M%S"),
-            self.counter
-        )
-    }
-
-    pub fn active_job_id(&self) -> Option<String> {
-        self.active.clone()
-    }
-
-    pub fn register(
-        &mut self,
-        job: Arc<Mutex<BatchJobStatus>>,
-        cancel: Arc<AtomicBool>,
-        job_id: &str,
-    ) {
-        self.jobs.insert(job_id.to_string(), job);
-        self.cancels.insert(job_id.to_string(), cancel);
-        self.active = Some(job_id.to_string());
-
-        self.order.retain(|id| id != job_id);
-        self.order.push(job_id.to_string());
-        // The job just registered is last, so it is never the one dropped.
-        while self.order.len() > MAX_REMEMBERED_JOBS {
-            let oldest = self.order.remove(0);
-            self.jobs.remove(&oldest);
-            self.cancels.remove(&oldest);
-        }
-    }
-
-    pub fn job(&self, job_id: &str) -> Option<Arc<Mutex<BatchJobStatus>>> {
-        self.jobs.get(job_id).cloned()
-    }
-
-    pub fn snapshot(&self, job_id: &str) -> Option<BatchJobStatus> {
-        self.jobs
-            .get(job_id)
-            .and_then(|job| job.lock().ok().map(|guard| guard.clone()))
-    }
-
-    pub fn cancel(&self, job_id: &str) -> Result<(), String> {
-        let flag = self
-            .cancels
-            .get(job_id)
-            .ok_or_else(|| format!("Unknown batch job: {job_id}"))?;
-        flag.store(true, Ordering::Relaxed);
-        Ok(())
-    }
-
-    pub fn clear_active(&mut self, job_id: &str) {
-        if self.active.as_deref() == Some(job_id) {
-            self.active = None;
-        }
-    }
-}
-
 /// Encoding backend. Abstracted so the runner can be tested without ffmpeg.
 pub trait MediaEncoder: Send + Sync {
     fn probe_duration(&self, path: &Path) -> Option<f64>;
 
     fn encode(&self, request: EncodeRequest<'_>) -> Result<(), String>;
+
+    fn cut(&self, request: &CutRequest, work: CutWork<'_>) -> Result<PreparedCut, CutError>;
 }
+
+/// See the fields of the same name in [`CutContext`].
+pub struct CutWork<'a> {
+    pub backup_dir: &'a Path,
+    pub temp_tag: &'a str,
+    pub cancel: &'a AtomicBool,
+    pub on_progress: &'a (dyn Fn(f32) + Sync),
+}
+
+/// Finds out which video encoders work here. Can take seconds.
+pub type FindBackends = dyn Fn() -> Result<Vec<VideoBackendCapability>, String> + Send + Sync;
 
 pub struct FfmpegEncoder {
     tools: FfmpegTools,
+    video_backends: Box<FindBackends>,
 }
 
 impl FfmpegEncoder {
     pub fn locate() -> Result<Self, String> {
         Ok(Self {
             tools: FfmpegTools::locate()?,
+            video_backends: Box::new(|| Ok(Vec::new())),
         })
+    }
+
+    /// Exact cuts need to know them.
+    pub fn with_backends(
+        mut self,
+        find: impl Fn() -> Result<Vec<VideoBackendCapability>, String> + Send + Sync + 'static,
+    ) -> Self {
+        self.video_backends = Box::new(find);
+        self
     }
 
     #[cfg(test)]
@@ -151,6 +99,20 @@ impl MediaEncoder for FfmpegEncoder {
     fn encode(&self, request: EncodeRequest<'_>) -> Result<(), String> {
         self.tools.encode(request)
     }
+
+    fn cut(&self, request: &CutRequest, work: CutWork<'_>) -> Result<PreparedCut, CutError> {
+        cut::prepare(
+            request,
+            &CutContext {
+                tools: &self.tools,
+                video_backends: &*self.video_backends,
+                backup_dir: work.backup_dir,
+                temp_tag: work.temp_tag,
+                cancel: work.cancel,
+                on_progress: work.on_progress,
+            },
+        )
+    }
 }
 
 /// Where job updates go. `TauriEvents` emits to the window; tests collect them.
@@ -158,6 +120,21 @@ pub trait BatchEvents: Send + Sync {
     fn item(&self, item: &BatchItemStatus);
     fn progress(&self, summary: &BatchProgressSummary);
     fn done(&self, job: &BatchJobStatus);
+
+    /// Writes down that an item is being worked on and, once it has a result
+    /// about to get its name, how to recognise it. On disk when it returns:
+    /// after a crash, this is what tells whether the item was halfway.
+    fn record(&self, _index: usize, _result: Option<Publication>) -> Result<(), String> {
+        Ok(())
+    }
+
+    /// A folder that the item needs and that is not there.
+    fn missing_folder(&self, _index: usize) -> Option<PathBuf> {
+        None
+    }
+
+    /// The job stopped because of that, with work left.
+    fn waiting(&self, _job: &BatchJobStatus) {}
 }
 
 /// One unit of work, fully resolved before any worker starts, so two workers
@@ -178,52 +155,81 @@ pub struct EncodePlan {
     /// to overwrite. When replacing originals, only after it has its own backup
     /// and rollback path. A file that arrives later is never overwritten.
     pub overwritten_target: Option<PathBuf>,
+    /// `input` and `overwritten_target` when this was planned. They tell, after
+    /// a crash, whether they were already replaced. 0.2.0 did not write them.
+    #[serde(default)]
+    pub input_file: Option<Fingerprint>,
+    #[serde(default)]
+    pub overwritten_file: Option<Fingerprint>,
+}
+
+impl EncodePlan {
+    /// Whether some file of the user makes way for the result.
+    pub fn replaces_files(&self) -> bool {
+        self.replace_original || self.overwritten_target.is_some()
+    }
+}
+
+/// How to do one item. Conversions look in a checkpoint as they did in 0.2.0,
+/// which knew nothing else.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum ItemPlan {
+    Cut(Box<CutPlan>),
+    Encode(Box<EncodePlan>),
+}
+
+impl ItemPlan {
+    pub fn replaces_files(&self) -> bool {
+        match self {
+            Self::Encode(plan) => plan.replaces_files(),
+            Self::Cut(plan) => plan.replaces_original(),
+        }
+    }
+
+    #[cfg(test)]
+    pub fn encode(&self) -> &EncodePlan {
+        match self {
+            Self::Encode(plan) => plan,
+            Self::Cut(_) => panic!("this is a cut"),
+        }
+    }
 }
 
 pub struct PlannedItem {
     pub status: BatchItemStatus,
-    pub plan: Option<EncodePlan>,
+    pub plan: Option<ItemPlan>,
 }
 
 /// Builds the work list. Unsupported or unreadable files come back already
 /// marked as failed/skipped instead of blowing up the whole job.
 #[cfg(test)]
 pub fn plan_items(paths: &[String], settings: &BatchSettings) -> Vec<PlannedItem> {
-    plan_items_with_capabilities(paths, settings, &[software_capability()])
+    plan_items_with_capabilities(paths, settings, &[software_capability()], &|_| false)
 }
 
+///
+/// `is_in_use` tells which names other jobs are going to write, although there
+/// is nothing there yet.
 pub fn plan_items_with_capabilities(
     paths: &[String],
     settings: &BatchSettings,
     video_backends: &[VideoBackendCapability],
+    is_in_use: &dyn Fn(&Path) -> bool,
 ) -> Vec<PlannedItem> {
     let mut reserved: Vec<PathBuf> = Vec::new();
     let mut planned: Vec<PlannedItem> = Vec::new();
 
     for (index, raw) in paths.iter().enumerate() {
         let source = PathBuf::from(raw);
-        let file_name = source
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or(raw)
-            .to_string();
         let media_type = classify_path(&source);
         let size_before = fs::metadata(&source).map(|m| m.len()).unwrap_or(0);
 
-        let mut status = BatchItemStatus {
-            id: raw.clone(),
-            source_path: raw.clone(),
-            file_name,
-            media_type: media_type.unwrap_or(BatchMediaType::Image),
-            state: BatchItemState::Pending,
-            progress: 0.0,
+        let mut status = BatchItemStatus::new(
+            raw,
+            media_type.unwrap_or(BatchMediaType::Image),
             size_before,
-            size_after: None,
-            output_path: None,
-            error: None,
-            encoder_backend: None,
-            fallback_reason: None,
-        };
+        );
 
         let Some(media_type) = media_type else {
             status.state = BatchItemState::Failed;
@@ -244,7 +250,7 @@ pub fn plan_items_with_capabilities(
             media_type,
             settings,
             index,
-            &reserved,
+            &|path| is_in_use(path) || reserved.iter().any(|taken| taken == path),
             video_backends,
         ) {
             Ok(PlanOutcome::Work(plan)) => {
@@ -252,7 +258,7 @@ pub fn plan_items_with_capabilities(
                 status.output_path = Some(plan.final_output.to_string_lossy().to_string());
                 planned.push(PlannedItem {
                     status,
-                    plan: Some(*plan),
+                    plan: Some(ItemPlan::Encode(plan)),
                 });
             }
             Ok(PlanOutcome::Skip(reason)) => {
@@ -282,7 +288,7 @@ fn build_plan(
     media_type: BatchMediaType,
     settings: &BatchSettings,
     index: usize,
-    reserved: &[PathBuf],
+    is_reserved: &dyn Fn(&Path) -> bool,
     video_backends: &[VideoBackendCapability],
 ) -> Result<PlanOutcome, String> {
     let ext = output_extension(media_type, settings, source)?;
@@ -319,7 +325,7 @@ fn build_plan(
             if requested == source {
                 (requested, true, *backup, None)
             } else {
-                let reserved_collision = reserved.iter().any(|taken| taken == &requested);
+                let reserved_collision = is_reserved(&requested);
                 if reserved_collision && settings.on_conflict == ConflictPolicy::Overwrite {
                     return Err(format!(
                         "Two selected files resolve to the same output: {}.",
@@ -334,9 +340,8 @@ fn build_plan(
                         return Ok(PlanOutcome::Skip("A converted file already exists.".into()));
                     }
                     (true, ConflictPolicy::Rename) => {
-                        let exists = |candidate: &Path| {
-                            candidate.exists() || reserved.iter().any(|taken| taken == candidate)
-                        };
+                        let exists =
+                            |candidate: &Path| candidate.exists() || is_reserved(candidate);
                         let resolved = resolve_output_path(
                             source,
                             &source_dir,
@@ -376,18 +381,14 @@ fn build_plan(
                 &ext,
                 settings.name_suffix.as_deref(),
             ));
-            if settings.on_conflict == ConflictPolicy::Overwrite
-                && reserved.iter().any(|taken| taken == &requested)
-            {
+            if settings.on_conflict == ConflictPolicy::Overwrite && is_reserved(&requested) {
                 return Err(format!(
                     "Two selected files resolve to the same output: {}.",
                     requested.display()
                 ));
             }
 
-            let exists = |candidate: &Path| {
-                candidate.exists() || reserved.iter().any(|taken| taken == candidate)
-            };
+            let exists = |candidate: &Path| candidate.exists() || is_reserved(candidate);
             let Some(resolved) = resolve_output_path(
                 source,
                 &dest_dir,
@@ -415,6 +416,10 @@ fn build_plan(
         media_type,
         replace_original,
         backup,
+        input_file: Fingerprint::of(source).ok(),
+        overwritten_file: overwritten_target
+            .as_deref()
+            .and_then(|target| Fingerprint::of(target).ok()),
         overwritten_target,
     })))
 }
@@ -441,10 +446,10 @@ pub fn run_job<E, V>(
     events: Arc<V>,
     cancel: Arc<AtomicBool>,
 ) where
-    E: MediaEncoder + 'static,
-    V: BatchEvents + 'static,
+    E: MediaEncoder + ?Sized,
+    V: BatchEvents,
 {
-    let work: Vec<(usize, EncodePlan)> = plans
+    let work: Vec<(usize, ItemPlan)> = plans
         .iter()
         .enumerate()
         .filter_map(|(index, planned)| planned.plan.clone().map(|plan| (index, plan)))
@@ -452,112 +457,213 @@ pub fn run_job<E, V>(
 
     // Rebuild aggregates from statuses so a resumed job keeps its completed
     // work while a fresh job counts planning failures exactly once.
-    recalculate_terminal_state(&job);
+    let pace = {
+        let mut guard = job.lock().unwrap_or_else(PoisonError::into_inner);
+        recalculate_terminal_state(&mut guard);
+        guard.queued = false;
+        Pace::start(&guard.items, weights(&guard.items, &plans))
+    };
 
     // Items that never got a plan already carry their final state.
     for planned in &plans {
         if planned.plan.is_none() {
-            let status = planned.status.clone();
-            events.item(&status);
+            events.item(&planned.status);
         }
     }
-    emit_progress(&job, events.as_ref());
+    emit_progress(&job, &pace, events.as_ref());
 
-    let next = Arc::new(AtomicUsize::new(0));
+    let next = AtomicUsize::new(0);
     let workers = settings.concurrency.clamp(1, 8).min(work.len().max(1));
-    let work = Arc::new(work);
     // Many consumer GPU drivers become unstable when several encoders are
     // opened concurrently. CPU and still-image work remain fully concurrent.
-    let hardware_gate = Arc::new(Mutex::new(()));
+    // Jobs take turns, so a gate per job is enough.
+    let hardware_gate = Mutex::new(());
+    let missing_folder = OnceLock::new();
+    let context = ProcessContext {
+        settings: &settings,
+        job: &job,
+        encoder: encoder.as_ref(),
+        events: events.as_ref(),
+        cancel: &cancel,
+        hardware_gate: &hardware_gate,
+        missing_folder: &missing_folder,
+        pace: &pace,
+    };
 
     std::thread::scope(|scope| {
         for _ in 0..workers {
-            let next = Arc::clone(&next);
-            let work = Arc::clone(&work);
-            let job = Arc::clone(&job);
-            let encoder = Arc::clone(&encoder);
-            let events = Arc::clone(&events);
-            let cancel = Arc::clone(&cancel);
-            let settings = settings.clone();
-            let hardware_gate = Arc::clone(&hardware_gate);
-
-            scope.spawn(move || loop {
-                let slot = next.fetch_add(1, Ordering::Relaxed);
-                if slot >= work.len() || cancel.load(Ordering::Relaxed) {
-                    break;
+            scope.spawn(|| {
+                while !cancel.load(Ordering::Relaxed) && missing_folder.get().is_none() {
+                    let Some((index, plan)) = work.get(next.fetch_add(1, Ordering::Relaxed)) else {
+                        break;
+                    };
+                    process_one(*index, plan, &context);
                 }
-                let (index, plan) = &work[slot];
-                let context = ProcessContext {
-                    settings: &settings,
-                    job: &job,
-                    encoder: encoder.as_ref(),
-                    events: events.as_ref(),
-                    cancel: &cancel,
-                    hardware_gate: &hardware_gate,
-                };
-                process_one(*index, plan, &context);
             });
         }
     });
 
-    finish_job(&job, &cancel, events.as_ref());
+    match missing_folder.get() {
+        Some(folder) => wait_for_folder(&job, folder, events.as_ref()),
+        None => finish_job(&job, &cancel, events.as_ref()),
+    }
 }
 
-struct ProcessContext<'a, E, V> {
+/// How much of the job each item is: seconds for the pieces of a cut, which
+/// come from the same file, and bytes for the rest. Pieces that were ready
+/// before a restart no longer count.
+fn weights(items: &[BatchItemStatus], plans: &[PlannedItem]) -> Vec<f64> {
+    let is_cut = plans
+        .iter()
+        .any(|planned| matches!(planned.plan, Some(ItemPlan::Cut(_))));
+    items
+        .iter()
+        .zip(plans)
+        .map(|(item, planned)| match &planned.plan {
+            Some(ItemPlan::Cut(plan)) => plan.seconds(),
+            None if is_cut => 0.0,
+            _ => item.size_before.max(1) as f64,
+        })
+        .collect()
+}
+
+pub(super) struct ProcessContext<'a, E: ?Sized, V> {
     settings: &'a BatchSettings,
-    job: &'a Arc<Mutex<BatchJobStatus>>,
-    encoder: &'a E,
+    job: &'a Mutex<BatchJobStatus>,
+    pub encoder: &'a E,
     events: &'a V,
-    cancel: &'a AtomicBool,
+    pub cancel: &'a AtomicBool,
     hardware_gate: &'a Mutex<()>,
+    missing_folder: &'a OnceLock<PathBuf>,
+    pub pace: &'a Pace,
 }
 
-fn process_one<E: MediaEncoder, V: BatchEvents>(
+impl<E: ?Sized, V> ProcessContext<'_, E, V> {
+    /// Kept until the job is recorded in its workspace.
+    pub fn add_replacements(&self, replacements: impl IntoIterator<Item = BatchReplacement>) {
+        let mut job = self.job.lock().unwrap_or_else(PoisonError::into_inner);
+        job.replacements.extend(replacements);
+    }
+}
+
+impl<E: ?Sized, V: BatchEvents> ProcessContext<'_, E, V> {
+    /// See [`BatchEvents::record`]. Only fails if a file is at stake: without
+    /// that note, a crash halfway could lose the way back to it.
+    pub fn record(
+        &self,
+        index: usize,
+        replaces_files: bool,
+        result: Option<Publication>,
+    ) -> Result<(), String> {
+        let recorded = self.events.record(index, result);
+        recorded.or_else(|error| if replaces_files { Err(error) } else { Ok(()) })
+    }
+}
+
+fn process_one<E: MediaEncoder + ?Sized, V: BatchEvents>(
     index: usize,
-    plan: &EncodePlan,
+    plan: &ItemPlan,
     context: &ProcessContext<'_, E, V>,
 ) {
-    let settings = context.settings;
-    let job = context.job;
-    let encoder = context.encoder;
-    let events = context.events;
-    let cancel = context.cancel;
-    let hardware_gate = context.hardware_gate;
-    if cancel.load(Ordering::Relaxed) {
-        return;
-    }
-
+    let (job, events) = (context.job, context.events);
     if let Some(status) = update_item(job, index, |item| {
         item.state = BatchItemState::Running;
         item.progress = 0.0;
-        item.encoder_backend = plan.resolved_backend;
+        if let ItemPlan::Encode(plan) = plan {
+            item.encoder_backend = plan.resolved_backend;
+        }
     }) {
         events.item(&status);
     }
 
-    let original = Fingerprint::of(&plan.input).ok();
-    let duration = match plan.media_type {
-        BatchMediaType::Video => encoder.probe_duration(&plan.input),
-        BatchMediaType::Image => None,
-    };
-
     let last_emit = Mutex::new(Instant::now() - PROGRESS_EVENT_INTERVAL);
     let on_progress = |progress: f32| {
-        let mut guard = match last_emit.lock() {
-            Ok(guard) => guard,
-            Err(_) => return,
+        let Ok(mut last_emit) = last_emit.lock() else {
+            return;
         };
-        if guard.elapsed() < PROGRESS_EVENT_INTERVAL && progress < 1.0 {
+        if last_emit.elapsed() < PROGRESS_EVENT_INTERVAL && progress < 1.0 {
             return;
         }
-        *guard = Instant::now();
-        drop(guard);
+        *last_emit = Instant::now();
+        drop(last_emit);
         if let Some(status) = update_item(job, index, |item| {
             item.progress = progress;
         }) {
             events.item(&status);
+            emit_progress(job, context.pace, events);
         }
     };
+
+    let recorded = context.record(index, plan.replaces_files(), None);
+    let outcome = recorded.and_then(|()| match plan {
+        ItemPlan::Encode(plan) => encode(index, plan, context, &on_progress)
+            .and_then(|original| finalize_output(index, plan, original, context))
+            .inspect_err(|_| {
+                let _ = fs::remove_file(&plan.temp_output);
+            }),
+        // It deletes its own temporary files.
+        ItemPlan::Cut(plan) => cutting::run(index, plan, context, &on_progress),
+    });
+    if outcome.as_ref().is_err_and(|error| error != CANCELLED) {
+        // It says nothing about the file. The item stays as it is, because it
+        // may be halfway.
+        if let Some(folder) = events.missing_folder(index) {
+            let _ = context.missing_folder.set(folder);
+            return;
+        }
+    }
+
+    let status = update_item(job, index, |item| match outcome {
+        Ok(ItemOutcome::Done {
+            output_path,
+            size_after,
+            notes,
+        }) => {
+            item.state = BatchItemState::Done;
+            item.progress = 1.0;
+            item.size_after = Some(size_after);
+            item.output_path = Some(output_path);
+            item.error = None;
+            item.notes = notes;
+        }
+        Ok(ItemOutcome::Skipped { reason }) => {
+            item.state = BatchItemState::Skipped;
+            item.progress = 1.0;
+            item.error = Some(reason);
+        }
+        Err(error) if error == CANCELLED => item.state = BatchItemState::Cancelled,
+        Err(error) => {
+            item.state = BatchItemState::Failed;
+            item.error = Some(error);
+        }
+    });
+
+    if let Some(status) = status {
+        apply_terminal_state(job, &status);
+        events.item(&status);
+        emit_progress(job, context.pace, events);
+    }
+}
+
+/// Writes the temporary file, with as many attempts as the plan allows.
+/// Returns the file it was made from.
+fn encode<E: MediaEncoder + ?Sized, V: BatchEvents>(
+    index: usize,
+    plan: &EncodePlan,
+    context: &ProcessContext<'_, E, V>,
+    on_progress: &(dyn Fn(f32) + Sync),
+) -> Result<Fingerprint, String> {
+    let original = Fingerprint::of(&plan.input)
+        .map_err(|error| format!("Could not read the original: {error}"))?;
+    // It is how a restart recognises the original, wherever it is by then.
+    if plan.input_file.is_some_and(|planned| planned != original) {
+        return Err(ORIGINAL_CHANGED.into());
+    }
+    let duration = match plan.media_type {
+        BatchMediaType::Video => context.encoder.probe_duration(&plan.input),
+        BatchMediaType::Image => None,
+    };
+    context.pace.set_seconds(index, duration.unwrap_or(0.0));
 
     let video_plan = plan
         .resolved_backend
@@ -568,111 +674,54 @@ fn process_one<E: MediaEncoder, V: BatchEvents>(
     let mut attempted = HashSet::new();
     let mut current = 0usize;
     let mut fallback_reason: Option<String> = None;
-    let attempt = loop {
-        let Some(encode_attempt) = plan.attempts.get(current) else {
-            break Err("No encoding attempt was configured.".into());
+    loop {
+        let Some(attempt) = plan.attempts.get(current) else {
+            return Err("No encoding attempt was configured.".into());
         };
-        if let Some(status) = update_item(job, index, |item| {
+        if let Some(status) = update_item(context.job, index, |item| {
             if plan.media_type == BatchMediaType::Video {
-                item.encoder_backend = Some(encode_attempt.backend);
+                item.encoder_backend = Some(attempt.backend);
             }
             item.fallback_reason = fallback_reason.clone();
         }) {
-            events.item(&status);
+            context.events.item(&status);
         }
 
-        let result = if encode_attempt.backend.is_hardware() {
-            let _guard = hardware_gate
+        let gate = attempt.backend.is_hardware().then(|| {
+            context
+                .hardware_gate
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            encoder.encode(EncodeRequest {
-                input: &plan.input,
-                output: &plan.temp_output,
-                input_flags: &encode_attempt.input_flags,
-                output_flags: &encode_attempt.output_flags,
-                total_duration: duration,
-                cancel,
-                on_progress: &on_progress,
-            })
-        } else {
-            encoder.encode(EncodeRequest {
-                input: &plan.input,
-                output: &plan.temp_output,
-                input_flags: &encode_attempt.input_flags,
-                output_flags: &encode_attempt.output_flags,
-                total_duration: duration,
-                cancel,
-                on_progress: &on_progress,
-            })
+                .unwrap_or_else(PoisonError::into_inner)
+        });
+        let result = context.encoder.encode(EncodeRequest {
+            input: &plan.input,
+            output: &plan.temp_output,
+            input_flags: &attempt.input_flags,
+            output_flags: &attempt.output_flags,
+            total_duration: duration,
+            cancel: context.cancel,
+            on_progress,
+        });
+        drop(gate);
+
+        let Err(error) = result else {
+            return Ok(original);
         };
-
-        match result {
-            Ok(()) => break Ok(()),
-            Err(error) => {
-                attempted.insert(current);
-                let next = video_plan
-                    .as_ref()
-                    .and_then(|video| next_attempt_index(video, current, &error, &attempted));
-                let Some(next) = next else {
-                    break Err(error);
-                };
-                let next_attempt = &plan.attempts[next];
-                fallback_reason = Some(format!(
-                    "{} failed; retried with {}: {}",
-                    backend_label(encode_attempt.backend),
-                    backend_label(next_attempt.backend),
-                    concise_error(&error)
-                ));
-                let _ = fs::remove_file(&plan.temp_output);
-                current = next;
-            }
-        }
-    };
-
-    let outcome = attempt.and_then(|()| finalize_output(plan, original, settings, encoder, job));
-
-    let status = match outcome {
-        Ok(ItemOutcome::Done {
-            output_path,
-            size_after,
-        }) => update_item(job, index, |item| {
-            item.state = BatchItemState::Done;
-            item.progress = 1.0;
-            item.size_after = Some(size_after);
-            item.output_path = Some(output_path.clone());
-            item.error = None;
-            item.encoder_backend = plan
-                .attempts
-                .get(current)
-                .filter(|_| plan.media_type == BatchMediaType::Video)
-                .map(|attempt| attempt.backend);
-            item.fallback_reason = fallback_reason.clone();
-        }),
-        Ok(ItemOutcome::Skipped { reason }) => update_item(job, index, |item| {
-            item.state = BatchItemState::Skipped;
-            item.progress = 1.0;
-            item.error = Some(reason.clone());
-        }),
-        Err(error) if error == CANCELLED => {
-            let _ = fs::remove_file(&plan.temp_output);
-            update_item(job, index, |item| {
-                item.state = BatchItemState::Cancelled;
-            })
-        }
-        Err(error) => {
-            let _ = fs::remove_file(&plan.temp_output);
-            update_item(job, index, |item| {
-                item.state = BatchItemState::Failed;
-                item.error = Some(error.clone());
-                item.fallback_reason = fallback_reason.clone();
-            })
-        }
-    };
-
-    if let Some(status) = status {
-        apply_terminal_state(job, &status);
-        events.item(&status);
-        emit_progress(job, events);
+        attempted.insert(current);
+        let next = video_plan
+            .as_ref()
+            .and_then(|video| next_attempt_index(video, current, &error, &attempted));
+        let Some(next) = next else {
+            return Err(error);
+        };
+        fallback_reason = Some(format!(
+            "{} failed; retried with {}: {}",
+            backend_label(attempt.backend),
+            backend_label(plan.attempts[next].backend),
+            concise_error(&error)
+        ));
+        let _ = fs::remove_file(&plan.temp_output);
+        current = next;
     }
 }
 
@@ -687,10 +736,11 @@ fn concise_error(error: &str) -> String {
         .collect()
 }
 
-enum ItemOutcome {
+pub(super) enum ItemOutcome {
     Done {
         output_path: String,
         size_after: u64,
+        notes: Vec<String>,
     },
     Skipped {
         reason: String,
@@ -699,13 +749,13 @@ enum ItemOutcome {
 
 /// Verifies the temp file, applies the savings rules, then puts it in place.
 /// The original is only removed once the replacement is proven good.
-fn finalize_output<E: MediaEncoder>(
+fn finalize_output<E: MediaEncoder + ?Sized, V: BatchEvents>(
+    index: usize,
     plan: &EncodePlan,
-    original: Option<Fingerprint>,
-    settings: &BatchSettings,
-    encoder: &E,
-    job: &Arc<Mutex<BatchJobStatus>>,
+    original: Fingerprint,
+    context: &ProcessContext<'_, E, V>,
 ) -> Result<ItemOutcome, String> {
+    let (settings, encoder) = (context.settings, context.encoder);
     let mut size_after = fs::metadata(&plan.temp_output)
         .map_err(|e| format!("Converted file missing: {e}"))?
         .len();
@@ -745,8 +795,23 @@ fn finalize_output<E: MediaEncoder>(
         }
     }
 
+    let has_changed = |target: &PathBuf| {
+        let planned = plan.overwritten_file;
+        target.exists() && planned.is_some_and(|planned| !planned.matches(target))
+    };
+    if plan.overwritten_target.as_ref().is_some_and(has_changed) {
+        return Err("The file to overwrite has changed, so it was left as it is.".into());
+    }
+
     // Before anyone else can reach it.
-    let converted_file = Fingerprint::of(&plan.temp_output).ok();
+    let converted_file = Fingerprint::of(&plan.temp_output)
+        .map_err(|error| format!("Converted file missing: {error}"))?;
+    let result = Publication {
+        temporary: plan.temp_output.clone(),
+        wanted: plan.final_output.clone(),
+        file: converted_file,
+    };
+    context.record(index, plan.replaces_files(), Some(result))?;
     if !plan.replace_original {
         let published = if plan.overwritten_target.is_some() {
             fs::rename(&plan.temp_output, &plan.final_output).map(|()| plan.final_output.clone())
@@ -758,6 +823,7 @@ fn finalize_output<E: MediaEncoder>(
         return Ok(ItemOutcome::Done {
             output_path: output.to_string_lossy().to_string(),
             size_after,
+            notes: Vec::new(),
         });
     }
 
@@ -811,7 +877,7 @@ fn finalize_output<E: MediaEncoder>(
         }
         error
     };
-    if let Err(error) = rename_new(&plan.input, &displaced) {
+    if let Err(error) = rename_once_free(&plan.input, &displaced) {
         return Err(give_up(format!(
             "Could not move the original aside: {error}"
         )));
@@ -826,15 +892,14 @@ fn finalize_output<E: MediaEncoder>(
         })?;
         Ok::<String, String>(reason)
     };
-    if !original.is_some_and(|original| original.matches(&displaced)) {
-        let reason = "The original changed while it was being converted, so it was left as it is.";
-        let reason = put_back(&displaced, &plan.input, reason.into())?;
+    if !original.matches(&displaced) {
+        let reason = put_back(&displaced, &plan.input, ORIGINAL_CHANGED.into())?;
         return Err(give_up(reason));
     }
 
     let displaced_target = if let Some(target) = &plan.overwritten_target {
         let displaced_target = displaced_path_for(target);
-        if let Err(error) = rename_new(target, &displaced_target) {
+        if let Err(error) = rename_once_free(target, &displaced_target) {
             let reason = format!("Could not move the existing output aside: {error}");
             let reason = put_back(&displaced, &plan.input, reason)?;
             return Err(give_up(reason));
@@ -863,31 +928,234 @@ fn finalize_output<E: MediaEncoder>(
         let _ = remove_file(displaced_target);
     }
 
-    if backup_path.is_some() || target_backup_path.is_some() {
-        if let Ok(mut guard) = job.lock() {
-            if let Some(backup) = backup_path {
-                guard.replacements.push(BatchReplacement {
-                    backup_path: backup.to_string_lossy().to_string(),
-                    original_path: plan.input.to_string_lossy().to_string(),
-                    converted_path: output.to_string_lossy().to_string(),
-                    converted_file,
-                });
-            }
-            if let (Some(target), Some(backup)) = (&plan.overwritten_target, target_backup_path) {
-                guard.replacements.push(BatchReplacement {
-                    backup_path: backup.to_string_lossy().to_string(),
-                    original_path: target.to_string_lossy().to_string(),
-                    converted_path: output.to_string_lossy().to_string(),
-                    converted_file,
-                });
-            }
-        }
-    }
+    let of_the_original = backup_path.map(|backup| replacement(&backup, &plan.input, &output));
+    let of_the_target = plan
+        .overwritten_target
+        .as_ref()
+        .zip(target_backup_path)
+        .map(|(target, backup)| replacement(&backup, target, &output));
+    let replacements = of_the_original.into_iter().chain(of_the_target);
+    context.add_replacements(replacements.map(|done| BatchReplacement {
+        converted_file: Some(converted_file),
+        ..done
+    }));
 
     Ok(ItemOutcome::Done {
         output_path: output.to_string_lossy().to_string(),
         size_after,
+        notes: Vec::new(),
     })
+}
+
+pub(super) fn replacement(backup: &Path, original: &Path, converted: &Path) -> BatchReplacement {
+    BatchReplacement {
+        backup_path: backup.to_string_lossy().to_string(),
+        original_path: original.to_string_lossy().to_string(),
+        converted_path: converted.to_string_lossy().to_string(),
+        converted_file: None,
+        note: None,
+    }
+}
+
+/// How a file that was not done when the app died goes on.
+pub enum Interrupted {
+    /// The original is where it was.
+    StartOver,
+    /// The converted file is in its place. Converting that one would lose
+    /// quality, and the way back to the original.
+    Finished {
+        output: PathBuf,
+        replacements: Vec<BatchReplacement>,
+    },
+    /// Neither. Nothing was touched.
+    SourceChanged,
+}
+
+/// Undoes, or takes as done, what [`finalize_output`] left halfway. The
+/// original never stays hidden, whether there is a backup or not.
+///
+/// 0.2.0 did not write down which items it was working on, nor `result`, and
+/// all it said about the original is `size_before`.
+pub fn take_up_again(
+    plan: &EncodePlan,
+    size_before: u64,
+    result: Option<&Publication>,
+) -> Interrupted {
+    let is_original = |path: &Path| match plan.input_file {
+        Some(file) => file.matches(path),
+        None => fs::metadata(path).is_ok_and(|file| file.len() == size_before),
+    };
+    // 0.2.0 did not say what the file to overwrite was like, but it always made
+    // a backup of it a moment before touching it.
+    let old_target = plan.overwritten_file.or_else(|| {
+        let backup = newest_backup(plan.overwritten_target.as_ref()?)?;
+        Fingerprint::of(&backup).ok()
+    });
+    let is_old_target = |path: &Path| old_target.is_some_and(|file| file.matches(path));
+    let published = result.and_then(Publication::find);
+    if !plan.replace_original {
+        return published.map_or(Interrupted::StartOver, |output| Interrupted::Finished {
+            output,
+            replacements: Vec::new(),
+        });
+    }
+    if is_original(&plan.input) {
+        return Interrupted::StartOver;
+    }
+
+    // Until it takes the place of the original, the result is in the temporary
+    // file, and what has the final name is something else.
+    let is_in_place = plan.final_output.is_file()
+        && !is_old_target(&plan.final_output)
+        && !plan.temp_output.exists();
+    if published.is_some() || is_in_place {
+        let backup = keep_original(&plan.input, is_original);
+        // It is only hidden in the middle of a replacement.
+        let target = plan.overwritten_target.as_ref();
+        let is_target_hidden =
+            || target.is_some_and(|target| find_displaced(target, is_old_target).is_some());
+        if backup.is_none() && published.is_none() && !is_target_hidden() {
+            return Interrupted::SourceChanged;
+        }
+        let of_the_target = plan
+            .overwritten_target
+            .as_ref()
+            .and_then(|target| Some((keep_original(target, is_old_target)?, target)));
+        // Otherwise it stays unknown: the result may have ended under another
+        // name, and undo must not delete a file that is not ours.
+        let converted_file = published.as_ref().and(result).map(|result| result.file);
+        let output = published.unwrap_or_else(|| plan.final_output.clone());
+        let replaced = backup.map(|backup| (backup, &plan.input));
+        let replacements = replaced
+            .into_iter()
+            .chain(of_the_target)
+            .map(|(backup, original)| BatchReplacement {
+                converted_file,
+                ..replacement(&backup, original, &output)
+            })
+            .collect();
+        return Interrupted::Finished {
+            output,
+            replacements,
+        };
+    }
+
+    if let Some(target) = &plan.overwritten_target {
+        put_back(target, is_old_target);
+    }
+    put_back(&plan.input, is_original);
+    if is_original(&plan.input) {
+        Interrupted::StartOver
+    } else {
+        Interrupted::SourceChanged
+    }
+}
+
+/// The way back to an original whose place is taken by the result. If it was
+/// still hidden and has no backup, it becomes one.
+///
+/// Any other file that is hidden under its name was left by an older job:
+/// undoing must not bring that one back.
+fn keep_original(original: &Path, is_it: impl Fn(&Path) -> bool) -> Option<PathBuf> {
+    let backup = find_backup(original, &is_it);
+    let Some(displaced) = find_displaced(original, &is_it) else {
+        return backup;
+    };
+    let same =
+        |backup: &PathBuf| Fingerprint::of(&displaced).is_ok_and(|file| file.matches(backup));
+    if let Some(backup) = backup.filter(same) {
+        let _ = remove_file(&displaced);
+        return Some(backup);
+    }
+    let place = backup_path_for(original);
+    let kept = place
+        .parent()
+        .map_or(Ok(()), fs::create_dir_all)
+        .and_then(|()| rename_new(&displaced, &place));
+    match kept {
+        Ok(()) => Some(place),
+        Err(_) => {
+            // At least where it can be seen.
+            return_to(&displaced, original);
+            None
+        }
+    }
+}
+
+/// Never on top of another file: beside it, if the name was taken.
+fn put_back(original: &Path, is_it: impl Fn(&Path) -> bool) {
+    if is_it(original) {
+        return;
+    }
+    let displaced = find_displaced(original, &is_it);
+    // A backup can belong to an earlier job.
+    let backup = || find_backup(original, &is_it).filter(|_| !original.exists());
+    // Someone may have edited it a moment before it was set aside. Better a
+    // version that nobody expected in sight than the only one hidden.
+    let unknown = || find_displaced(original, |_| true);
+    if let Some(copy) = displaced.or_else(backup).or_else(unknown) {
+        return_to(&copy, original);
+    }
+}
+
+fn return_to(copy: &Path, original: &Path) {
+    if let Err(error) = move_to_name(copy, original) {
+        eprintln!(
+            "[QMO][batch] Could not put {} back: {error}",
+            original.display()
+        );
+    }
+}
+
+/// Set aside by a replacement that was under way.
+fn find_displaced(original: &Path, is_it: impl Fn(&Path) -> bool) -> Option<PathBuf> {
+    newest_file(original.parent()?, |name, path| {
+        let rest = name.strip_prefix(DISPLACED_PREFIX);
+        let rest = rest.and_then(|rest| rest.get(STAMP_LENGTH..)?.strip_prefix('-'));
+        rest.is_some_and(|name| is_named_after(&stem_of(Path::new(name)), path, original))
+            && is_it(path)
+    })
+}
+
+fn find_backup(original: &Path, is_it: impl Fn(&Path) -> bool) -> Option<PathBuf> {
+    newest_file(backup_path_for(original).parent()?, |_, path| {
+        is_backup_of(path, original) && is_it(path)
+    })
+}
+
+fn newest_backup(original: &Path) -> Option<PathBuf> {
+    find_backup(original, |_| true)
+}
+
+fn is_backup_of(path: &Path, original: &Path) -> bool {
+    let stem = stem_of(path);
+    let end = stem.len().checked_sub(STAMP_LENGTH + 1);
+    let stem = end.and_then(|end| stem.get(..end));
+    stem.is_some_and(|stem| is_named_after(stem, path, original))
+}
+
+/// `stem` is what the name of `copy` says about its original. Very long ones
+/// were shortened to make room for the date.
+fn is_named_after(stem: &str, copy: &Path, original: &Path) -> bool {
+    const LONG: usize = 100;
+    let whole = stem_of(original);
+    copy.extension() == original.extension()
+        && (stem == whole || (stem.len() >= LONG && whole.starts_with(stem)))
+}
+
+fn stem_of(path: &Path) -> String {
+    let stem = path.file_stem().unwrap_or_default();
+    stem.to_string_lossy().into_owned()
+}
+
+/// Of files whose names only differ in the date.
+fn newest_file(folder: &Path, is_it: impl Fn(&str, &Path) -> bool) -> Option<PathBuf> {
+    fs::read_dir(folder)
+        .ok()?
+        .filter_map(Result::ok)
+        .filter(|entry| is_it(&entry.file_name().to_string_lossy(), &entry.path()))
+        .map(|entry| entry.path())
+        .max()
 }
 
 /// Something may have taken the name while ffmpeg worked. Then the file gets a
@@ -919,11 +1187,20 @@ fn savings_rejection(
     None
 }
 
+const DISPLACED_PREFIX: &str = ".qmo-replacing-";
+/// Of the date in the names of backups and displaced files.
+const STAMP_LENGTH: usize = "20260827_100000_000000000".len();
+const ORIGINAL_CHANGED: &str =
+    "The original changed while it was being converted, so it was left as it is.";
+
 /// Hidden sibling that holds the original while its replacement is put in
 /// place. Same folder, so the move is a rename and cannot half-succeed.
-fn displaced_path_for(source: &Path) -> PathBuf {
+pub(super) fn displaced_path_for(source: &Path) -> PathBuf {
     let stamp = chrono::Local::now().format("%Y%m%d_%H%M%S_%f");
-    source.with_file_name(prefixed_name(&format!(".qmo-replacing-{stamp}-"), source))
+    source.with_file_name(prefixed_name(
+        &format!("{DISPLACED_PREFIX}{stamp}-"),
+        source,
+    ))
 }
 
 pub fn backup_path_for(source: &Path) -> PathBuf {
@@ -935,11 +1212,7 @@ pub fn backup_path_for(source: &Path) -> PathBuf {
     dir.join(backup_file_name(source))
 }
 
-fn update_item<F>(
-    job: &Arc<Mutex<BatchJobStatus>>,
-    index: usize,
-    apply: F,
-) -> Option<BatchItemStatus>
+fn update_item<F>(job: &Mutex<BatchJobStatus>, index: usize, apply: F) -> Option<BatchItemStatus>
 where
     F: FnOnce(&mut BatchItemStatus),
 {
@@ -950,7 +1223,7 @@ where
 }
 
 /// Counters are derived from the item that just reached a terminal state.
-fn apply_terminal_state(job: &Arc<Mutex<BatchJobStatus>>, status: &BatchItemStatus) {
+fn apply_terminal_state(job: &Mutex<BatchJobStatus>, status: &BatchItemStatus) {
     let Ok(mut guard) = job.lock() else {
         return;
     };
@@ -966,10 +1239,7 @@ fn apply_terminal_state(job: &Arc<Mutex<BatchJobStatus>>, status: &BatchItemStat
     }
 }
 
-fn recalculate_terminal_state(job: &Arc<Mutex<BatchJobStatus>>) {
-    let Ok(mut guard) = job.lock() else {
-        return;
-    };
+fn recalculate_terminal_state(guard: &mut BatchJobStatus) {
     let mut done = 0;
     let mut failed = 0;
     let mut skipped = 0;
@@ -994,36 +1264,85 @@ fn recalculate_terminal_state(job: &Arc<Mutex<BatchJobStatus>>) {
     guard.bytes_after = bytes_after;
 }
 
-fn emit_progress<V: BatchEvents>(job: &Arc<Mutex<BatchJobStatus>>, events: &V) {
-    let summary = job.lock().ok().map(|guard| guard.summary());
+fn emit_progress<V: BatchEvents>(job: &Mutex<BatchJobStatus>, pace: &Pace, events: &V) {
+    let summary = job.lock().ok().map(|mut guard| {
+        pace.update(&mut guard);
+        guard.summary()
+    });
     if let Some(summary) = summary {
         events.progress(&summary);
     }
 }
 
-fn finish_job<V: BatchEvents>(job: &Arc<Mutex<BatchJobStatus>>, cancel: &AtomicBool, events: &V) {
-    let snapshot = {
-        let Ok(mut guard) = job.lock() else {
-            return;
-        };
-        guard.running = false;
-        guard.cancelled = cancel.load(Ordering::Relaxed);
-        guard.finished_at = Some(chrono::Local::now().to_rfc3339());
-        if guard.cancelled {
-            for item in guard.items.iter_mut() {
-                if matches!(
-                    item.state,
-                    BatchItemState::Pending | BatchItemState::Running
-                ) {
-                    item.state = BatchItemState::Cancelled;
-                }
-            }
+fn finish_job<V: BatchEvents>(job: &Mutex<BatchJobStatus>, cancel: &AtomicBool, events: &V) {
+    let cancelled = cancel.load(Ordering::Relaxed);
+    close(job, cancelled, events, |item| {
+        // Without a cancellation there is nothing left to do.
+        if cancelled {
+            item.state = BatchItemState::Cancelled;
         }
+    });
+}
+
+/// Ends a job that cannot run, or that broke halfway.
+pub fn fail_job<V: BatchEvents>(job: &Mutex<BatchJobStatus>, reason: &str, events: &V) {
+    close(job, false, events, |item| {
+        item.state = BatchItemState::Failed;
+        item.error = Some(reason.to_string());
+    });
+}
+
+/// Ends a job that was discarded while it waited for its disk.
+pub fn cancel_rest(job: &mut BatchJobStatus) {
+    recalculate_terminal_state(job);
+    end(job, true, |item| item.state = BatchItemState::Cancelled);
+}
+
+fn close<V: BatchEvents>(
+    job: &Mutex<BatchJobStatus>,
+    cancelled: bool,
+    events: &V,
+    unfinished: impl Fn(&mut BatchItemStatus),
+) {
+    let snapshot = {
+        let mut guard = job.lock().unwrap_or_else(PoisonError::into_inner);
+        end(&mut guard, cancelled, unfinished);
         guard.clone()
     };
 
     events.progress(&snapshot.summary());
     events.done(&snapshot);
+}
+
+/// `unfinished` decides what becomes of the items that did not get to the end.
+fn end(job: &mut BatchJobStatus, cancelled: bool, unfinished: impl Fn(&mut BatchItemStatus)) {
+    job.running = false;
+    job.queued = false;
+    job.cancelled = cancelled;
+    job.speed = None;
+    job.seconds_left = None;
+    job.finished_at = Some(chrono::Local::now().to_rfc3339());
+    for item in job.items.iter_mut().filter(|item| !item.state.is_over()) {
+        unfinished(item);
+    }
+    let failed = |item: &&BatchItemStatus| item.state == BatchItemState::Failed;
+    job.failed = job.items.iter().filter(failed).count();
+    if !cancelled {
+        job.progress = 1.0;
+    }
+}
+
+fn wait_for_folder<V: BatchEvents>(job: &Mutex<BatchJobStatus>, folder: &Path, events: &V) {
+    let snapshot = {
+        let mut guard = job.lock().unwrap_or_else(PoisonError::into_inner);
+        guard.queued = true;
+        guard.waiting_for = Some(folder.to_string_lossy().into_owned());
+        guard.speed = None;
+        guard.seconds_left = None;
+        guard.clone()
+    };
+    events.waiting(&snapshot);
+    events.progress(&snapshot.summary());
 }
 
 pub fn new_job_status(
@@ -1034,7 +1353,12 @@ pub fn new_job_status(
 ) -> BatchJobStatus {
     BatchJobStatus {
         job_id,
+        kind: JobKind::Convert,
         running: true,
+        queued: false,
+        progress: 0.0,
+        speed: None,
+        seconds_left: None,
         cancelled: false,
         total: items.len(),
         done: 0,
@@ -1051,6 +1375,7 @@ pub fn new_job_status(
         finalized: false,
         workspace_id: None,
         workspace_root: None,
+        waiting_for: None,
     }
 }
 
@@ -1078,6 +1403,10 @@ mod tests {
     }
 
     impl MediaEncoder for ConcurrencyEncoder {
+        fn cut(&self, _: &CutRequest, _: CutWork<'_>) -> Result<PreparedCut, CutError> {
+            unimplemented!()
+        }
+
         fn probe_duration(&self, _path: &Path) -> Option<f64> {
             Some(1.0)
         }
@@ -1105,6 +1434,10 @@ mod tests {
     }
 
     impl MediaEncoder for FakeEncoder {
+        fn cut(&self, _: &CutRequest, _: CutWork<'_>) -> Result<PreparedCut, CutError> {
+            unimplemented!()
+        }
+
         fn probe_duration(&self, _path: &Path) -> Option<f64> {
             Some(10.0)
         }
@@ -1180,7 +1513,7 @@ mod tests {
         cancel: Arc<AtomicBool>,
         capabilities: &[VideoBackendCapability],
     ) -> (BatchJobStatus, Arc<CollectedEvents>) {
-        let plans = plan_items_with_capabilities(&paths, &settings, capabilities);
+        let plans = plan_items_with_capabilities(&paths, &settings, capabilities, &|_| false);
         let statuses: Vec<BatchItemStatus> =
             plans.iter().map(|planned| planned.status.clone()).collect();
         let job = Arc::new(Mutex::new(new_job_status(
@@ -1323,11 +1656,14 @@ mod tests {
 
         assert_eq!(job.done, 1);
         assert_eq!(fs::metadata(&source).unwrap().len(), 200);
-        let replacements = job.replacements;
-        let backup_times = read_timestamps(Path::new(&replacements[0].backup_path)).unwrap();
+        let backup_times = read_timestamps(Path::new(&job.replacements[0].backup_path)).unwrap();
         assert_eq!(backup_times.modified, original_time);
-        assert_eq!(state.apply_batch_replacements(&replacements).unwrap(), 1);
-        assert_eq!(state.apply_batch_replacements(&replacements).unwrap(), 0);
+        let job = BatchJobStatus {
+            workspace_id: state.workspace_id.clone(),
+            ..job
+        };
+        assert_eq!(state.record_batch(&job), Ok(true));
+        assert_eq!(state.record_batch(&job), Ok(true));
         assert_eq!(state.undo_stack.len(), 1);
         state.undo_last().unwrap();
 
@@ -1418,12 +1754,42 @@ mod tests {
         assert_eq!(fs::metadata(&target_backup.backup_path).unwrap().len(), 700);
     }
 
+    #[test]
+    fn a_file_that_changed_while_it_waited_is_left_alone() {
+        let settings = image_settings(OutputMode::ReplaceOriginal {
+            backup: true,
+            confirmed: true,
+        });
+        let dir = tempfile::tempdir().unwrap();
+        let source = write_source(dir.path(), "a.jpg", 1000);
+        let plans = plan_items(std::slice::from_ref(&source), &settings);
+        fs::write(&source, "edited meanwhile").unwrap();
+        let items = plans.iter().map(|plan| plan.status.clone()).collect();
+        let job = new_job_status("job".into(), items, None, true);
+        let job = Arc::new(Mutex::new(job));
+        run_job(
+            Arc::clone(&job),
+            plans,
+            settings,
+            Arc::new(FakeEncoder::new(10)),
+            Arc::new(CollectedEvents::default()),
+            Arc::default(),
+        );
+        assert_eq!(job.lock().unwrap().failed, 1);
+        assert_eq!(fs::read_to_string(&source).unwrap(), "edited meanwhile");
+        assert!(no_temp_files(dir.path()));
+    }
+
     /// Something else writes to `arrives_at` while the encoder works.
     struct SharedFolder {
         arrives_at: PathBuf,
     }
 
     impl MediaEncoder for SharedFolder {
+        fn cut(&self, _: &CutRequest, _: CutWork<'_>) -> Result<PreparedCut, CutError> {
+            unimplemented!()
+        }
+
         fn probe_duration(&self, _path: &Path) -> Option<f64> {
             Some(1.0)
         }
@@ -1694,7 +2060,7 @@ mod tests {
         settings.video.codec = VideoCodec::H265;
 
         let plans = plan_items(&[clip], &settings);
-        let plan = plans[0].plan.as_ref().unwrap();
+        let plan = plans[0].plan.as_ref().unwrap().encode();
         assert_eq!(plan.media_type, BatchMediaType::Video);
         assert!(plan.attempts[0].output_flags.join(" ").contains("libx265"));
         assert_eq!(plan.final_output.extension().unwrap(), "mp4");
@@ -1800,7 +2166,7 @@ mod tests {
             available: true,
             reason: None,
         }];
-        let plans = plan_items_with_capabilities(&paths, &settings, &capabilities);
+        let plans = plan_items_with_capabilities(&paths, &settings, &capabilities, &|_| false);
         let statuses = plans.iter().map(|item| item.status.clone()).collect();
         let job = Arc::new(Mutex::new(new_job_status(
             "hardware-concurrency".into(),
@@ -1837,7 +2203,13 @@ mod tests {
             name: "_optimized".into(),
         });
         let mut plans = plan_items(&paths, &settings);
-        let completed_output = plans[0].plan.as_ref().unwrap().final_output.clone();
+        let completed_output = plans[0]
+            .plan
+            .as_ref()
+            .unwrap()
+            .encode()
+            .final_output
+            .clone();
         fs::write(&completed_output, vec![b'd'; 120]).unwrap();
         plans[0].status.state = BatchItemState::Done;
         plans[0].status.progress = 1.0;

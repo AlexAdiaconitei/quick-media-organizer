@@ -152,7 +152,9 @@ fn opening_an_album_walks_it_once() {
     assert_eq!(frontend.total, 3);
 
     let (walks, _, _) = walks::during(|| {
-        app.do_with(|state| state.apply_batch_replacements(&[]).unwrap());
+        // It wrote nothing in this album.
+        let job = crate::batch::runner::new_job_status("job".into(), vec![], None, false);
+        app.do_with(|state| assert!(state.record_batch(&job).unwrap()));
         app.do_with(|state| state.restart_queue().unwrap());
     });
     assert_eq!(walks, 1, "starting over");

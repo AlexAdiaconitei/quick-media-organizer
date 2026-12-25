@@ -22,7 +22,8 @@ vi.mock("@tauri-apps/api/webview", () => ({
   getCurrentWebview: () => ({ onDragDropEvent: async () => () => {} }),
 }));
 
-import { buildScreenshotWorkspaceState } from "../screenshotDemo";
+import { translate } from "../i18n";
+import { buildScreenshotBatchJob, buildScreenshotWorkspaceState } from "../screenshotDemo";
 import type { AppSettings, WorkspaceInfo } from "../types";
 import { App } from "./app.svelte";
 
@@ -176,6 +177,24 @@ describe("the list", () => {
     expect(app.home.selected?.id).toBe("c");
   });
 
+  it("says why a folder with jobs stays, without offering to go on", async () => {
+    app.home.remove(app.home.items[0]);
+    app.notices.confirm?.onConfirm();
+    (await asked("remove_workspace")).refuse("storage.unfinishedJobs");
+    await settle();
+    expect(app.notices.confirm).toBeNull();
+    expect(translate("en", app.notices.message)).toContain("jobs that are not finished");
+    expect(app.home.items.map(({ id }) => id)).toContain("a");
+
+    app.notices.dismiss();
+    void app.home.locate(app.home.items[0]);
+    (await asked("pick_folder")).answer("D:\\moved");
+    (await asked("relocate_workspace")).refuse("storage.unfinishedJobs");
+    await settle();
+    expect(app.notices.confirm).toBeNull();
+    expect(translate("es", app.notices.message)).toContain("trabajos sin terminar");
+  });
+
   it.each(["storage.differentAlbum", "storage.otherSession"])(
     "asks before using a doubtful folder: %s",
     async (question) => {
@@ -204,5 +223,64 @@ describe("the list", () => {
     (await asked("add_workspace")).refuse("storage.unavailable");
     await settle();
     expect(app.notices.message).toBe("Only folders can be added here.");
+  });
+});
+
+describe("jobs", () => {
+  const job = (job_id: string, workspace_id: string, over = false) => ({
+    ...buildScreenshotBatchJob(over),
+    job_id,
+    workspace_id,
+    finalized: false,
+  });
+
+  it("tells about the one that works before those that wait for a disk", () => {
+    const waiting = { ...job("1", "a"), waiting_for: "D:\\a" };
+    app.jobs.list = [job("0", "c", true), waiting, job("2", "b")];
+    expect(app.home.job()?.job_id).toBe("2");
+    expect(app.home.job("a")?.job_id).toBe("1");
+    // It is over, and nothing says that it could not be recorded.
+    expect(app.home.job("c")).toBeNull();
+  });
+
+  it("tells about one that could not be recorded until it is", async () => {
+    void app.jobs.applyDone(job("1", "a", true));
+    (await asked("finalize_batch_job")).refuse("storage.saveFailed");
+    await settle();
+    expect(app.home.job("a")?.job_id).toBe("1");
+
+    void app.jobs.recordFinished();
+    (await asked("finalize_batch_job")).answer({ state: closed(), notice: null });
+    await settle();
+    expect(app.home.job("a")).toBeNull();
+  });
+
+  it("recording one while a folder opens does not take the user back", async () => {
+    void app.workspace.openKnown("a");
+    const opening = await asked("open_workspace");
+    void app.jobs.applyDone(job("1", "a", true));
+    const recording = await asked("finalize_batch_job");
+    opening.answer(stateOf("a"));
+    await settle();
+    recording.answer({ state: closed(), notice: null });
+    await settle();
+    expect(app.view).toBe("workspace");
+    // Opening a folder tries the recording again, which changes nothing.
+    (await asked("finalize_batch_job")).answer({ state: stateOf("a"), notice: null });
+    (await asked("get_state")).answer(stateOf("a"));
+    await settle();
+    expect(app.view).toBe("workspace");
+  });
+
+  it("a folder that was opening while one was recorded is asked for again", async () => {
+    void app.workspace.openKnown("a");
+    const opening = await asked("open_workspace");
+    void app.jobs.applyDone(job("1", "a", true));
+    (await asked("finalize_batch_job")).answer({ state: closed(), notice: null });
+    await settle();
+    opening.answer(stateOf("a"));
+    (await asked("get_state")).answer({ ...stateOf("a"), total: 999 });
+    await settle();
+    expect(app.workspace.data.total).toBe(999);
   });
 });

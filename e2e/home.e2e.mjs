@@ -340,7 +340,9 @@ test("work that was interrupted is on Home after the next start", async ({ launc
     await expect(app.page.locator(".batch-card")).toBeVisible();
     if (locale === "en") await app.close();
   }
-  const { job_id: jobId } = await invoke(app, "get_active_batch_job");
+  const [{ job_id: jobId }] = await invoke(app, "list_jobs");
   await invoke(app, "cancel_batch_job", { jobId });
-  await expect.poll(async () => (await invoke(app, "get_active_batch_job"))?.running ?? false).toBe(false);
+  await expect
+    .poll(async () => (await invoke(app, "list_jobs")).some((job) => job.running))
+    .toBe(false);
 });

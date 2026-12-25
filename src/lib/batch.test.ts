@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   applyRescan,
   formatFailureReport,
+  formatTimeLeft,
   itemIsInsideFolder,
   metadataFate,
   shouldReseedQueue,
@@ -42,6 +43,18 @@ describe("recovered batch jobs", () => {
   it("does not finalize running or already finalized jobs", () => {
     expect(shouldFinalizeRecoveredJob({ ...job, running: true })).toBe(false);
     expect(shouldFinalizeRecoveredJob({ ...job, finalized: true })).toBe(false);
+  });
+});
+
+describe("time left", () => {
+  it("shows no more units than it needs", () => {
+    expect([0, 44.6, 125, 3599.7, 7384].map(formatTimeLeft)).toEqual([
+      "1 s",
+      "45 s",
+      "2:05 min",
+      "1:00 h",
+      "2:03 h",
+    ]);
   });
 });
 
@@ -130,7 +143,6 @@ describe("applyRescan", () => {
 describe("shouldReseedQueue", () => {
   const base = {
     hasQueue: true,
-    jobRunning: false,
     hasInitialItems: false,
     itemCount: 0,
     seededFolder: null as string | null,
@@ -155,10 +167,6 @@ describe("shouldReseedQueue", () => {
 
   it("leaves a single handed-in file alone", () => {
     expect(shouldReseedQueue({ ...base, hasInitialItems: true })).toBe(false);
-  });
-
-  it("never touches the list under a running job", () => {
-    expect(shouldReseedQueue({ ...base, jobRunning: true })).toBe(false);
   });
 
   it("does nothing when the editor has no folder open", () => {

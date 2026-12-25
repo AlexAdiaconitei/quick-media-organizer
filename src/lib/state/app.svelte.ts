@@ -2,7 +2,6 @@ import { listen } from "@tauri-apps/api/event";
 import { createContext, tick } from "svelte";
 
 import { initErrorReporting, invokeLogged, reportError } from "../errorReporter";
-import { translate } from "../i18n";
 import { getScreenshotMode } from "../screenshotDemo";
 import { failSplash, removeSplash } from "../splash";
 import type { Bootstrap, StorageNotice } from "../types";
@@ -25,7 +24,7 @@ export class App {
   readonly preferences = new Preferences(this.notices);
   readonly jobs = new Jobs();
   readonly workspace = new Workspace(this.preferences, this.notices, this.jobs);
-  readonly home = new Home(this.workspace, this.preferences, this.notices);
+  readonly home = new Home(this.workspace, this.preferences, this.notices, this.jobs);
   readonly folderPicker = new FolderPickerState(this.workspace, this.preferences, this.notices);
   readonly updates = new Updates(this.notices, this.preferences);
   readonly screenshotMode = getScreenshotMode();
@@ -35,6 +34,7 @@ export class App {
   started = $state(false);
   showOptions = $state(false);
   showHelp = $state(false);
+  #stopFollowing = () => {};
 
   readonly view: AppView = $derived(
     this.preferences.showWelcome || !this.workspace.data.folder_path ? "home" : "workspace",
@@ -66,6 +66,10 @@ export class App {
     });
   }
 
+  stop() {
+    this.#stopFollowing();
+  }
+
   async #load() {
     const { home, jobs, notices, preferences, workspace } = this;
     // Before asking: from then on notices only arrive as events.
@@ -83,12 +87,12 @@ export class App {
     preferences.startSaving();
     for (const notice of bootstrap.notices) this.#showNotice(notice);
     // None of this holds up the first screen, nor each other.
+    this.#stopFollowing = jobs.follow();
     void home.refresh();
     const inBackground = [
       notices.refreshErrorLog(),
       workspace.checkFfmpeg(),
       home.listenForDrops(() => this.view === "home" && !this.covered),
-      home.followJob(),
     ];
     for (const work of inBackground) {
       work.catch((error) => void reportError(String(error), { phase: "startup" }));
@@ -105,8 +109,8 @@ export class App {
     if (document.activeElement === document.body) this.focusMain();
   }
 
-  #showNotice({ key, args }: StorageNotice) {
-    this.notices.show(translate(this.preferences.locale, key, args), true, 12000);
+  #showNotice(notice: StorageNotice) {
+    this.notices.showStorage(this.preferences.locale, notice);
   }
 
   /// Puts the keyboard back on the view once nothing covers it.

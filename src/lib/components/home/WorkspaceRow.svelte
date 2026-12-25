@@ -14,13 +14,14 @@
   const opening = $derived(workspace.opening?.id === folder.id);
   const unavailable = $derived(folder.availability === "unavailable");
   const progress = $derived(workspaceProgress(folder));
-  const job = $derived(home.job?.workspace_id === folder.id ? home.job : null);
+  const job = $derived(home.job(folder.id));
   /// Only one row is reached with Tab; the arrows go through the rest.
   const tabindex = $derived(selected ? 0 : -1);
 
   const status = $derived.by(() => {
     if (opening) return t(locale, "home.opening");
     if (unavailable) return t(locale, "home.unavailable");
+    if (job?.waiting_for) return t(locale, "home.jobWaitingChip");
     if (job) return t(locale, job.running ? "home.jobChip" : "home.jobPendingChip");
     if (folder.availability === "unknown") {
       return t(locale, home.checking ? "home.checking" : "home.noAnswer");
