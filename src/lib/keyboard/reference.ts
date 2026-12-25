@@ -14,6 +14,7 @@ export type ShortcutAction =
   | "options"
   | "trimStart"
   | "trimEnd"
+  | "edit"
   | "help"
   | "cancel";
 
@@ -44,6 +45,7 @@ export function shortcutReference(locale: Locale): ShortcutEntry[] {
     entry("options", [modLabel("O")], "shortcuts.options"),
     entry("trimStart", ["[", altLabel("[")], "trim.setStart"),
     entry("trimEnd", ["]", altLabel("]")], "trim.setEnd"),
+    entry("edit", ["E", altLabel("E")], "shortcuts.edit"),
     entry("help", ["?"], "shortcuts.help"),
     entry("cancel", ["Esc"], "shortcuts.cancel"),
   ];
@@ -55,7 +57,7 @@ export function barShortcuts(
   { video, armed }: { video: boolean; armed: boolean },
 ): ShortcutEntry[] {
   return shortcutReference(locale).filter(({ action }) => {
-    if (action === "trimStart" || action === "trimEnd") return video;
+    if (["trimStart", "trimEnd", "edit"].includes(action)) return video;
     if (action === "cancel") return armed;
     return true;
   });

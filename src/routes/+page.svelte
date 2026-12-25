@@ -15,6 +15,7 @@
   import { appShortcuts } from "$lib/keyboard/contexts";
   import { createKeyHandler } from "$lib/keyboard/registry";
   import { App, setApp } from "$lib/state/app.svelte";
+  import EditorView from "$lib/views/EditorView.svelte";
   import HomeView from "$lib/views/HomeView.svelte";
   import WorkspaceView from "$lib/views/WorkspaceView.svelte";
 
@@ -56,10 +57,17 @@
     class:screenshot-demo={demoMode && app.screenshotMode !== "welcome"}
     data-screenshot-ready={app.screenshotMode ?? undefined}
   >
-    <AppHeader />
-    <WorkspaceBanners />
+    {#if app.view !== "editor"}
+      <AppHeader />
+      <WorkspaceBanners />
+    {/if}
 
-    {#if app.view === "home"}
+    {#if app.editing}
+      <!-- Another video is another session, with its own player and history. -->
+      {#key app.editing}
+        <EditorView editing={app.editing} />
+      {/key}
+    {:else if app.view === "home"}
       <HomeView />
     {:else if app.view === "workspace"}
       <WorkspaceView />

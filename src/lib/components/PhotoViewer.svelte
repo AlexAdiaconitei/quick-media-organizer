@@ -12,6 +12,7 @@
     videoRef = $bindable<HTMLVideoElement | null>(null),
     demoMode = false,
     videoWithSound = false,
+    startAt,
     onError = () => {},
   }: {
     locale: Locale;
@@ -19,6 +20,8 @@
     videoRef?: HTMLVideoElement | null;
     demoMode?: boolean;
     videoWithSound?: boolean;
+    /// Where to start a video, in seconds. Asked once each time one is shown.
+    startAt?: (path: string) => number;
     onError?: (message: string) => void;
   } = $props();
 
@@ -53,6 +56,7 @@
             {mediaKey}
             {demoMode}
             {videoWithSound}
+            {startAt}
             bind:videoRef
             onOpenExternal={() => void openInDefaultApp()}
           />

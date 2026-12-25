@@ -6,6 +6,7 @@ import type {
   BatchItemStatus,
   BatchPreset,
   BatchSettings,
+  CutRequest,
   FfmpegCapabilities,
   ImageFormat,
   MediaItem,
@@ -282,6 +283,10 @@ export async function startJob(
   settings: BatchSettings,
 ): Promise<BatchJobStatus> {
   return invokeLogged<BatchJobStatus>("start_batch_job", { paths, settings });
+}
+
+export async function startCut(request: CutRequest): Promise<BatchJobStatus> {
+  return invokeLogged<BatchJobStatus>("start_cut_job", { request });
 }
 
 export async function cancelJob(jobId: string): Promise<void> {

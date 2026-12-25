@@ -122,6 +122,58 @@ export interface PhotoPreviewInfo {
   error: "unreadable" | "noFfmpeg" | "cancelled" | null;
 }
 
+/// Answer of `probe_media`.
+export interface MediaProbe {
+  duration_ms: number;
+  width: number;
+  height: number;
+  fps: number;
+  video_codec: string;
+  audio_codec: string | null;
+  rotation: number;
+  size_bytes: number;
+  captured_at: string | null;
+}
+
+// --- Cutting videos ------------------------------------------------------
+
+export interface KeepRange {
+  start_ms: number;
+  end_ms: number;
+  name?: string | null;
+}
+
+export type CutDestination =
+  | { mode: "sibling" }
+  | { mode: "folder"; path: string }
+  | { mode: "replace_original"; confirmed: boolean };
+
+export interface CutRequest {
+  source: string;
+  /// What stays, in order and without overlaps.
+  keep: KeepRange[];
+  output: "joined" | "separate";
+  precision: { mode: "keyframe" } | { mode: "exact"; video: VideoSettings };
+  destination: CutDestination;
+}
+
+/// Cuts that have not been exported, as they are stored.
+export interface VideoEdit {
+  keep: KeepRange[];
+  playhead_ms: number;
+  exact: boolean;
+  exported: boolean;
+}
+
+/// Answer of `open_video_edit`.
+export interface OpenedEdit {
+  /// Tells two versions of the video apart.
+  version: string;
+  edit: VideoEdit | null;
+  /// The cuts were made on another version of the video.
+  changed: boolean;
+}
+
 export interface MediaFileDiagnosis {
   issue: "empty" | "too_small" | "content_mismatch" | "unknown";
   size_bytes: number;

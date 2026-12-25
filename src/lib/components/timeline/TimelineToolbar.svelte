@@ -9,10 +9,12 @@
   let {
     locale,
     editor,
+    summary = true,
     onDone,
   }: {
     locale: Locale;
     editor: TimelineEditor;
+    summary?: boolean;
     onDone: () => void;
   } = $props();
 
@@ -77,22 +79,6 @@
     {@render tool("timeline.undo", modLabel("Z"), !editor.canUndo, () => editor.undo())}
     {@render tool("timeline.redo", modLabel("Shift+Z"), !editor.canRedo, () => editor.redo())}
   </div>
-
-  <div class="group">
-    <button
-      type="button"
-      class="tool"
-      aria-pressed={editor.snapping}
-      title={t(locale, "timeline.snapHint")}
-      onmousedown={keepFocus}
-      onclick={() => (editor.snapping = !editor.snapping)}
-    >
-      {t(locale, "timeline.snap")}
-    </button>
-    {@render tool("timeline.zoomOut", "", false, () => editor.zoom(ZOOM_STEP), "−")}
-    {@render tool("timeline.zoomIn", "", false, () => editor.zoom(1 / ZOOM_STEP), "+")}
-    {@render tool("timeline.fit", "", false, () => editor.fit())}
-  </div>
 </div>
 
 <div class="details">
@@ -128,12 +114,31 @@
   {:else}
     <span>{t(locale, "timeline.hint")}</span>
   {/if}
-  <span class="summary">
-    {format(locale, editor.segments.length === 1 ? "timeline.onePart" : "timeline.parts", {
-      count: editor.segments.length,
-      duration: formatClock(keptMs),
-    })}
-  </span>
+  <div class="end">
+    {#if summary}
+      <span>
+        {format(locale, editor.segments.length === 1 ? "timeline.onePart" : "timeline.parts", {
+          count: editor.segments.length,
+          duration: formatClock(keptMs),
+        })}
+      </span>
+    {/if}
+    <div class="group">
+      <button
+        type="button"
+        class="tool"
+        aria-pressed={editor.snapping}
+        title={t(locale, "timeline.snapHint")}
+        onmousedown={keepFocus}
+        onclick={() => (editor.snapping = !editor.snapping)}
+      >
+        {t(locale, "timeline.snap")}
+      </button>
+      {@render tool("timeline.zoomOut", "", false, () => editor.zoom(ZOOM_STEP), "−")}
+      {@render tool("timeline.zoomIn", "", false, () => editor.zoom(1 / ZOOM_STEP), "+")}
+      {@render tool("timeline.fit", "", false, () => editor.fit())}
+    </div>
+  </div>
 </div>
 
 <style>
@@ -146,7 +151,7 @@
   }
 
   .toolbar {
-    gap: 0.5rem 1rem;
+    gap: 0.5rem 0.6rem;
   }
 
   .group {
@@ -195,7 +200,10 @@
     color: var(--text);
   }
 
-  .summary {
+  .end {
+    display: flex;
+    align-items: center;
+    gap: 0.8rem;
     margin-left: auto;
   }
 </style>

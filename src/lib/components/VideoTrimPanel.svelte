@@ -11,6 +11,7 @@
     disabled = false,
     screenshotDemo = false,
     onApply,
+    onOpenEditor,
   }: {
     locale: Locale;
     videoRef?: HTMLVideoElement | null;
@@ -21,6 +22,7 @@
     disabled?: boolean;
     screenshotDemo?: boolean;
     onApply: (trimStart: number, trimEnd: number) => void;
+    onOpenEditor: () => void;
   } = $props();
 
   let duration = $state(0);
@@ -79,7 +81,6 @@
       } else {
         trimStart = 0;
         trimEnd = nextDuration;
-        videoRef.currentTime = 0;
       }
       return;
     }
@@ -246,6 +247,10 @@
       {t(locale, "trim.apply")}
     </button>
   </div>
+
+  <button type="button" class="ghost-btn trim-editor" {disabled} onclick={onOpenEditor}>
+    {t(locale, "trim.openEditor")}
+  </button>
 
   <p class="trim-hint">
     {format(locale, "trim.hint", {

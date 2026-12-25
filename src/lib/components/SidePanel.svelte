@@ -61,6 +61,7 @@
           screenshotDemo={app.screenshotMode === "workspace-video"}
           notice={notices.trim}
           onApply={workspace.trimVideo}
+          onOpenEditor={app.editCurrent}
         />
       {/if}
     </div>

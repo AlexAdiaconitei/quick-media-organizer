@@ -133,7 +133,12 @@ export class App {
 
   /** The next native folder dialog gets this answer. @param {string} folder */
   async answerFolderDialog(folder) {
-    await this.page.evaluate(answerNextFolderDialog, folder);
+    await this.page.evaluate(answerNextDialog, { command: "pick_folder", path: folder });
+  }
+
+  /** Same, for the one that asks for a video. @param {string} video */
+  async answerVideoDialog(video) {
+    await this.page.evaluate(answerNextDialog, { command: "pick_video", path: video });
   }
 
   /**
@@ -201,17 +206,17 @@ export async function registerFolders(dataDir, folders) {
  * Runs in the page. The app's CSP makes Tauri use its postMessage channel, so
  * that is where the request is caught.
  *
- * @param {string} folder
+ * @param {{ command: string, path: string }} answer
  */
-function answerNextFolderDialog(folder) {
+function answerNextDialog({ command, path }) {
   const { chrome, __TAURI_INTERNALS__: tauri } = /** @type {any} */ (window);
   const webview = chrome.webview;
   const send = webview.postMessage;
   webview.postMessage = (/** @type {unknown} */ message) => {
     const request = typeof message === "string" ? JSON.parse(message) : null;
-    if (request?.cmd !== "pick_folder") return send.call(webview, message);
+    if (request?.cmd !== command) return send.call(webview, message);
     webview.postMessage = send;
-    tauri.runCallback(request.callback, folder);
+    tauri.runCallback(request.callback, path);
   };
 }
 
