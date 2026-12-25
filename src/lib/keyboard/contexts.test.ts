@@ -317,7 +317,7 @@ describe("on Home", () => {
       expect(press(combo), combo).toBeNull();
     }
     expect(press("Ctrl+b")).toBe("batch.open");
-    app.jobs.panelOpen = false;
+    expect(press("Escape")).toBe("batch.close");
     expect(press("?")).toBe("home.help");
   });
 
@@ -340,8 +340,7 @@ describe("with something on top", () => {
     expect(press("Ctrl+o")).toBe("welcome.options");
     expect(press("Escape")).toBe("options.close");
     expect(press("Ctrl+b")).toBe("welcome.batch");
-    expect(press("Escape")).toBeNull();
-    app.jobs.panelOpen = false;
+    expect(press("Escape")).toBe("batch.close");
     expect(press("Escape")).toBe("welcome.close");
     expect(app.preferences.showWelcome).toBe(false);
   });
@@ -366,10 +365,27 @@ describe("with something on top", () => {
     expect(app.showHelp).toBe(false);
   });
 
-  it("leaves the batch panel and a pending question to their own handlers", () => {
-    app.jobs.panelOpen = true;
-    expect(press("Escape")).toBeNull();
-    app.jobs.panelOpen = false;
+  it("closes the list of jobs before what is under it", () => {
+    app.openBatch();
+    app.toggleJobs();
+    expect(press("Ctrl+b")).toBeNull();
+    expect(press("Escape")).toBe("jobs.close");
+    expect(press("Escape")).toBe("batch.close");
+  });
+
+  it("keeps the keys of the batch away from the file under review", () => {
+    app.openBatch();
+    expect(app.view).toBe("batch");
+    for (const combo of ["Ctrl+d", "Ctrl+z", "Delete", "ArrowRight", "Ctrl+f"]) {
+      expect([null, "batch.search"], combo).toContain(press(combo));
+    }
+    expect(press("Ctrl+o")).toBe("batch.options");
+    expect(press("Escape")).toBe("options.close");
+    expect(press("Ctrl+b")).toBe("batch.close");
+    expect(app.view).toBe("workspace");
+  });
+
+  it("leaves a pending question to its own handler", () => {
     app.notices.confirm = { message: "?", onConfirm: () => {} };
     app.preferences.showWelcome = true;
     expect(press("Escape")).toBeNull();

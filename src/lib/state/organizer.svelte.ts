@@ -166,7 +166,7 @@ export class Organizer {
     const { count, unchanged } = plan.preview;
     if (count === 0) {
       const key = plan.used.length > 0 ? "bulk.allInUse" : unchanged > 0 ? "bulk.nothing" : "";
-      if (key) this.#notices.show(t(locale, key), true, 6000);
+      if (key) this.#notices.warn(t(locale, key));
       return;
     }
 

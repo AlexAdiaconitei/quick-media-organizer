@@ -12,7 +12,7 @@ import type {
   OpenedEdit,
   VideoSettings,
 } from "../types";
-import type { Jobs } from "./jobs.svelte";
+import { remainingCut, type Jobs } from "./jobs.svelte";
 import type { VideoEditing } from "./videoEditing.svelte";
 
 export type ExportDestination = "sibling" | "folder" | "replace";
@@ -302,12 +302,13 @@ export class VideoExport {
     if (!cut) return;
     if (exact) this.#editing.exact = true;
     const { request, version } = cut;
-    const separate = request.output === "separate";
-    void this.#start(version, () => ({
-      ...request,
-      keep: request.keep.filter((_, index) => !separate || job.items[index]?.state !== "done"),
+    const again = this.#start(version, () => ({
+      ...remainingCut(request, job),
       precision: exact ? this.#precision() : request.precision,
     }));
+    void again.then(() => {
+      if (this.#jobId !== job.job_id) this.#jobs.hide(job.job_id);
+    });
   };
 
   /// The fast cut was refused: the same one, re-encoding.
@@ -323,9 +324,14 @@ export class VideoExport {
     if (this.#jobId) void this.#jobs.cancel(this.#jobId);
   };
 
+  /// What was left of its job is done by another one, asked for elsewhere.
+  replaceJob(from: string, to: string) {
+    if (this.#jobId === from) void this.#follow(to);
+  }
+
   /// Takes the outcome off the screen.
   dismiss = () => {
-    if (this.#jobId) this.#jobs.cuts.delete(this.#jobId);
+    if (this.#jobId) this.#jobs.hide(this.#jobId);
     this.#jobId = null;
     this.error = null;
   };

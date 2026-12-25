@@ -6,6 +6,7 @@
   let {
     locale,
     shortcuts,
+    open = $bindable(true),
     actions,
     progressCurrent,
     progressTotal,
@@ -17,6 +18,7 @@
   }: {
     locale: Locale;
     shortcuts: ShortcutEntry[];
+    open?: boolean;
     actions: Record<ShortcutAction, () => void>;
     progressCurrent: number;
     progressTotal: number;
@@ -28,11 +30,30 @@
   } = $props();
 
   /// These do not touch the current file, so a running job does not block them.
-  const CHROME: ShortcutAction[] = ["folder", "batch", "options", "help", "cancel"];
+  const CHROME: ShortcutAction[] = ["folder", "help", "cancel"];
+  const uid = $props.id();
 </script>
 
 <div class="shortcut-bar" class:shortcut-bar-vertical={vertical}>
-  <div class="shortcut-row">
+  <div class="shortcut-head">
+    <button
+      type="button"
+      class="shortcut-toggle"
+      aria-expanded={open}
+      aria-controls={uid}
+      onclick={() => (open = !open)}
+    >
+      <span class="shortcut-chevron" aria-hidden="true"></span>
+      {t(locale, "shortcuts.title")}
+    </button>
+    <span class="shortcut-progress">
+      {format(locale, "progress", {
+        current: progressTotal === 0 ? 0 : progressCurrent,
+        total: progressTotal,
+      })}
+    </span>
+  </div>
+  <div class="shortcut-row" id={uid} hidden={!open}>
     {#each shortcuts as { action, keys, text } (action)}
       <Kbd
         label={keys}
@@ -43,11 +64,5 @@
         onclick={actions[action]}
       />
     {/each}
-    <span class="shortcut-progress">
-      {format(locale, "progress", {
-        current: progressTotal === 0 ? 0 : progressCurrent,
-        total: progressTotal,
-      })}
-    </span>
   </div>
 </div>

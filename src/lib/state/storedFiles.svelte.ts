@@ -94,7 +94,9 @@ export class StoredFiles {
   }
 
   #say(key: string, values: Record<string, string | number>, isError = false) {
-    this.#notices.show(format(this.#preferences.locale, key, values), isError, 6000);
+    const text = format(this.#preferences.locale, key, values);
+    if (isError) this.#notices.problem(text);
+    else this.#notices.show(text, 6000);
   }
 
   /// One at a time. Whatever it did, the figures are read again.
@@ -110,7 +112,7 @@ export class StoredFiles {
       }
     } catch (error) {
       this.failed = !this.overview;
-      this.#notices.fail(translate(this.#preferences.locale, String(error)));
+      this.#notices.fail(error);
     } finally {
       this.busy = false;
     }

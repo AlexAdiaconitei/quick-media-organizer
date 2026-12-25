@@ -183,15 +183,18 @@ export class Workspace {
     this.#preferences.showWelcome = false;
     const { locale } = this.#preferences;
     if (state.session_reset) {
-      this.#notices.show(t(locale, "sessionPositionReset"), false, 6000);
+      this.#notices.show(t(locale, "sessionPositionReset"), 6000);
     } else if (state.resume_from && state.total > 0) {
       this.resumeBanner = true;
     }
 
     if (state.subfolder_media_count && state.subfolder_media_count > 0) {
       this.#notices.show(
-        format(locale, "subfolderMediaNotice", { count: state.subfolder_media_count }),
-        false,
+        format(
+          locale,
+          state.subfolder_media_count === 1 ? "subfolderMediaNoticeOne" : "subfolderMediaNotice",
+          { count: state.subfolder_media_count },
+        ),
         8000,
       );
     }
@@ -244,7 +247,7 @@ export class Workspace {
       const hasName = !!this.renameValue.trim();
 
       if (!hasArmed && !hasName) {
-        this.#notices.show(t(locale, "writeName"), true, 5000);
+        this.#notices.warn(t(locale, "writeName"));
         return;
       }
 
@@ -283,7 +286,7 @@ export class Workspace {
     this.#run(async () => {
       const { locale } = this.#preferences;
       if (this.renameValue.trim()) {
-        this.#notices.show(t(locale, "bulk.nameFirst"), true, 5000);
+        this.#notices.warn(t(locale, "bulk.nameFirst"));
         return;
       }
       const trim = await this.#applyPendingTrim();
@@ -514,7 +517,7 @@ export class Workspace {
       result.success && trim
         ? t(locale, "trim.savedWithRename")
         : translate(locale, result.message_key, result.message_args);
-    let duration = result.success ? 2200 : 8000;
+    let duration = 2200;
 
     // Keyed off what the action was, not off the wording it produced.
     if (result.success && ["action.trashed", "bulk.trashed", "bulk.trashedOne"].includes(result.message_key)) {
@@ -533,7 +536,8 @@ export class Workspace {
       message = `${message} ${t(locale, "action.undoHistoryTrimmed")}`;
     }
 
-    this.#notices.show(message, !result.success, duration);
+    if (result.success) this.#notices.show(message, duration);
+    else this.#notices.problem(message);
     if (result.success) this.renameValue = "";
     if (focus) this.focusRename();
     if (!result.success) {

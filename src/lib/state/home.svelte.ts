@@ -238,7 +238,7 @@ export class Home {
         path,
         confirmed,
       });
-      this.#notices.show(this.#text("home.relocated", workspace), false, 4000);
+      this.#notices.show(this.#text("home.relocated", workspace), 4000);
       void this.focus();
     } catch (error) {
       if (["storage.differentAlbum", "storage.otherSession"].includes(String(error))) {
@@ -289,7 +289,6 @@ export class Home {
   /// `dropped` ones may be files, which cannot be on the list.
   async add(paths: string[], dropped = false) {
     this.#preferences.showWelcome = false;
-    const { locale } = this.#preferences;
     let added: WorkspaceInfo | undefined;
     let message = "";
     let failure: string | null = null;
@@ -302,11 +301,11 @@ export class Home {
         this.items = sortWorkspaces([...others, added]);
       } catch (error) {
         const notFolder = dropped && String(error) === UNAVAILABLE;
-        failure = t(locale, notFolder ? "home.dropNotFolder" : String(error));
+        failure = notFolder ? "home.dropNotFolder" : String(error);
       }
     }
     if (failure) this.#notices.fail(failure);
-    else if (message) this.#notices.show(message, false, 4000);
+    else if (message) this.#notices.show(message, 4000);
     if (!added) return;
     this.query = "";
     this.select(added);

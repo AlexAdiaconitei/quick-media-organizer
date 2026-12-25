@@ -3,20 +3,20 @@
 
   import AppHeader from "$lib/components/AppHeader.svelte";
   import BlockProgress from "$lib/components/BlockProgress.svelte";
-  import BatchPanel from "$lib/components/BatchPanel.svelte";
   import BulkRenameDialog from "$lib/components/BulkRenameDialog.svelte";
   import ConfirmDialog from "$lib/components/ConfirmDialog.svelte";
   import FolderPicker from "$lib/components/FolderPicker.svelte";
   import HelpOverlay from "$lib/components/HelpOverlay.svelte";
+  import JobsPanel from "$lib/components/JobsPanel.svelte";
+  import NoticeBar from "$lib/components/NoticeBar.svelte";
   import OptionsPanel from "$lib/components/OptionsPanel.svelte";
-  import Toast from "$lib/components/Toast.svelte";
   import UpdateDialog from "$lib/components/UpdateDialog.svelte";
   import WorkspaceBanners from "$lib/components/WorkspaceBanners.svelte";
   import WorkspaceShortcutBar from "$lib/components/WorkspaceShortcutBar.svelte";
-  import { translate } from "$lib/i18n";
   import { appShortcuts } from "$lib/keyboard/contexts";
   import { createKeyHandler } from "$lib/keyboard/registry";
   import { App, setApp } from "$lib/state/app.svelte";
+  import BatchView from "$lib/views/BatchView.svelte";
   import EditorView from "$lib/views/EditorView.svelte";
   import GridView from "$lib/views/GridView.svelte";
   import HomeView from "$lib/views/HomeView.svelte";
@@ -70,6 +70,8 @@
       {#key app.editing}
         <EditorView editing={app.editing} />
       {/key}
+    {:else if app.view === "batch"}
+      <BatchView />
     {:else if app.view === "home"}
       <HomeView />
     {:else if app.view === "workspace"}
@@ -78,13 +80,13 @@
       <GridView />
     {/if}
 
-    {#if app.view === "workspace" && !app.sidebarLayout}
+    {#if app.reviewing && !app.sidebarLayout}
       <WorkspaceShortcutBar vertical={false} />
     {/if}
   </div>
 
-  <!-- Errors from the backend are message keys; other text comes out as it is. -->
-  <Toast message={translate(locale, notices.message)} error={notices.isError} onDismiss={notices.dismiss} />
+  {#if jobs.panelOpen}<JobsPanel />{/if}
+  <NoticeBar />
 {/if}
 
 <!-- Always here, closed: their key listeners have to be older than the one in
@@ -119,7 +121,6 @@
     progress={workspace.block}
     cancelling={workspace.cancellingBlock}
     onCancel={workspace.cancelBlock}
-    onClosed={app.focusMain}
   />
 {/if}
 
@@ -140,24 +141,6 @@
   storedFiles={app.storedFiles}
   onClose={app.closeOptions}
   onLocaleChange={preferences.changeLocale}
-/>
-
-<BatchPanel
-  {locale}
-  {jobs}
-  open={jobs.panelOpen}
-  hasQueue={!!workspace.data.folder_path && workspace.data.total > 0}
-  queueFolder={workspace.data.folder_path ?? null}
-  initialItems={jobs.items}
-  initialSettings={jobs.items && !demoMode ? jobs.quickSettings : null}
-  autoStart={jobs.autoStart}
-  demoStep={jobs.demoStep}
-  {demoMode}
-  onClose={() => {
-    jobs.closePanel();
-    app.focusMain();
-  }}
-  onError={(message) => notices.fail(message)}
 />
 
 <UpdateDialog

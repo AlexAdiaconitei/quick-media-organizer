@@ -132,7 +132,7 @@ const isRenameKey = (event: KeyboardEvent) =>
 /// Every shortcut of the app, most specific situation first: what is on top of
 /// the screen answers before what is underneath.
 export function appShortcuts(app: App): ShortcutContext[] {
-  const { folderPicker, gallery, home, jobs, notices, organizer, preferences, updates, workspace } = app;
+  const { batch, folderPicker, gallery, home, jobs, notices, organizer, preferences, updates, workspace } = app;
   const actions = shortcutActions(app);
 
   /// Holding the key goes as fast as files can be shown. Queueing the repeats
@@ -210,9 +210,9 @@ export function appShortcuts(app: App): ShortcutContext[] {
       ],
     },
     {
-      // The panel listens for its own Escape.
-      id: "batch",
-      active: () => jobs.panelOpen,
+      // Listens for its own Escape.
+      id: "batchReplace",
+      active: () => !!batch.replacing,
       exclusive: true,
       shortcuts: [],
     },
@@ -229,6 +229,12 @@ export function appShortcuts(app: App): ShortcutContext[] {
       active: () => app.showHelp,
       exclusive: true,
       shortcuts: [{ id: "help.close", matches: key("Escape"), run: app.closeHelp }],
+    },
+    {
+      id: "jobs",
+      active: () => jobs.panelOpen,
+      exclusive: true,
+      shortcuts: [{ id: "jobs.close", matches: key("Escape"), run: app.closeJobs }],
     },
     {
       id: "export",
@@ -254,6 +260,29 @@ export function appShortcuts(app: App): ShortcutContext[] {
       },
     },
     {
+      // Nothing here reaches the files of the view underneath.
+      id: "batch",
+      active: () => app.view === "batch",
+      exclusive: true,
+      shortcuts: [
+        {
+          id: "batch.clearSearch",
+          matches: (event) =>
+            event.key === "Escape" && targetOf(event) === batch.browser.searchField,
+          when: () => !!batch.browser.query,
+          run: () => (batch.browser.query = ""),
+        },
+        { id: "batch.close", matches: either(key("Escape"), mod("b")), run: app.closeBatch },
+        { id: "batch.options", matches: mod("o"), run: actions.options },
+        { id: "batch.search", matches: mod("f"), run: () => batch.browser.searchField?.focus() },
+        {
+          id: "batch.help",
+          matches: (event) => isHelpKey(event) && !isTextField(targetOf(event)),
+          run: app.openHelp,
+        },
+      ],
+    },
+    {
       // Under the dialogs, which can be opened from it.
       id: "welcome",
       active: () => preferences.showWelcome,
@@ -262,7 +291,7 @@ export function appShortcuts(app: App): ShortcutContext[] {
         { id: "welcome.close", matches: key("Escape"), run: app.closeWelcome },
         { id: "welcome.help", matches: isHelpKey, run: app.openHelp },
         { id: "welcome.options", matches: mod("o"), run: app.openOptions },
-        { id: "welcome.batch", matches: mod("b"), run: jobs.openPanel },
+        { id: "welcome.batch", matches: mod("b"), run: app.openBatch },
       ],
     },
     {

@@ -1,6 +1,7 @@
 export const shortcuts = {
   en: {
     shortcuts: {
+      title: "Shortcuts",
       enter: "Save",
       enterTrimSave: "Trim + save",
       folder: "Folder",
@@ -17,10 +18,10 @@ export const shortcuts = {
       cancel: "Cancel folder / close",
     },
     hints: {
-      enter: "Enter save",
-      enterTrimSave: "Enter trim + save",
-      folder: "Ctrl+F folder",
-      delete: "Ctrl+D delete",
+      enter: "Save",
+      enterTrimSave: "Trim and save",
+      folder: "Folder",
+      delete: "Delete",
     },
     help: {
       title: "Keyboard shortcuts",
@@ -31,6 +32,7 @@ export const shortcuts = {
   },
   es: {
     shortcuts: {
+      title: "Atajos",
       enter: "Guardar",
       enterTrimSave: "Recortar + guardar",
       folder: "Carpeta",
@@ -47,10 +49,10 @@ export const shortcuts = {
       cancel: "Cancelar carpeta / cerrar",
     },
     hints: {
-      enter: "Enter guardar",
-      enterTrimSave: "Enter recortar + guardar",
-      folder: "Ctrl+F carpeta",
-      delete: "Ctrl+D eliminar",
+      enter: "Guardar",
+      enterTrimSave: "Recortar y guardar",
+      folder: "Carpeta",
+      delete: "Eliminar",
     },
     help: {
       title: "Atajos de teclado",
