@@ -6,6 +6,7 @@ mod resume;
 use crate::batch::desktop::{resume_in_background, EncoderSource, JobGate};
 use crate::batch::runner::{CutWork, MediaEncoder};
 use crate::cut::{CutError, CutRequest, PreparedCut};
+use crate::file_locks::FileLocks;
 use crate::ipc_tests::{FakeFfmpeg, TestApp};
 use crate::path_util::TRIM_TEMP_PREFIX;
 use crate::video::{EncodeRequest, CANCELLED};
@@ -637,5 +638,54 @@ fn a_job_is_not_over_until_its_undo_is_saved() {
         after.open_album(&album);
         assert_eq!(after.ok("undo_last", json!({}))["success"], true);
         assert_eq!(fs::read(&files[0]).unwrap(), original);
+    }
+}
+
+#[test]
+fn recording_a_job_from_many_places_at_once_leaves_one_undo() {
+    let dir = tempfile::tempdir().unwrap();
+    let (album, files) = album(dir.path(), &["a.jpg", "b.jpg"]);
+    let original = fs::read(&files[0]).unwrap();
+    let bench = Bench::open(&dir.path().join("data"), &album);
+    let job = bench.convert(&[&files[0]], replace());
+    bench.wait_for_start();
+    bench.release();
+    bench.wait_for_end(&job);
+
+    let app = bench.app.app.handle();
+    std::thread::scope(|scope| {
+        for _ in 0..8 {
+            scope.spawn(|| {
+                crate::batch::desktop::finalize_job(app, &job)
+                    .map(drop)
+                    .unwrap()
+            });
+        }
+    });
+    assert_eq!(bench.ok("undo_last", json!({}))["success"], true);
+    assert_eq!(fs::read(&files[0]).unwrap(), original);
+    assert_eq!(bench.error("undo_last", json!({})), "Nothing to undo");
+}
+
+#[test]
+fn cancelling_a_job_as_it_ends_keeps_its_undo() {
+    for round in 0..40 {
+        let dir = tempfile::tempdir().unwrap();
+        let (album, files) = album(dir.path(), &["a.jpg", "b.jpg"]);
+        let original = fs::read(&files[0]).unwrap();
+        let bench = Bench::open(&dir.path().join("data"), &album);
+        let job = bench.convert(&[&files[0]], replace());
+        bench.wait_for_start();
+        bench.release();
+        // Each round lands a little later in the replacement.
+        std::thread::sleep(Duration::from_micros(round * 500));
+        bench.ok("cancel_batch_job", json!({ "jobId": job }));
+        bench.wait_for_end(&job);
+        bench.finalize(&job);
+        if fs::read(&files[0]).unwrap() != original {
+            assert_eq!(bench.ok("undo_last", json!({}))["success"], true);
+        }
+        assert_eq!(fs::read(&files[0]).unwrap(), original);
+        assert!(!bench.app.app.state::<FileLocks>().is_in_use(&files[0]));
     }
 }
