@@ -23,6 +23,10 @@ entries out of `Unreleased` and into a `## [x.y.z]` section.
 - HEIC and TIFF photos are now shown on Windows, through a JPEG copy in the cache
   folder. It needs FFmpeg; the original is not touched.
 - Videos now show their capture date, dimensions and length.
+- Added a Storage section to the options. It shows what the app keeps, where and
+  how much, clears the cache, and deletes the backups of replaced originals that
+  are no longer in the undo history. Until now nothing ever deleted those. The
+  ones that some undo still needs are never deleted.
 
 ### Changed
 
@@ -52,11 +56,21 @@ entries out of `Unreleased` and into a `## [x.y.z]` section.
   when that is noticeably earlier.
 - Trimming says when some extra track of the video, such as sensor data, was left
   out.
+- The backups of trims and batches now share one folder,
+  `.quick-media-organizer/backups/`. Existing ones are moved there when their
+  album is opened, and can still be undone. The folder is hidden on Windows and
+  goes away when it is empty.
 - The help and the shortcut bar now list every shortcut, including `Delete`, the
   trim keys and `Esc`.
 
 ### Fixed
 
+- If the app is closed or crashes while a trimmed video takes the place of the
+  original, opening the album again completes the trim, which can be undone, or
+  puts the original back.
+- Originals that an interrupted batch or undo left under a hidden name can be
+  recovered from the Storage section, instead of showing up as odd files in the
+  queue. Abandoned temporary files are deleted when their album is opened.
 - While the app was still starting, it could take the keyboard away from an open
   dialog, so a folder being typed ended up as the file name, and could replace the
   folder you had just opened with the last one.
