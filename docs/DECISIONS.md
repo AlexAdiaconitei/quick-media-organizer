@@ -331,3 +331,28 @@ Tarea: V5 · Commit: 569eece · Revisar: no
 Motivo: entre ellos no hay nada que cortar, y en rápido se repetiría un trozo.
 Descartado: cortarlos por separado siempre.
 Para cambiarlo: `merge_continued` en `src-tauri/src/cut/ranges.rs`.
+
+## 53. Solo se pueden borrar las copias que no necesita ningún deshacer ni ningún trabajo
+Tarea: S3 · Commit: e84853a · Revisar: sí
+Motivo: borrarlas no tiene vuelta atrás. Ante cualquier duda se conservan: historial o trabajo que no se puede leer, trabajo dañado, o álbum que cambió de letra de disco. El borrado se pide a mano, con el tamaño a la vista y el foco en «Cancelar».
+Límite: en un disco usado desde dos ordenadores, cada uno ve como sobrantes las copias que solo necesita el otro. El diálogo lo avisa.
+Descartado: borrarlas solas al caducar el historial.
+Para cambiarlo: `Citations` en `src-tauri/src/backups/claims.rs`.
+
+## 54. Las copias pasan a una sola carpeta oculta, `.quick-media-organizer/backups/`
+Tarea: S3 · Commit: e84853a · Revisar: sí
+Motivo: antes había dos, una para recortes y otra para el lote. Se mueven al abrir el álbum, y el historial y los trabajos las encuentran en las tres. Si se vuelve a la 0.2.0, no se puede deshacer lo anterior desde la app, pero los originales siguen ahí.
+Descartado: dejar las dos carpetas antiguas.
+Para cambiarlo: `src-tauri/src/backups/mod.rs`.
+
+## 55. Un recorte interrumpido se completa o se devuelve el original al abrir el álbum
+Tarea: S3 · Commit: e84853a · Revisar: no
+Motivo: la nota que escribe el corte dice en qué punto quedó. Si no está claro, no se toca nada y se avisa.
+Descartado: decidir por la fecha de los archivos.
+Para cambiarlo: `src-tauri/src/backups/recovery.rs`.
+
+## 56. Los originales apartados se ofrecen para recuperar y nunca se borran solos
+Tarea: S3 · Commit: e84853a · Revisar: no
+Motivo: un `.qmo-replacing-*` o `.qmo-undo-*` puede ser la única copia. Los temporales que sí se pueden rehacer se borran al abrir el álbum si llevan más de 10 minutos.
+Descartado: limpiarlos todos al arrancar.
+Para cambiarlo: `is_abandoned` y `give_back` en `src-tauri/src/backups/recovery.rs`.
