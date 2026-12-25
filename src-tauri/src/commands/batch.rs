@@ -4,7 +4,7 @@ use crate::batch::runner::{FfmpegEncoder, SharedBatchState};
 use crate::batch::{BatchEstimate, BatchJobStatus, BatchPreset, BatchSettings};
 use crate::capabilities::CapabilityStore;
 use crate::media::{IMAGE_EXTENSIONS, VIDEO_EXTENSIONS};
-use crate::models::{FrontendState, MediaItem};
+use crate::models::MediaItem;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use tauri::{AppHandle, Manager, Runtime, State};
@@ -144,12 +144,13 @@ pub fn get_batch_job(
         .ok_or_else(|| format!("Unknown batch job: {job_id}"))
 }
 
-/// Applies a finished job to the open session. Safe to call twice.
+/// Applies a finished job to the workspace it was started in. Safe to call
+/// twice.
 #[tauri::command]
 pub async fn finalize_batch_job<R: Runtime>(
     app: AppHandle<R>,
     job_id: String,
-) -> Result<FrontendState, String> {
+) -> Result<desktop::FinalizedJob, String> {
     blocking(&app, "finalize_batch_job", move |app| {
         desktop::finalize_job(app, &job_id)
     })

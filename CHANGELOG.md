@@ -11,6 +11,9 @@ entries out of `Unreleased` and into a `## [x.y.z]` section.
   `gh-pages/` and linked from the README.
 - Added `QMO_DATA_DIR`, which keeps settings, logs, caches and the WebView2
   profile in a folder of your choice, separate from the installed app.
+- The app now remembers every folder you work on, with its position, counters and
+  undo history. A folder that was moved or changed drive letter can be pointed
+  to its new place without losing any of it.
 - Added a "Detect again" button to the batch video settings, for when the
   graphics driver or FFmpeg has changed.
 - Added support for `.mts`, `.m2ts`, `.ts`, `.webm` and `.mpg` videos. Trimming a
@@ -28,6 +31,11 @@ entries out of `Unreleased` and into a `## [x.y.z]` section.
   scroll smoothly.
 - Opening a folder is faster, and no longer goes into `_deleted/` or the app's own
   folders.
+- Queue position and undo history are now kept with the app's own data instead
+  of a `.quick-media-organizer` folder inside each album. Existing sessions are
+  moved the first time each folder is opened. Only `_deleted` and the backups
+  of replaced files stay in the album.
+- Video previews moved from the roaming profile to the local cache folder.
 - The window no longer freezes while a folder is scanned, a video is trimmed or
   previewed, or FFmpeg is checked.
 - Starting the app no longer runs test encodes. Video encoders are checked the
@@ -53,14 +61,33 @@ entries out of `Unreleased` and into a `## [x.y.z]` section.
 - Batch conversion can limit the size of HEIC photos taken with a phone, which
   always failed. A version of FFmpeg that only reads a piece of them is reported
   as an error instead.
+- Opening a folder that fails no longer erases the undo history and counters of
+  the folder that was open.
+- A folder with nothing left to review opens as finished instead of failing, and
+  one that is missing or disconnected says so.
+- Moving an album no longer breaks its position, processed files and undo.
+- Undoing a rename, a delete or a move no longer replaces a file that has taken
+  the place of the original: it names the file and changes nothing. No other
+  move can replace a file either.
+- Undoing a trim or a batch conversion only deletes the resulting file if it is
+  still the one the app wrote. Another file in the place of the original is kept
+  under a free name, and the app says so.
+- An undo whose files are gone no longer blocks the older ones, and one that was
+  cut short is finished the next time.
+- A batch no longer overwrites a file that appears under the name of its result
+  while it works, nor replaces an original that changes meanwhile.
+- Undoing a batch that replaced originals works from the folder it was started
+  in, even if that folder was closed or another one was open when it finished.
+- Opening the app twice no longer lets one window overwrite the history of the
+  other: the second one says that it is already open and closes.
+- Failing to save progress is now shown and retried instead of ignored, and a
+  damaged session file is kept as a copy instead of being overwritten.
 - Trimming a video no longer leaves seconds of sound without a picture at the
   start.
 - A trimmed video that is too long, out of sync or does not play is discarded
   instead of replacing the original.
 - A trimmed video keeps its capture date, the tags that Android phones write and,
   on Windows, the creation date of the file.
-- Undoing a trim never deletes a trimmed video that was edited afterwards, nor
-  another file that took the name of the original: it stays under a free name.
 - Videos whose sound starts late, and videos already trimmed on a phone, are no
   longer refused, and what was hidden at their end does not come back.
 - Trimming a video that another program has open is refused right away, with an

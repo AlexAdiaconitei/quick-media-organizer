@@ -15,6 +15,7 @@ pub mod workspace;
 
 use crate::error_log::SharedErrorLog;
 use crate::state::{AppState, SharedState};
+use crate::storage::Notice;
 use serde_json::json;
 use tauri::{AppHandle, Manager, Runtime};
 
@@ -31,6 +32,19 @@ fn log_rust_error<R: Runtime>(app: &AppHandle<R>, command: &str, error: &str) {
             "error",
             error,
             Some(json!({ "command": command })),
+            None,
+        );
+    }
+}
+
+/// What the user was told outside of any command.
+pub fn log_notice<R: Runtime>(app: &AppHandle<R>, notice: &Notice) {
+    if let Ok(guard) = app.state::<SharedErrorLog>().lock() {
+        let _ = guard.report(
+            "rust",
+            "warning",
+            &notice.key,
+            Some(json!(notice.args)),
             None,
         );
     }

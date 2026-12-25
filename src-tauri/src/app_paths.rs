@@ -11,12 +11,21 @@
 //! ```
 
 use std::ffi::OsString;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use tauri::{Manager, Runtime};
 
 const DATA_DIR_VAR: &str = "QMO_DATA_DIR";
 #[cfg(windows)]
 const WEBVIEW_DIR_VAR: &str = "WEBVIEW2_USER_DATA_FOLDER";
+
+/// The cache folder, for commands. Anything in it can be deleted.
+pub struct CacheDir(pub PathBuf);
+
+/// Previews lived in the data folder until 0.2.0, which on Windows can be
+/// synchronised between computers. They are rebuilt when needed.
+pub fn delete_old_previews(data_dir: &Path) {
+    let _ = std::fs::remove_dir_all(data_dir.join("video-previews"));
+}
 
 pub fn data_dir<R: Runtime>(app: &impl Manager<R>) -> Result<PathBuf, String> {
     if let Some(root) = isolated_root()? {
@@ -25,6 +34,17 @@ pub fn data_dir<R: Runtime>(app: &impl Manager<R>) -> Result<PathBuf, String> {
     app.path()
         .app_data_dir()
         .map_err(|error| format!("Could not resolve app data folder: {error}"))
+}
+
+/// [`data_dir`] before the app exists, as Tauri works it out.
+#[cfg(desktop)]
+pub fn data_dir_for(identifier: &str) -> Result<PathBuf, String> {
+    if let Some(root) = isolated_root()? {
+        return Ok(root);
+    }
+    dirs::data_dir()
+        .map(|dir| dir.join(identifier))
+        .ok_or_else(|| "Could not resolve app data folder".into())
 }
 
 pub fn cache_dir<R: Runtime>(app: &impl Manager<R>) -> Result<PathBuf, String> {
@@ -78,6 +98,18 @@ fn parse_root(value: Option<OsString>) -> Result<Option<PathBuf>, String> {
 mod tests {
     use super::parse_root;
     use std::path::Path;
+
+    /// The lock would protect nothing on any other folder.
+    #[cfg(desktop)]
+    #[test]
+    fn the_data_folder_is_the_same_before_and_after_the_app_exists() {
+        let app = tauri::test::mock_app();
+        let identifier = &app.config().identifier;
+        assert_eq!(
+            super::data_dir_for(identifier),
+            super::data_dir(&app.handle().clone())
+        );
+    }
 
     #[test]
     fn unset_or_empty_keeps_the_default_folders() {

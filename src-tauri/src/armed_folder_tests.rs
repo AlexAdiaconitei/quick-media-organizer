@@ -76,3 +76,21 @@ fn it_ends_when_disarmed_or_when_another_folder_is_armed() {
     assert_eq!(armed(&state), None);
     assert!(!dir.path().join("album").join("gym").exists());
 }
+
+#[test]
+fn it_survives_closing_and_reopening_the_album_and_the_app() {
+    let dir = tempfile::tempdir().unwrap();
+    let album = dir.path().join("album");
+    let mut state = armed_album(dir.path(), 2);
+
+    state.close_workspace().unwrap();
+    assert_eq!(armed(&state), None);
+    state.open_folder(album.clone()).unwrap();
+    assert_eq!(armed(&state), Some(FOLDER), "after reopening the album");
+
+    state.skip(1).unwrap();
+    drop(state);
+    let mut state = AppState::new(dir.path().join("data"));
+    state.open_folder(album).unwrap();
+    assert_eq!(armed(&state), Some(FOLDER), "after restarting the app");
+}

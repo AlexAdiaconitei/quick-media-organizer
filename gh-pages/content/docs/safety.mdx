@@ -23,7 +23,12 @@ A Live Photo pair goes together. If a file of the same name is already sitting i
 video trims. A trim is undone from the original, which was moved to
 `.quick-media-organizer/trim-backups/` when the trimmed video took its place.
 If you edited the trimmed video afterwards, or another file has the name of the
-original, undo keeps that file next to it as `name (2)`.
+original, undo keeps that file next to it as `name (2)`. Batches that replaced
+originals with a backup work the same way.
+
+For renames, moves and deletes, undo stops and names the file that is in the way.
+If the files of an action are gone, for example because you emptied `_deleted/`,
+undo says so and continues with the earlier ones.
 
 History is finite. When an action falls off the end, the app tells you it can no
 longer be undone rather than pretending to work.

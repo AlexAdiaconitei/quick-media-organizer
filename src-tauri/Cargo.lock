@@ -2845,12 +2845,14 @@ name = "quick-media-organizer"
 version = "0.2.0"
 dependencies = [
  "chrono",
+ "dirs",
  "filetime",
  "image",
  "img-parts",
  "kamadak-exif",
  "libc",
  "rayon",
+ "rfd",
  "serde",
  "serde_json",
  "tauri",
@@ -2861,6 +2863,7 @@ dependencies = [
  "tauri-plugin-updater",
  "tempfile",
  "walkdir",
+ "winapi-util",
  "windows-sys 0.61.2",
 ]
 

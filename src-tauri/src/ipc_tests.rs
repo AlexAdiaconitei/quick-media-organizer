@@ -73,7 +73,12 @@ impl TestApp {
             .unwrap();
         let capabilities =
             CapabilityStore::new(data_dir.join("capabilities.json"), Box::new(ffmpeg));
-        crate::manage_state(app.handle(), data_dir.to_path_buf(), capabilities);
+        crate::manage_state(
+            app.handle(),
+            data_dir.to_path_buf(),
+            data_dir.join("cache"),
+            capabilities,
+        );
         app.state::<crate::batch::desktop::JobGate>().open();
         let window = WebviewWindowBuilder::new(&app, "main", Default::default())
             .build()
@@ -139,6 +144,15 @@ fn commands_that_touch_disk_or_spawn_processes_leave_the_main_thread() {
     let settings = serde_json::to_value(crate::batch::BatchSettings::default()).unwrap();
 
     let commands = [
+        ("get_bootstrap", json!({})),
+        ("list_workspaces", json!({})),
+        ("add_workspace", json!({ "path": album })),
+        // Answered with an error, which is enough to see where they run.
+        ("open_workspace", json!({ "id": "none" })),
+        ("update_workspace", json!({ "id": "none", "pinned": true })),
+        ("remove_workspace", json!({ "id": "none" })),
+        ("relocate_workspace", json!({ "id": "none", "path": album })),
+        ("close_workspace", json!({})),
         ("open_folder", json!({ "path": album })),
         ("get_app_settings", json!({})),
         ("complete_first_run", json!({})),
@@ -315,4 +329,112 @@ fn changes_made_while_the_state_is_busy_keep_their_order() {
     }
 
     assert_eq!(state.lock().unwrap().app_settings.locale, "19");
+}
+
+/// H12: previews used to live next to the settings, in the roaming profile.
+#[test]
+fn previews_are_built_in_the_cache_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data");
+    let app = TestApp::new(&data, FakeFfmpeg::default());
+    let clip = dir.path().join("clip.mkv");
+    let generated = std::process::Command::new("ffmpeg")
+        .args(["-v", "error", "-f", "lavfi", "-i"])
+        .args([
+            "testsrc=size=64x64:rate=5:duration=1",
+            "-pix_fmt",
+            "yuv420p",
+        ])
+        .arg(&clip)
+        .status();
+    if !generated.is_ok_and(|status| status.success()) {
+        eprintln!("skipping: ffmpeg not installed");
+        return;
+    }
+
+    let answer = app.call("resolve_video_preview", json!({ "path": clip }));
+    let preview = answer.result.unwrap();
+    assert_eq!(preview["mode"], "proxy");
+    let built = Path::new(preview["playback_path"].as_str().unwrap());
+    assert!(built.starts_with(data.join("cache").join("previews")));
+    assert!(built.is_file());
+}
+
+#[test]
+fn only_the_old_previews_are_deleted_from_the_data_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(dir.path().join("video-previews")).unwrap();
+    std::fs::write(dir.path().join("video-previews/old.mp4"), b"x").unwrap();
+    std::fs::write(dir.path().join("settings.json"), b"{}").unwrap();
+
+    crate::app_paths::delete_old_previews(dir.path());
+
+    assert!(!dir.path().join("video-previews").exists());
+    assert!(dir.path().join("settings.json").is_file());
+}
+
+/// The files are already replaced: finishing the job without its undo entry
+/// would leave backups that nobody knows about.
+#[test]
+fn a_batch_keeps_its_checkpoint_until_its_undo_is_saved() {
+    use crate::batch::checkpoint::{BatchCheckpoint, BatchCheckpointStore};
+    use crate::batch::{runner::new_job_status, BatchReplacement, SharedBatchState};
+    use crate::storage::json::faults::{inject, Fault};
+
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data");
+    let app = TestApp::new(&data, FakeFfmpeg::default());
+    let album = album(dir.path());
+    let opened = app.call("open_folder", json!({ "path": album }));
+    let id = opened.result.unwrap()["workspace_id"].clone();
+    app.call("close_workspace", json!({})).result.unwrap();
+
+    let path = |name: &str| album.join(name).to_string_lossy().to_string();
+    std::fs::write(path("a.bak"), "original").unwrap();
+    let store = BatchCheckpointStore::new(&data);
+    let finish = |name: &str, workspace: &Value| {
+        let mut job = new_job_status(name.into(), vec![], None, true);
+        job.running = false;
+        job.workspace_id = serde_json::from_value(workspace.clone()).unwrap();
+        job.replacements.push(BatchReplacement {
+            backup_path: path("a.bak"),
+            original_path: path("a.jpg"),
+            converted_path: path("a.jpg"),
+            converted_file: None,
+        });
+        let checkpoint = BatchCheckpoint::new(job.clone(), Default::default(), &[]);
+        store.save(&checkpoint).unwrap();
+        app.app
+            .state::<SharedBatchState>()
+            .lock()
+            .unwrap()
+            .register(Arc::new(Mutex::new(job)), Default::default(), name);
+    };
+    let finalize = |name: &str| {
+        app.call("finalize_batch_job", json!({ "jobId": name }))
+            .result
+    };
+
+    finish("first", &id);
+    let session = data.join("workspaces").join(id.as_str().unwrap());
+    let fault = inject(&session.join("session.json"), Fault::Fails);
+    finalize("first").unwrap_err();
+    assert!(!store.load().unwrap().unwrap().job.finalized);
+    let active = app.call("get_active_batch_job", json!({})).result.unwrap();
+    assert_eq!(active["finalized"], false);
+    drop(fault);
+
+    assert_eq!(finalize("first").unwrap()["notice"], Value::Null);
+    assert!(store.load().unwrap().is_none());
+    let opened = app.call("open_workspace", json!({ "id": id }));
+    opened.result.unwrap();
+    let state = app.app.state::<SharedState>();
+    assert_eq!(state.lock().unwrap().undo_stack.len(), 1);
+
+    finish("second", &Value::Null);
+    let notice = finalize("second").unwrap()["notice"].clone();
+    assert_eq!(notice["key"], "storage.batchNotUndoable");
+    assert_eq!(notice["args"]["path"], album.to_string_lossy().as_ref());
+    assert!(store.load().unwrap().is_none());
+    assert_eq!(state.lock().unwrap().undo_stack.len(), 1);
 }
