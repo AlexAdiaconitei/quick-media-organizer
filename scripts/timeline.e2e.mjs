@@ -303,3 +303,28 @@ test("fits the smallest window in both languages", async () => {
   }
   assert.deepEqual(errors, []);
 });
+
+test("pictures and sound go behind the parts, which still work", async () => {
+  for (const [locale, width, height] of [["en", 1320, 900], ["es", 1320, 900], ["en", 900, 600], ["es", 900, 600]]) {
+    await page.setViewportSize({ width, height });
+    await open(`backdrop=1&parts=3&locale=${locale}`);
+    assert.ok((await page.locator(".backdrop img").count()) >= 5);
+    const painted = await page.locator(".backdrop canvas").evaluate((canvas) => {
+      const { data } = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height);
+      return data.some((value) => value > 0);
+    });
+    assert.ok(painted, "the sound is not drawn");
+    if (SHOTS) {
+      await mkdir(SHOTS, { recursive: true });
+      await page.screenshot({ path: join(SHOTS, `timeline-backdrop-${locale}-${width}.png`) });
+    }
+  }
+  const parts = await partCount();
+  await page.locator(".part").nth(1).click();
+  await page.keyboard.press("Delete");
+  assert.equal(await partCount(), parts - 1);
+  assert.deepEqual(errors, []);
+
+  await open("parts=3");
+  assert.equal(await page.locator(".backdrop").count(), 0);
+});
