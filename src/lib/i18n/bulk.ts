@@ -72,6 +72,8 @@ export const bulk = {
       lost: "It could not be finished, and {count} files are no longer where the app left them: {files}.",
       postponed:
         "Moving files was cut short and they cannot be put back yet. Connect their disk or close what uses them; the app will try again before the next change.",
+      putBack:
+        "An earlier action was cut short, and its files are now back where they were. Check what is on the screen and try again.",
       unsettled:
         "Some files of an action that was cut short are in use. Close what uses them and try again.",
     },
@@ -148,6 +150,8 @@ export const bulk = {
       lost: "No se pudo terminar, y {count} archivos ya no están donde los dejó la app: {files}.",
       postponed:
         "El movimiento de archivos se cortó y todavía no se pueden devolver a su sitio. Conecta su disco o cierra lo que los use; la app lo intentará antes del próximo cambio.",
+      putBack:
+        "Una acción anterior se había cortado, y sus archivos ya están donde estaban. Mira lo que hay en pantalla e inténtalo otra vez.",
       unsettled:
         "Hay archivos en uso de una acción que se cortó. Cierra lo que los use e inténtalo otra vez.",
     },

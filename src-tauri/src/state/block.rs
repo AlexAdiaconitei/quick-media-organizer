@@ -9,7 +9,8 @@ use crate::models::{
 };
 use crate::path_util::{resolve_dest_dir, validate_rel_folder};
 use crate::storage::{
-    to_absolute, to_relative, Folder, Storage, WorkspaceId, CLOSED_SESSION_CORRUPT, SAVE_FAILED,
+    is_inside, to_absolute, to_relative, Folder, Storage, WorkspaceId, CLOSED_SESSION_CORRUPT,
+    SAVE_FAILED,
 };
 use crate::undo::pending;
 use serde::{Deserialize, Serialize};
@@ -21,6 +22,8 @@ use std::sync::{Arc, PoisonError};
 
 /// How many files that did not go back a message names.
 const NAMED: usize = 5;
+const POSTPONED: &str = "bulk.postponed";
+const PUT_BACK: &str = "bulk.putBack";
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -275,7 +278,9 @@ impl AppState {
 
         let mut args = vec![("count", count.to_string())];
         let key = match (&request.action, &prepared.folder) {
-            (BlockAction::Rename { .. }, _) => one_or_many(count, "bulk.renamedOne", "bulk.renamed"),
+            (BlockAction::Rename { .. }, _) => {
+                one_or_many(count, "bulk.renamedOne", "bulk.renamed")
+            }
             (_, Some(folder)) => {
                 args.push(("folder", folder.clone()));
                 one_or_many(count, "bulk.movedOne", "bulk.moved")
@@ -290,12 +295,9 @@ impl AppState {
         Ok(result)
     }
 
-    /// Undoes the last action, which is a block.
+    /// Undoes the last action, which is a block. Any earlier one that was cut
+    /// short is already settled.
     pub(super) fn undo_block(&mut self, watch: Watcher) -> Result<ActionResult, String> {
-        if let Err(key) = self.settle_block() {
-            return Ok(self.fail(&key));
-        }
-        // Settling an older one can have left another action on top.
         let Some(UndoAction::Block {
             moves,
             focus_paths,
@@ -305,7 +307,7 @@ impl AppState {
             created,
         }) = self.undo_stack.last().cloned()
         else {
-            return self.undo_last();
+            return Ok(self.fail("bulk.nothing"));
         };
         let touched: Vec<&String> = moves
             .iter()
@@ -382,10 +384,16 @@ impl AppState {
 
     /// Reverts what an earlier block left halfway, such as when its disk went
     /// away. An error is a message: nothing else can be moved until then.
-    fn settle_block(&mut self) -> Result<(), String> {
+    /// Returns whether files went back.
+    pub(super) fn settle_block(&mut self) -> Result<bool, String> {
+        let Ok(ledger) = self.ledger() else {
+            return Ok(false);
+        };
+        if !ledger.is_open() {
+            return Ok(false);
+        }
         // Whether the session knows how it ended is what decides.
         self.storage.flush()?;
-        let ledger = self.ledger()?;
         let storage = Arc::clone(&self.storage);
         let _turn = storage
             .blocks
@@ -393,15 +401,45 @@ impl AppState {
             .unwrap_or_else(PoisonError::into_inner);
         let settled = settle(&ledger, &self.locks, self.last_block.as_deref())?;
         let Settled::Reverted { id, reverted } = settled else {
-            return Ok(());
+            return Ok(false);
         };
         if reverted.is_postponed {
-            return Err("bulk.postponed".into());
+            return Err(POSTPONED.into());
         }
         record_remains(&mut self.undo_stack, &reverted.remains, |path| path.into());
         self.rescan_where_it_is();
         self.finish_block(&ledger, id);
-        tell(&self.storage, &reverted);
+        tell(&self.storage, &reverted, PUT_BACK);
+        Ok(true)
+    }
+
+    /// [`settle_block`](Self::settle_block) for actions on the file on screen,
+    /// which may be another one once files went back: the user has to look.
+    pub(crate) fn settle_first(&mut self) -> Result<(), String> {
+        match self.settle_block()? {
+            true => Err(PUT_BACK.into()),
+            false => Ok(()),
+        }
+    }
+
+    /// The same for jobs, whose files can be in albums that are not open.
+    pub fn settle_before_using<P: AsRef<Path>>(&mut self, files: &[P]) -> Result<(), String> {
+        for workspace in self.storage.workspaces()? {
+            let has_files = files.iter().any(|file| {
+                is_inside(Path::new(&workspace.path), &file.as_ref().to_string_lossy())
+            });
+            if !has_files || !self.storage.block_file(&workspace.id).exists() {
+                continue;
+            }
+            if self.workspace_id.as_ref() == Some(&workspace.id) {
+                self.settle_first()?;
+                continue;
+            }
+            let folder = Folder::probe(Path::new(&workspace.path))?;
+            if settle_before_opening(&self.storage, &self.locks, &workspace.id, &folder)? {
+                return Err(PUT_BACK.into());
+            }
+        }
         Ok(())
     }
 
@@ -433,7 +471,7 @@ impl AppState {
             return self.explain(&cause);
         }
         if reverted.is_postponed {
-            return self.fail("bulk.postponed");
+            return self.fail(POSTPONED);
         }
         if kind == UndoStatKind::None {
             // Undoing: the entry is still there and says where they were.
@@ -619,13 +657,14 @@ impl AppState {
 }
 
 /// Before an album is read: reverts the block that was cut short in it, and
-/// writes down in its session what could not be reverted.
+/// writes down in its session what could not be reverted. Returns whether files
+/// went back.
 pub(crate) fn settle_before_opening(
     storage: &Arc<Storage>,
     locks: &crate::file_locks::FileLocks,
     id: &WorkspaceId,
     folder: &Folder,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     let _turn = storage
         .blocks
         .lock()
@@ -637,11 +676,11 @@ pub(crate) fn settle_before_opening(
         reverted,
     } = settle(&ledger, locks, last_block.as_deref())?
     else {
-        return Ok(());
+        return Ok(false);
     };
     if reverted.is_postponed {
-        storage.notices.add("bulk.postponed", &[]);
-        return Ok(());
+        storage.notices.add(POSTPONED, &[]);
+        return Ok(false);
     }
     // In the terms of the session, which can still say an older place.
     let place = |root: &str, path: &str| {
@@ -665,13 +704,14 @@ pub(crate) fn settle_before_opening(
         }
         Err(_) => return Err(SAVE_FAILED.into()),
     }
-    tell(storage, &reverted);
-    Ok(())
+    tell(storage, &reverted, "storage.blockReverted");
+    Ok(true)
 }
 
-fn tell(storage: &Storage, reverted: &Reverted) {
+/// `all_back` is what to say when there is nothing else to say.
+fn tell(storage: &Storage, reverted: &Reverted, all_back: &str) {
     if reverted.remains.is_empty() && reverted.lost.is_empty() {
-        storage.notices.add("storage.blockReverted", &[]);
+        storage.notices.add(all_back, &[]);
     } else {
         let (key, args) = describe(reverted);
         storage.notices.add(key, &args);

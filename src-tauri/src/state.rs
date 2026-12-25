@@ -464,6 +464,9 @@ impl AppState {
 
     pub fn rename_current(&mut self, name: &str) -> Result<ActionResult, String> {
         let folder = self.folder_path.clone().ok_or("No folder open")?;
+        if let Err(key) = self.settle_first() {
+            return Ok(self.fail(&key));
+        }
         if self.armed_folder.is_some() {
             return self.move_current_to_folder(self.armed_folder.clone(), Some(name.to_string()));
         }
@@ -530,6 +533,9 @@ impl AppState {
 
     pub fn trash_current(&mut self) -> Result<ActionResult, String> {
         let folder = self.folder_path.clone().ok_or("No folder open")?;
+        if let Err(key) = self.settle_first() {
+            return Ok(self.fail(&key));
+        }
         let item = self
             .current_item()
             .cloned()
@@ -574,6 +580,9 @@ impl AppState {
         name: Option<String>,
     ) -> Result<ActionResult, String> {
         let root = self.folder_path.clone().ok_or("No folder open")?;
+        if let Err(key) = self.settle_first() {
+            return Ok(self.fail(&key));
+        }
         let rel = folder_rel
             .or_else(|| self.armed_folder.clone())
             .ok_or("Choose a folder first")?;
@@ -710,11 +719,14 @@ impl AppState {
     }
 
     pub fn undo_last(&mut self) -> Result<ActionResult, String> {
-        self.undo_last_watched(&|_, _| true)
+        self.undo_last_watched(&|_| true)
     }
 
     /// `watch` only hears of a block, which can take a while.
     pub fn undo_last_watched(&mut self, watch: Watcher) -> Result<ActionResult, String> {
+        if let Err(key) = self.settle_block() {
+            return Ok(self.fail(&key));
+        }
         if let Some(UndoAction::Block { .. }) = self.undo_stack.last() {
             return self.undo_block(watch);
         }

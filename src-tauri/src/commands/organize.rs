@@ -1,4 +1,5 @@
 use super::with_state;
+use crate::block::Step;
 use crate::models::{ActionResult, FrontendState};
 use crate::state::block::{BlockPreview, BlockRequest};
 use serde::Serialize;
@@ -19,6 +20,7 @@ pub struct BlockCancel(AtomicBool);
 struct BlockProgress {
     done: usize,
     total: usize,
+    part: f64,
 }
 
 #[tauri::command]
@@ -119,15 +121,15 @@ pub async fn cancel_block<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
     Ok(())
 }
 
-fn watch_block<R: Runtime>(app: &AppHandle<R>) -> impl Fn(usize, usize) -> bool + Send + 'static {
+fn watch_block<R: Runtime>(app: &AppHandle<R>) -> impl Fn(Step) -> bool + Send + 'static {
     app.state::<BlockCancel>().0.store(false, Ordering::SeqCst);
     let app = app.clone();
     let told = Mutex::new(None::<Instant>);
-    move |done, total| {
+    move |Step { done, total, part }| {
         if let Ok(mut told) = told.lock() {
             if done == total || told.is_none_or(|at| at.elapsed() >= BLOCK_PROGRESS_EVERY) {
                 *told = Some(Instant::now());
-                let _ = app.emit(BLOCK_PROGRESS_EVENT, BlockProgress { done, total });
+                let _ = app.emit(BLOCK_PROGRESS_EVENT, BlockProgress { done, total, part });
             }
         }
         !app.state::<BlockCancel>().0.load(Ordering::SeqCst)

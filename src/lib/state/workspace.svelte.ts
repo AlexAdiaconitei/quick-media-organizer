@@ -71,7 +71,7 @@ export class Workspace {
   /// It is taking long enough to say so.
   blockShown = $state(false);
   cancellingBlock = $state(false);
-  #blockSince = 0;
+  #blockTimer: ReturnType<typeof setTimeout> | undefined;
 
   /// The whole folder is on screen instead of one file.
   gridOpen = $state(false);
@@ -302,9 +302,9 @@ export class Workspace {
   followBlock(progress: BlockProgress) {
     // The last one can arrive when it is already over.
     if (!this.actionInFlight) return;
-    this.#blockSince ||= performance.now();
     this.block = progress;
-    if (performance.now() - this.#blockSince >= BLOCK_DELAY) this.blockShown = true;
+    // A large file can take minutes until there is more to say.
+    this.#blockTimer ??= setTimeout(() => (this.blockShown = true), BLOCK_DELAY);
   }
 
   cancelBlock = () => {
@@ -498,7 +498,8 @@ export class Workspace {
       this.block = null;
       this.blockShown = false;
       this.cancellingBlock = false;
-      this.#blockSince = 0;
+      clearTimeout(this.#blockTimer);
+      this.#blockTimer = undefined;
     }
   }
 

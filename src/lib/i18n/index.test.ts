@@ -89,6 +89,7 @@ describe("message tables", () => {
       "bulk.nothing",
       "bulk.partly",
       "bulk.postponed",
+      "bulk.putBack",
       "bulk.renamed",
       "bulk.renamedOne",
       "bulk.someRenamed",

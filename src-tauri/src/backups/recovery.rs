@@ -333,6 +333,8 @@ pub(super) fn original_name(path: &Path) -> Option<String> {
 /// Gives their name back to files of an interrupted operation, or a free one
 /// next to it if it is taken. Returns how many of them.
 pub fn give_back(state: &mut AppState, paths: &[PathBuf]) -> Result<usize, String> {
+    // Some can be files of a block, which knows better where they go.
+    state.settle_first()?;
     let jobs = LiveJobs::read(&state.storage)?;
     let mut done = 0;
     for path in paths {

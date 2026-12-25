@@ -22,7 +22,7 @@ pub use note::Ledger;
 
 use crate::cut::{move_to_free_name, names_beside, Fingerprint};
 use crate::file_locks::FileLocks;
-use crate::fs_util::{is_open_elsewhere, move_once_free, remove_file};
+use crate::fs_util::{is_cancelled, is_open_elsewhere, move_once_free, move_watched, remove_file};
 use crate::models::PathPair;
 use crate::path_util::{prefixed_name, MOVING_PREFIX};
 use note::{Note, NotedMove, Stage};
@@ -31,8 +31,17 @@ use std::fs::{self, File};
 use std::io::{self, BufReader, ErrorKind, Read};
 use std::path::{Path, PathBuf};
 
-/// How many steps are done, of how many. `false` stops the block.
-pub type Watcher<'a> = &'a dyn Fn(usize, usize) -> bool;
+#[derive(Debug, Clone, Copy)]
+pub struct Step {
+    pub done: usize,
+    pub total: usize,
+    /// How much of the next one is done, from 0 to 1. Only a file that goes to
+    /// another disk takes long enough to say.
+    pub part: f64,
+}
+
+/// Hears of each step before it starts. `false` stops the block.
+pub type Watcher<'a> = &'a dyn Fn(Step) -> bool;
 
 /// Why a block could not be done.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -53,6 +62,7 @@ pub enum Cause {
 impl Cause {
     fn new(error: &io::Error, from: &Path, to: &Path) -> Self {
         match error.kind() {
+            _ if is_cancelled(error) => Self::Cancelled,
             _ if is_open_elsewhere(error) => Self::Held(from.into()),
             ErrorKind::AlreadyExists => Self::Taken(to.into()),
             ErrorKind::NotFound => Self::Missing(from.into()),
@@ -204,10 +214,11 @@ fn carry_out(ledger: &Ledger, note: &mut Note, watch: Watcher) -> Result<(), Cau
     let total = note.moves.len() + parked().count();
     let mut done = 0;
     let mut advance = |from: &Path, to: &Path| {
-        if !watch(done, total) {
+        let watch_part = |part| watch(Step { done, total, part });
+        if !watch_part(0.0) {
             return Err(Cause::Cancelled);
         }
-        move_once_free(from, to).map_err(|error| Cause::new(&error, from, to))?;
+        move_watched(from, to, &watch_part).map_err(|error| Cause::new(&error, from, to))?;
         done += 1;
         Ok(())
     };
@@ -236,7 +247,11 @@ fn carry_out(ledger: &Ledger, note: &mut Note, watch: Watcher) -> Result<(), Cau
             advance(parked, &file.to)?;
         }
     }
-    watch(total, total);
+    watch(Step {
+        done: total,
+        total,
+        part: 0.0,
+    });
     Ok(())
 }
 
@@ -254,7 +269,7 @@ fn revert(ledger: &Ledger, note: &mut Note) -> Reverted {
             let Some(parked) = &file.parked else {
                 continue;
             };
-            let is_placed = !is_there(parked) && file.file.matches(&file.to);
+            let is_placed = !is_there(parked) && file.is_at(&file.to);
             if is_placed && move_once_free(&file.to, parked).is_err() {
                 are_all_parked = false;
             }
@@ -280,8 +295,8 @@ fn revert(ledger: &Ledger, note: &mut Note) -> Reverted {
                     waiting.push((file, parked));
                 }
             }
-            Some(_) if file.file.matches(&file.from) => {}
-            Some(_) if is_there(&file.to) && file.file.matches(&file.to) => {
+            Some(_) if file.is_at(&file.from) => {}
+            Some(_) if is_there(&file.to) && file.is_at(&file.to) => {
                 reverted.remains.push(file.remain_at(&file.to));
             }
             Some(_) => missing.push(file),
@@ -323,11 +338,13 @@ enum Place {
 fn bring_back(file: &NotedMove) -> Place {
     match (is_there(&file.from), is_there(&file.to)) {
         (true, false) => Place::Back,
+        // Someone moved ours away and has another file there.
+        (false, true) if !file.is_at(&file.to) => Place::Unknown,
         (false, true) => match move_once_free(&file.to, &file.from) {
             Ok(()) => Place::Back,
             Err(_) => Place::Elsewhere,
         },
-        (true, true) if file.file.matches(&file.from) => {
+        (true, true) if file.is_at(&file.from) => {
             // Copied to another disk, but not deleted from this one yet.
             if is_same_content(&file.from, &file.to).unwrap_or(false) {
                 let _ = remove_file(&file.to);
@@ -335,8 +352,8 @@ fn bring_back(file: &NotedMove) -> Place {
             Place::Back
         }
         // Someone else took its place meanwhile.
-        (true, true) => Place::Elsewhere,
-        (false, false) => Place::Unknown,
+        (true, true) if file.is_at(&file.to) => Place::Elsewhere,
+        (true, true) | (false, false) => Place::Unknown,
     }
 }
 
@@ -388,10 +405,9 @@ pub fn settle(
         return Ok(Settled::Nothing);
     };
     if last_block == Some(&note.id) {
-        return match ledger.forget() {
-            true => Ok(Settled::WasDone),
-            false => Err(crate::storage::SAVE_FAILED.into()),
-        };
+        // If it cannot be deleted, the session still says that it was done.
+        ledger.forget();
+        return Ok(Settled::WasDone);
     }
     let files: Vec<&PathBuf> = note
         .moves

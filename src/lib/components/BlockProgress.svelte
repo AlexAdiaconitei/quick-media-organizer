@@ -1,18 +1,17 @@
 <script lang="ts">
   import { format, t, type Locale } from "../i18n";
+  import type { BlockProgress } from "../types";
 
   /// Files are being moved. Nothing else can be done until it is over.
   let {
     locale,
-    done,
-    total,
+    progress,
     cancelling,
     onCancel,
     onClosed,
   }: {
     locale: Locale;
-    done: number;
-    total: number;
+    progress: BlockProgress;
     cancelling: boolean;
     onCancel: () => void;
     onClosed: () => void;
@@ -41,8 +40,17 @@
     {@attach takeFocus}
   >
     <p>{t(locale, cancelling ? "bulk.cancelling" : "bulk.working")}</p>
-    <progress max={total} value={done} aria-label={t(locale, "bulk.working")}></progress>
-    <p class="count">{format(locale, "bulk.progress", { done, total })}</p>
+    <!-- Going back has no steps to count. -->
+    <progress
+      max={progress.total}
+      value={cancelling ? undefined : progress.done + progress.part}
+      aria-label={t(locale, "bulk.working")}
+    ></progress>
+    {#if !cancelling}
+      <p class="count">
+        {format(locale, "bulk.progress", { done: progress.done, total: progress.total })}
+      </p>
+    {/if}
     <div class="modal-actions">
       <button type="button" class="ghost-btn" disabled={cancelling} onclick={onCancel}>
         {t(locale, "common.cancel")}

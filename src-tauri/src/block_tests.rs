@@ -136,7 +136,7 @@ fn request(state: &AppState, action: BlockAction) -> BlockRequest {
 /// To every file of the queue.
 fn run(state: &mut AppState, action: BlockAction) -> ActionResult {
     let request = request(state, action);
-    state.run_block(&request, None, &|_, _| true).unwrap()
+    state.run_block(&request, None, &|_| true).unwrap()
 }
 
 fn ids(state: &AppState) -> Vec<String> {
@@ -198,8 +198,8 @@ fn a_failure_at_the_fiftieth_file_leaves_everything_as_it_was() {
         let stranger = bench.album.join(folder).join(target);
 
         // Another program leaves a file there when 49 are done.
-        let result = state.run_block(&request, None, &|done, _| {
-            if done == 49 {
+        let result = state.run_block(&request, None, &|step| {
+            if step.done == 49 {
                 fs::write(&stranger, "stranger").unwrap();
             }
             true
@@ -368,12 +368,7 @@ fn killing_a_rename_in_a_chain_at_any_moment_reverts_or_finishes_it() {
     let bench = Bench::new(&["n_002.jpg", "n_001.jpg", "x.jpg", "n_003.jpg"]);
     kill_everywhere(&bench, false, |state| {
         let request = request(state, to_name("n"));
-        assert!(
-            state
-                .run_block(&request, None, &|_, _| true)
-                .unwrap()
-                .success
-        );
+        assert!(state.run_block(&request, None, &|_| true).unwrap().success);
     });
 }
 
@@ -470,8 +465,8 @@ fn a_file_that_does_not_return_while_the_app_is_open_is_told_too() {
     let bench = Bench::new(&["a.jpg", "b.jpg", "c.jpg"]);
     let mut state = bench.open();
     let request = request(&state, to_folder("trips"));
-    let result = state.run_block(&request, None, &|done, _| {
-        if done == 2 {
+    let result = state.run_block(&request, None, &|step| {
+        if step.done == 2 {
             fs::write(bench.album.join("a.jpg"), "stranger").unwrap();
             return false;
         }
@@ -495,8 +490,8 @@ fn a_file_of_a_chain_that_cannot_return_gets_a_visible_name() {
     let bench = Bench::new(&["n_002.jpg", "n_001.jpg"]);
     let mut state = bench.open();
     let request = request(&state, to_name("n"));
-    let result = state.run_block(&request, None, &|done, _| {
-        if done == 2 {
+    let result = state.run_block(&request, None, &|step| {
+        if step.done == 2 {
             // Both are waiting for their names.
             fs::write(bench.album.join("n_001.jpg"), "stranger").unwrap();
             return false;
@@ -520,8 +515,8 @@ fn a_block_waits_for_a_disk_that_went_away_and_reverts_when_it_is_back() {
     let mut state = bench.open();
     let request = request(&state, to_folder("trips"));
     let away = bench.world().join("away");
-    let result = state.run_block(&request, None, &|done, _| {
-        if done == 1 {
+    let result = state.run_block(&request, None, &|step| {
+        if step.done == 1 {
             fs::rename(&bench.album, &away).unwrap();
             fs::write(&bench.album, "not a folder").unwrap();
         }
@@ -765,7 +760,7 @@ fn files_exchange_their_names() {
     request.files = ["n_002.jpg", "n_001.jpg", "N_003.JPG"]
         .map(|name| bench.id(name))
         .into();
-    let result = state.run_block(&request, None, &|_, _| true).unwrap();
+    let result = state.run_block(&request, None, &|_| true).unwrap();
     assert!(result.success, "{}", result.message_key);
     let now = files(&bench.album);
     assert_eq!(now["n_001.jpg"].0, "content of n_002.jpg");
@@ -797,18 +792,13 @@ fn files_of_a_job_are_known_before_starting_and_stop_the_block() {
         .collect();
     assert_eq!(used, ["a.jpg"]);
 
-    let result = state.run_block(&request, None, &|_, _| true).unwrap();
+    let result = state.run_block(&request, None, &|_| true).unwrap();
     assert_eq!(result.message_key, "action.fileInUse");
     assert_eq!(files(&bench.album), before);
 
     // Without it, which is what the user can accept.
     request.files.retain(|id| *id != preview.in_use[0].id);
-    assert!(
-        state
-            .run_block(&request, None, &|_, _| true)
-            .unwrap()
-            .success
-    );
+    assert!(state.run_block(&request, None, &|_| true).unwrap().success);
     assert_eq!(names(&bench.album), ["a.jpg", "a.mp4", "trips/b.jpg"]);
 }
 
@@ -820,7 +810,7 @@ fn a_preview_that_is_old_does_nothing() {
     let signature = state.preview_block(&request).unwrap().signature;
     bench.write("n_001.jpg", "arrived later", DATE);
     let result = state
-        .run_block(&request, Some(&signature), &|_, _| true)
+        .run_block(&request, Some(&signature), &|_| true)
         .unwrap();
     assert_eq!(result.message_key, "bulk.changed");
     let preview = state.preview_block(&request).unwrap();
@@ -846,8 +836,8 @@ fn undoing_a_block_never_replaces_a_file_and_reverts_if_it_fails() {
     // This one appears when the undo is halfway.
     let moved = files(&bench.album);
     let stranger = bench.album.join("c.jpg");
-    let result = state.undo_last_watched(&|done, _| {
-        if done == 2 {
+    let result = state.undo_last_watched(&|step| {
+        if step.done == 2 {
             fs::write(&stranger, "stranger").unwrap();
         }
         true
@@ -880,7 +870,7 @@ fn the_review_stays_on_its_file_or_goes_to_the_next_one() {
             .collect(),
         action,
     };
-    let go = |_, _| true;
+    let go = |_| true;
 
     state
         .run_block(&some(&[0, 5], BlockAction::Trash), None, &go)
@@ -943,12 +933,7 @@ fn every_order_of_the_queue_survives_a_rename_and_its_undo() {
         let before = ids(&state);
         let mut request = request(&state, to_name("a"));
         request.files.reverse();
-        assert!(
-            state
-                .run_block(&request, None, &|_, _| true)
-                .unwrap()
-                .success
-        );
+        assert!(state.run_block(&request, None, &|_| true).unwrap().success);
         assert_eq!(ids(&state).len(), 5);
         state.undo_last().unwrap();
         assert_eq!(ids(&state), before);
@@ -978,12 +963,7 @@ fn cuts_that_were_not_exported_follow_their_video() {
     }
     let mut request = request(&state, to_name("n"));
     request.files = ["n_002.mp4", "n_001.mp4"].map(|name| bench.id(name)).into();
-    assert!(
-        state
-            .run_block(&request, None, &|_, _| true)
-            .unwrap()
-            .success
-    );
+    assert!(state.run_block(&request, None, &|_| true).unwrap().success);
     // They exchanged names, and one is worked on again.
     assert_eq!(start("n_001.mp4"), (Some(2), false));
     assert_eq!(start("n_002.mp4"), (Some(1), false));
@@ -1007,7 +987,7 @@ fn the_note_says_what_each_file_was() {
     let id = state.workspace_id.clone().unwrap();
     let file = state.storage.block_file(&id);
     let expected = Fingerprint::of(&bench.album.join("a.jpg")).unwrap();
-    let result = state.run_block(&request, None, &|_, _| {
+    let result = state.run_block(&request, None, &|_| {
         let note: serde_json::Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
         assert_eq!(note["moves"][0]["from"], "a.jpg");
         assert_eq!(note["moves"][0]["to"], "trips/a.jpg");
@@ -1015,4 +995,203 @@ fn the_note_says_what_each_file_was() {
         true
     });
     assert!(result.unwrap().success);
+}
+
+// --- A note that stays while the app is open --------------------------------
+
+/// Moves the first of two files and loses the disk, which then comes back.
+fn postponed(bench: &Bench, state: &mut AppState) {
+    let request = request(state, to_folder("trips"));
+    let away = bench.world().join("away");
+    let result = state.run_block(&request, None, &|step| {
+        if step.done == 1 {
+            fs::rename(&bench.album, &away).unwrap();
+            fs::write(&bench.album, "not a folder").unwrap();
+        }
+        true
+    });
+    assert_eq!(result.unwrap().message_key, "bulk.postponed");
+    fs::remove_file(&bench.album).unwrap();
+    fs::rename(&away, &bench.album).unwrap();
+    assert!(bench.note());
+    assert_eq!(names(&bench.album), ["b.jpg", "trips/a.jpg"]);
+}
+
+/// Acting on a file that is about to go back would leave a history that the
+/// next block contradicts.
+#[test]
+fn any_other_action_first_puts_back_what_was_cut_short() {
+    type Act = fn(&mut AppState) -> ActionResult;
+    let actions: [Act; 5] = [
+        |state| state.rename_current("new").unwrap(),
+        |state| state.trash_current().unwrap(),
+        |state| {
+            state
+                .move_current_to_folder(Some("x".into()), None)
+                .unwrap()
+        },
+        |state| {
+            let state = Mutex::new(std::mem::replace(
+                state,
+                AppState::new(tempfile::tempdir().unwrap().path().into()),
+            ));
+            crate::trim::trim_current_video(&state, 0.0, 1.0).unwrap()
+        },
+        |state| {
+            let paths = state.items[0].paths.clone();
+            let key = state.settle_before_using(&paths).unwrap_err();
+            state.fail(&key)
+        },
+    ];
+    for act in actions {
+        let bench = Bench::new(&["a.jpg", "b.jpg"]);
+        let before = files(&bench.album);
+        let mut state = bench.open();
+        postponed(&bench, &mut state);
+        // The file on screen may be another one now, so the user has to look.
+        assert_eq!(act(&mut state).message_key, "bulk.putBack");
+        assert_eq!(files(&bench.album), before);
+        assert!(!bench.note());
+    }
+}
+
+#[test]
+fn undoing_one_file_first_puts_back_what_was_cut_short() {
+    let bench = Bench::new(&["a.jpg", "b.jpg", "c.jpg"]);
+    let before = files(&bench.album);
+    let mut state = bench.open();
+    state.go_to(&bench.id("c.jpg"));
+    assert!(state.trash_current().unwrap().success);
+    let mut request = request(&state, to_folder("trips"));
+    request.files = vec![bench.id("a.jpg"), bench.id("b.jpg")];
+    let away = bench.world().join("away");
+    let result = state.run_block(&request, None, &|step| {
+        if step.done == 1 {
+            fs::rename(&bench.album, &away).unwrap();
+            fs::write(&bench.album, "not a folder").unwrap();
+        }
+        true
+    });
+    assert_eq!(result.unwrap().message_key, "bulk.postponed");
+    fs::remove_file(&bench.album).unwrap();
+    fs::rename(&away, &bench.album).unwrap();
+    assert!(state.undo_last().unwrap().success);
+    let mut now = files(&bench.album);
+    now.remove("_deleted/");
+    assert_eq!(now, before);
+    assert!(!bench.note());
+}
+
+/// The editor and the batch also work on albums that are not open.
+#[test]
+fn a_job_on_a_closed_album_first_puts_back_what_was_cut_short() {
+    let bench = Bench::new(&["a.jpg", "b.jpg"]);
+    let before = files(&bench.album);
+    let mut state = bench.open();
+    postponed(&bench, &mut state);
+    state.close_workspace().unwrap();
+    assert!(bench.note());
+    let other = bench.dir.path().join("elsewhere.jpg");
+    state.settle_before_using(&[other]).unwrap();
+    assert!(bench.note());
+    let moved = bench.album.join("trips").join("a.jpg");
+    assert_eq!(
+        state.settle_before_using(&[moved]).unwrap_err(),
+        "bulk.putBack"
+    );
+    assert_eq!(files(&bench.album), before);
+    assert!(!bench.note());
+}
+
+/// A note of a block that finished, whose file cannot be deleted, does not
+/// revert anything nor stop the next action.
+#[test]
+fn a_finished_block_is_never_reverted_even_if_its_note_stays() {
+    let bench = Bench::new(&["a.jpg", "b.jpg", "c.jpg"]);
+    let mut state = bench.open();
+    let id = state.workspace_id.clone().unwrap();
+    let note = state.storage.block_file(&id);
+    let kept = Mutex::new(Vec::new());
+    let mut request = request(&state, to_folder("trips"));
+    request.files.truncate(2);
+    let result = state.run_block(&request, None, &|_| {
+        *kept.lock().unwrap() = fs::read(&note).unwrap();
+        true
+    });
+    assert!(result.unwrap().success);
+    fs::write(&note, kept.into_inner().unwrap()).unwrap();
+    state.go_to(&bench.id("c.jpg"));
+    assert!(state.trash_current().unwrap().success);
+    assert_eq!(
+        names(&bench.album),
+        ["_deleted/c.jpg", "trips/a.jpg", "trips/b.jpg"]
+    );
+}
+
+/// Someone put another file under the name that ours was given.
+#[test]
+fn a_file_that_is_not_ours_is_never_moved() {
+    for has_original in [false, true] {
+        let bench = Bench::new(&["a.jpg", "b.jpg"]);
+        let mut state = bench.open();
+        postponed(&bench, &mut state);
+        fs::write(bench.album.join("trips/a.jpg"), "a file of someone else").unwrap();
+        if has_original {
+            fs::write(bench.album.join("a.jpg"), "and another one").unwrap();
+        }
+        let before = files(&bench.album);
+        drop(state);
+        let state = bench.open();
+        assert_eq!(files(&bench.album), before);
+        let told = state.storage.notices.take();
+        let told = told
+            .iter()
+            .find(|notice| notice.key == "bulk.lost")
+            .unwrap();
+        assert_eq!(told.args["files"], "a.jpg");
+        assert!(!bench.note());
+    }
+}
+
+/// FAT disks keep the dates in steps of two seconds.
+#[test]
+fn a_date_that_another_disk_rounded_is_still_the_same_file() {
+    let bench = Bench::new(&["a.jpg", "b.jpg"]);
+    let mut state = bench.open();
+    postponed(&bench, &mut state);
+    let moved = bench.album.join("trips").join("a.jpg");
+    filetime::set_file_mtime(&moved, FileTime::from_unix_time(DATE + 1, 0)).unwrap();
+    drop(state);
+    drop(bench.open());
+    assert_eq!(names(&bench.album), ["a.jpg", "b.jpg"]);
+}
+
+/// A video can take minutes to get to another disk.
+#[test]
+fn a_large_file_on_its_way_to_another_disk_can_be_cancelled() {
+    let bench = Bench::new(&["a.jpg"]);
+    let large = vec![7u8; 48 << 20];
+    fs::write(bench.album.join("b.mp4"), &large).unwrap();
+    let _disk = faults::inject(&bench.album.join("trips"), Fault::OtherDisk);
+    let mut state = bench.open();
+    let request = request(&state, to_folder("trips"));
+    let parts = Mutex::new(Vec::new());
+    let result = state.run_block(&request, None, &|step| {
+        let mut parts = parts.lock().unwrap();
+        parts.push(step.part);
+        !(cfg!(windows) && step.part > 0.2 && step.part < 1.0)
+    });
+    let parts = parts.into_inner().unwrap();
+    // The first one arrives before anything moves.
+    assert_eq!(parts[0], 0.0);
+    if cfg!(windows) {
+        assert_eq!(result.unwrap().message_key, "bulk.cancelled");
+        // `a.jpg` got there whole, and this one stopped on its way.
+        assert!(*parts.last().unwrap() < 0.5, "{parts:?}");
+        let left = fs::read_dir(&bench.album).unwrap();
+        let mut left: Vec<_> = left.map(|entry| entry.unwrap().file_name()).collect();
+        left.sort();
+        assert_eq!(left, ["a.jpg", "b.mp4"]);
+        assert_eq!(fs::read(bench.album.join("b.mp4")).unwrap(), large);
+    }
 }

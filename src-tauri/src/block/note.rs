@@ -27,6 +27,11 @@ pub(super) struct NotedMove {
 }
 
 impl NotedMove {
+    /// Whether this very file is there, and not another one with its name.
+    pub fn is_at(&self, path: &Path) -> bool {
+        self.file.matches_moved(path)
+    }
+
     pub fn remain_at(&self, place: &Path) -> (PathBuf, PathBuf) {
         (place.to_path_buf(), self.from.clone())
     }
@@ -75,6 +80,11 @@ impl Ledger {
             album: album.to_path_buf(),
             storage: Arc::clone(storage),
         }
+    }
+
+    /// Whether a block is not settled.
+    pub fn is_open(&self) -> bool {
+        self.file.exists()
     }
 
     pub(super) fn write(&self, note: &Note) -> Result<(), String> {

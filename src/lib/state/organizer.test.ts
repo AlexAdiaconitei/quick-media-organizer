@@ -180,3 +180,26 @@ describe("many files at once", () => {
     expect(app.notices.message).toContain("number 2");
   });
 });
+
+describe("the progress of the files that move", () => {
+  it("is shown after a moment even if the first file takes minutes, and goes at the end", async () => {
+    vi.useFakeTimers();
+    let finish = (_: unknown) => {};
+    const answer = backend.answers.run_block({});
+    backend.answers.run_block = () => new Promise((resolve) => (finish = resolve));
+    select("a.jpg");
+    const moving = app.organizer.moveTo("trips");
+    await vi.advanceTimersByTimeAsync(1);
+    app.workspace.followBlock({ done: 0, total: 1, part: 0 });
+    expect(app.workspace.blockShown).toBe(false);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(app.workspace.blockShown).toBe(true);
+    finish(answer);
+    await moving;
+    vi.useRealTimers();
+    expect(app.workspace.blockShown).toBe(false);
+    // One that arrives late does not bring it back.
+    app.workspace.followBlock({ done: 1, total: 1, part: 0 });
+    expect(app.workspace.block).toBeNull();
+  });
+});

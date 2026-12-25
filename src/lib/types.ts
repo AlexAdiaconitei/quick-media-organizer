@@ -101,6 +101,8 @@ export interface BlockPreview {
 export interface BlockProgress {
   done: number;
   total: number;
+  /// How much of the next file is done, from 0 to 1.
+  part: number;
 }
 
 export interface AppSettings {

@@ -164,6 +164,15 @@ impl AppState {
             return Err(UNUSED_SESSION.into());
         }
         let is_open = self.workspace_id.as_ref() == Some(id);
+        // Its note goes with the session. If the album is not there, what was
+        // left halfway is still in it, under one name or the other.
+        if is_open {
+            let _ = self.settle_first();
+        } else if self.storage.block_file(id).exists() {
+            let folder = Folder::probe(Path::new(&workspace.path));
+            let _ = folder
+                .and_then(|folder| settle_before_opening(&self.storage, &self.locks, id, &folder));
+        }
         if is_open {
             // Keeps the timer from writing the session again.
             self.storage.discard_pending();

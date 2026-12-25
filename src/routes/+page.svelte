@@ -116,8 +116,7 @@
 {#if workspace.blockShown && workspace.block}
   <BlockProgress
     {locale}
-    done={workspace.block.done}
-    total={workspace.block.total}
+    progress={workspace.block}
     cancelling={workspace.cancellingBlock}
     onCancel={workspace.cancelBlock}
     onClosed={app.focusMain}
