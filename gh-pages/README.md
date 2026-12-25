@@ -57,7 +57,8 @@ and queries it locally, since Pages has no server to ask.
 ## Keeping screenshots in sync
 
 The site serves its own copy of the screenshots. After regenerating them at the
-repository root with `pnpm capture-screenshots`, copy them across:
+repository root with `pnpm capture-screenshots`, and the grid and the editor with
+`scripts/capture-app-screenshots.mjs`, copy them across:
 
 ```bash
 cp docs/screenshots/*.png gh-pages/public/screenshots/

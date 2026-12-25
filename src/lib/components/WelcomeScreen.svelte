@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Logo from "./Logo.svelte";
   import Rules from "./Rules.svelte";
   import SupportBlock from "./SupportBlock.svelte";
   import { t, type Locale } from "../i18n";
@@ -16,6 +17,7 @@
 
 <main class="welcome-screen">
   <div class="welcome-card">
+    <Logo />
     <h1>{t(locale, "welcomeTitle")}</h1>
     <Rules {locale} />
 
@@ -33,7 +35,15 @@
 </main>
 
 <style>
+  .welcome-card > :global(.brand-mark) {
+    width: 40px;
+    height: 40px;
+    margin: 0 0 16px;
+  }
+
   .welcome-actions {
     align-items: center;
+    justify-content: flex-start;
+    gap: 16px;
   }
 </style>

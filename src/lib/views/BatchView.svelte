@@ -3,10 +3,12 @@
   import BatchReplaceConfirmDialog from "../components/BatchReplaceConfirmDialog.svelte";
   import BatchSettingsForm from "../components/BatchSettingsForm.svelte";
   import EmptyState from "../components/EmptyState.svelte";
+  import Icon from "../components/Icon.svelte";
   import JobList from "../components/JobList.svelte";
   import MediaGrid from "../components/MediaGrid.svelte";
   import MediaToolbar from "../components/MediaToolbar.svelte";
   import Switch from "../components/Switch.svelte";
+  import type { IconName } from "../components/icons";
   import { format, t } from "../i18n";
   import { ffmpegInstallCommand } from "../shortcuts";
   import { getApp } from "../state/app.svelte";
@@ -19,12 +21,13 @@
   const locale = $derived(preferences.locale);
   const demoMode = !!app.screenshotMode;
 
-  const quickChoices = [
-    { label: "batch.select.all", run: () => browser.selectShown() },
-    { label: "batch.select.none", run: () => browser.clearSelection() },
-    { label: "batch.select.onlyVideos", run: () => batch.selectOnly((item) => item.is_video) },
+  const quickChoices: { label: string; icon: IconName; run: () => void }[] = [
+    { label: "batch.select.all", icon: "selectAll", run: () => browser.selectShown() },
+    { label: "batch.select.none", icon: "selectNone", run: () => browser.clearSelection() },
+    { label: "batch.select.onlyVideos", icon: "video", run: () => batch.selectOnly((item) => item.is_video) },
     {
       label: "batch.select.onlyImages",
+      icon: "photo",
       run: () => batch.selectOnly((item: MediaItem) => !item.is_video),
     },
   ];
@@ -46,6 +49,7 @@
 
   <section class="files" aria-label={t(locale, "batch.files")}>
     <div class="source">
+      <Icon name="folder" />
       {#if batch.folders.length > 0}
         <span class="path" title={batch.folders.join("\n")}><bdi>{batch.folders[0]}</bdi></span>
         {#if batch.folders.length > 1}
@@ -58,13 +62,16 @@
       {/if}
       {#if batch.folders.length > 0}
         <button type="button" class="ghost-btn small" disabled={batch.busy} onclick={batch.changeFolder}>
+          <Icon name="folderOpen" size={16} />
           {t(locale, "batch.select.changeFolder")}
         </button>
       {/if}
       <button type="button" class="ghost-btn small" disabled={batch.busy} onclick={batch.addFolder}>
+        <Icon name="folderPlus" size={16} />
         {t(locale, "batch.select.addFolder")}
       </button>
       <button type="button" class="ghost-btn small" disabled={batch.busy} onclick={batch.addFiles}>
+        <Icon name="plus" size={16} />
         {t(locale, "batch.select.addFiles")}
       </button>
     </div>
@@ -72,8 +79,9 @@
     {#if browser.items.length > 0}
       <div class="tools"><MediaToolbar {locale} {browser} /></div>
       <div class="choose">
-        {#each quickChoices as { label, run } (label)}
+        {#each quickChoices as { label, icon, run } (label)}
           <button type="button" class="ghost-btn small" disabled={batch.busy} onclick={run}>
+            <Icon name={icon} size={16} />
             {t(locale, label)}
           </button>
         {/each}
@@ -92,13 +100,13 @@
       {#if browser.shown.length > 0}
         <MediaGrid {locale} {browser} toggling disabled={batch.busy} {demoMode} />
       {:else if browser.items.length > 0}
-        <EmptyState text={t(locale, "grid.noMatches")}>
+        <EmptyState icon="photoVideo" text={t(locale, "grid.noMatches")}>
           <button type="button" class="ghost-btn" onclick={() => browser.clearFilters()}>
             {t(locale, "grid.clearFilters")}
           </button>
         </EmptyState>
       {:else if !batch.busy}
-        <EmptyState text={t(locale, "batch.select.empty")} />
+        <EmptyState icon="photoVideo" text={t(locale, "batch.select.empty")} />
       {/if}
     </div>
   </section>
@@ -160,6 +168,9 @@
         {@const { bytes_before, estimated_bytes_after, sampled_files, total_files, failed_samples } =
           batch.estimate}
         <span class="estimate" title={t(locale, "batch.estimate.title")}>
+          <span class="scale" aria-hidden="true">
+            <span style:--part={Math.min(1, estimated_bytes_after / Math.max(1, bytes_before))}></span>
+          </span>
           {formatSize(bytes_before)} → {formatSize(estimated_bytes_after)}
           <small>
             {format(locale, "batch.estimate.samples", {
@@ -187,6 +198,7 @@
       disabled={!batch.canStart}
       onclick={batch.start}
     >
+      <Icon name="compress" />
       {#if batch.selectedItems.length === 0}
         {t(locale, "batch.run.startNothing")}
       {:else}
@@ -229,10 +241,10 @@
   .problem {
     grid-area: problem;
     margin: 0;
-    padding: 0.6rem 1.25rem;
+    padding: 8px 16px;
     border-bottom: 1px solid var(--danger-line);
     background: var(--danger-soft);
-    font-size: 0.85rem;
+    font-size: var(--size-md);
   }
 
   .files {
@@ -249,15 +261,15 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 0.4rem;
-    padding: 0.55rem 1.25rem 0;
+    gap: 6px;
+    padding: 8px 16px 0;
   }
 
   .path {
     flex: 1 1 8rem;
     min-width: 0;
     overflow: hidden;
-    font-size: 0.85rem;
+    font-size: var(--size-md);
     text-overflow: ellipsis;
     white-space: nowrap;
     /* The end of a long path is the useful half. */
@@ -273,7 +285,7 @@
   .extra {
     flex: none;
     color: var(--muted);
-    font-size: 0.78rem;
+    font-size: var(--size-sm);
   }
 
   .tools {
@@ -293,8 +305,8 @@
     display: flex;
     flex-direction: column;
     min-height: 0;
-    margin-top: 0.55rem;
-    padding: 0.5rem 1.25rem 0.75rem;
+    margin-top: 8px;
+    padding: 8px 16px 12px;
     overflow-y: auto;
   }
 
@@ -305,19 +317,20 @@
   .settings {
     grid-area: settings;
     min-height: 0;
-    padding: 0.9rem 1.25rem 1.25rem 1rem;
+    padding: 16px 16px 16px 16px;
     overflow-y: auto;
     border-left: 1px solid var(--border);
+    background: var(--bg-elevated);
   }
 
   .detection {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 0.75rem;
-    margin-top: 1.1rem;
+    gap: 12px;
+    margin-top: 16px;
     color: var(--muted);
-    font-size: 0.78rem;
+    font-size: var(--size-sm);
   }
 
   .detection button {
@@ -327,44 +340,70 @@
   .job-queue {
     grid-area: jobs;
     max-height: 34vh;
-    padding: 0.6rem 1.25rem 0.75rem;
+    padding: 8px 16px 12px;
     overflow-y: auto;
     border-top: 1px solid var(--border);
   }
 
   h2 {
-    margin: 0 0 0.45rem;
-    font-size: 0.85rem;
+    margin: 0 0 8px;
+    font-size: var(--size-md);
   }
 
   footer {
     grid-area: footer;
     display: flex;
     align-items: center;
-    gap: 0.6rem;
-    padding: 0.6rem 1.25rem;
+    gap: 8px;
+    padding: 8px 16px;
     border-top: 1px solid var(--border);
   }
 
   footer button {
     flex: none;
-    padding: 0.55rem 1.1rem;
-    font-size: 0.88rem;
   }
 
   .summary {
     flex: 1;
     display: flex;
     flex-wrap: wrap;
-    gap: 0 1rem;
+    gap: 0 16px;
     min-width: 0;
     color: var(--muted);
-    font-size: 0.84rem;
+    font-size: var(--size-sm);
     font-variant-numeric: tabular-nums;
   }
 
   .estimate {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 8px;
     color: var(--text);
+  }
+
+  /* What it would take, of what it takes now. */
+  .scale {
+    width: 96px;
+    height: 6px;
+    overflow: hidden;
+    border-radius: 3px;
+    background: var(--surface-hover);
+  }
+
+  .scale > span {
+    display: block;
+    height: 100%;
+    background: var(--success);
+    transform: scaleX(var(--part));
+    transform-origin: left;
+    animation: grow 420ms var(--out);
+  }
+
+  @keyframes grow {
+    from {
+      transform: scaleX(1);
+    }
   }
 
   small {

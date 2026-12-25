@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from "../components/Icon.svelte";
   import WelcomeScreen from "../components/WelcomeScreen.svelte";
   import EmptyState from "../components/EmptyState.svelte";
   import WorkspaceMenu from "../components/home/WorkspaceMenu.svelte";
@@ -19,17 +20,19 @@
   <main class="home" class:dropping={home.dropping}>
     <div class="content">
       {#if home.problem && home.items.length === 0}
-        <EmptyState role="alert" title={t(locale, "home.title")} text={t(locale, home.problem)}>
+        <EmptyState role="alert" icon="alert" title={t(locale, "home.title")} text={t(locale, home.problem)}>
           <button type="button" class="primary-btn" onclick={() => void home.refresh()}>
             {t(locale, "home.retry")}
           </button>
         </EmptyState>
       {:else if home.items.length === 0}
-        <EmptyState title={t(locale, "home.emptyTitle")} text={t(locale, "home.emptyText")}>
+        <EmptyState icon="photoVideo" title={t(locale, "home.emptyTitle")} text={t(locale, "home.emptyText")}>
           <button type="button" class="primary-btn" onclick={workspace.openDialog}>
+            <Icon name="folderOpen" />
             {t(locale, "openFolder")}
           </button>
           <button type="button" class="ghost-btn" onclick={home.addFolder}>
+            <Icon name="folderPlus" />
             {t(locale, "home.add")}
           </button>
           <button
@@ -38,6 +41,7 @@
             title={t(locale, "home.editVideoHint")}
             onclick={app.pickVideo}
           >
+            <Icon name="cut" />
             {t(locale, "home.editVideo")}
           </button>
         </EmptyState>
@@ -45,16 +49,19 @@
         <div class="heading">
           <h1>{t(locale, "home.title")}</h1>
           {#if home.searchable}
-            <input
-              id="home-search"
-              type="search"
-              placeholder={t(locale, "home.search")}
-              aria-label={t(locale, "home.search")}
-              autocomplete="off"
-              spellcheck="false"
-              bind:value={home.query}
-              bind:this={home.searchField}
-            />
+            <div class="search-field">
+              <Icon name="search" size={16} />
+              <input
+                id="home-search"
+                type="search"
+                placeholder={t(locale, "home.search")}
+                aria-label={t(locale, "home.search")}
+                autocomplete="off"
+                spellcheck="false"
+                bind:value={home.query}
+                bind:this={home.searchField}
+              />
+            </div>
           {/if}
           <button
             type="button"
@@ -62,6 +69,7 @@
             title={t(locale, "home.editVideoHint")}
             onclick={app.pickVideo}
           >
+            <Icon name="cut" />
             {t(locale, "home.editVideo")}
           </button>
           <button
@@ -70,7 +78,12 @@
             title={t(locale, "home.addHint")}
             onclick={home.addFolder}
           >
+            <Icon name="folderPlus" />
             {t(locale, "home.add")}
+          </button>
+          <button type="button" class="primary-btn" onclick={workspace.openDialog}>
+            <Icon name="folderOpen" />
+            {t(locale, "openFolder")}
           </button>
         </div>
 
@@ -96,7 +109,7 @@
       {#if workspace.opening && !workspace.opening.id}
         <p class="opening" role="status">
           {t(locale, "home.opening")}
-          <button type="button" class="ghost-btn" onclick={() => void home.cancelOpening()}>
+          <button type="button" class="ghost-btn small" onclick={() => void home.cancelOpening()}>
             {t(locale, "common.cancel")}
           </button>
         </p>
@@ -104,7 +117,9 @@
     </div>
 
     {#if home.dropping}
-      <div class="drop-hint" role="status">{t(locale, "home.drop")}</div>
+      <div class="drop-hint" role="status">
+        <Icon name="folderPlus" size={32} />
+        {t(locale, "home.drop")}</div>
     {/if}
   </main>
   {#if home.menu && menuFolder}
@@ -119,7 +134,7 @@
     min-height: 0;
     display: flex;
     justify-content: center;
-    padding: 1.75rem 1.5rem 0;
+    padding: 24px 24px 0;
   }
 
   .content {
@@ -131,19 +146,19 @@
 
   h1 {
     margin: 0;
-    font-size: 1.45rem;
+    font-size: var(--size-xl);
     font-weight: 600;
-    letter-spacing: -0.025em;
+    line-height: 1.25;
+    white-space: nowrap;
   }
 
   .heading {
     display: flex;
     align-items: center;
-    gap: 0.75rem;
-    min-height: 2.75rem;
-    margin-bottom: 0.9rem;
+    gap: 8px;
+    margin-bottom: 16px;
     /* Lines up with the pictures of the rows. */
-    padding: 0 0.6rem;
+    padding: 0 4px 0 13px;
   }
 
   .heading h1 {
@@ -154,10 +169,8 @@
     flex: none;
   }
 
-  .heading input {
-    width: min(300px, 40%);
-    border-radius: 999px;
-    padding: 0.6rem 1rem;
+  .search-field {
+    flex: 0 1 260px;
   }
 
   .workspace-list {
@@ -170,11 +183,11 @@
     list-style: none;
     display: flex;
     flex-direction: column;
-    gap: 0.25rem;
+    gap: 4px;
   }
 
   .no-matches {
-    margin: 1rem 0.7rem;
+    margin: 16px 12px;
     color: var(--muted);
   }
 
@@ -182,20 +195,15 @@
     flex: none;
     display: flex;
     flex-wrap: wrap;
-    gap: 0.4rem 1.25rem;
+    gap: 6px 20px;
     margin: auto 0 0;
-    padding: 0.9rem 0.7rem 1rem;
+    padding: 16px 12px 16px;
     color: var(--muted);
-    font-size: 0.78rem;
+    font-size: var(--size-sm);
   }
 
   kbd {
-    margin-right: 0.25rem;
-    padding: 0.1rem 0.4rem;
-    border: 1px solid var(--border-strong);
-    border-radius: 6px;
-    color: var(--text);
-    font: inherit;
+    margin-right: 4px;
   }
 
   .opening {
@@ -203,30 +211,27 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 1rem;
-    margin: 0 0 1rem;
-    padding: 0.6rem 0.6rem 0.6rem 1rem;
-    border: 1px solid var(--border-strong);
+    gap: 16px;
+    margin: 0 0 16px;
+    padding: 8px 8px 8px 16px;
     border-radius: var(--radius);
     background: var(--surface);
-    font-size: 0.88rem;
+    font-size: var(--size-md);
   }
 
-  .opening .ghost-btn {
-    padding: 0.4rem 0.9rem;
-    font-size: 0.82rem;
-  }
 
   .drop-hint {
     position: absolute;
-    inset: 0.75rem;
+    inset: 12px;
     z-index: 30;
     display: grid;
-    place-items: center;
+    place-content: center;
+    justify-items: center;
+    gap: 12px;
     border: 2px dashed var(--accent);
     border-radius: var(--radius-lg);
-    background: rgba(7, 7, 8, 0.86);
-    font-size: 1.1rem;
+    background: var(--veil);
+    font-size: var(--size-lg);
     font-weight: 600;
     pointer-events: none;
   }

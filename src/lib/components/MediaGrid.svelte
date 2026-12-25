@@ -10,6 +10,7 @@
   import { hasModifier } from "../shortcuts";
   import type { MediaBrowser } from "../state/mediaBrowser.svelte";
   import type { MediaItem } from "../types";
+  import Icon from "./Icon.svelte";
   import MediaThumbnail from "./MediaThumbnail.svelte";
 
   /// The files of a `MediaBrowser`. Only the ones near the screen exist. It
@@ -288,6 +289,18 @@
       {#if label}
         <div class="day" aria-hidden="true" style:transform="translateY({sectionTop}px)">
           {label} <span>{count}</span>
+          <!-- Only a shortcut for the mouse: the keyboard has ranges. -->
+          <button
+            type="button"
+            tabindex="-1"
+            {disabled}
+            title={t(locale, "grid.selectDay")}
+            onpointerdown={(event) => event.stopPropagation()}
+            ondblclick={(event) => event.stopPropagation()}
+            onclick={() => browser.toggleSection(section)}
+          >
+            <Icon name={browser.isSectionSelected(section) ? "selectNone" : "selectAll"} size={16} />
+          </button>
         </div>
       {/if}
       <div
@@ -317,7 +330,7 @@
             <span class="size">{formatSize(item.size_bytes)}</span>
             <span class="picture">
               <MediaThumbnail {locale} {item} {demoMode} />
-              <span class="tick" aria-hidden="true">{selected ? "✓" : ""}</span>
+              <span class="tick" aria-hidden="true">{#if selected}<Icon name="check" size={16} />{/if}</span>
               {#if item.is_video}
                 <span class="badge">
                   {item.duration_ms ? formatClock(item.duration_ms) : t(locale, "grid.video")}
@@ -369,19 +382,36 @@
 
   .day {
     display: flex;
-    align-items: baseline;
-    gap: 0.6rem;
+    align-items: center;
+    gap: 8px;
     height: 40px;
-    padding: 0.8rem 2px 0;
-    font-size: 0.86rem;
+    padding: 8px 2px 0;
+    font-size: var(--size-md);
     font-weight: 600;
     white-space: nowrap;
   }
 
   .day span {
-    font-size: 0.76rem;
+    font-size: var(--size-xs);
     font-weight: 400;
     color: var(--muted);
+  }
+
+  .day button {
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--muted);
+  }
+
+  .day button:hover:not(:disabled) {
+    background: var(--surface-hover);
+    color: var(--text);
   }
 
   .rows {
@@ -393,7 +423,7 @@
     display: flex;
     flex-direction: column;
     min-width: 0;
-    border-radius: 10px;
+    border-radius: var(--radius);
     cursor: default;
   }
 
@@ -403,12 +433,12 @@
     flex: 1 1 0;
     min-height: 0;
     overflow: hidden;
-    border-radius: 8px;
-    background: rgba(255, 255, 255, 0.05);
+    border-radius: var(--radius);
+    background: var(--surface);
   }
 
   .media-tile:hover .picture {
-    background: rgba(255, 255, 255, 0.09);
+    background: var(--surface-hover);
   }
 
   .selected .picture {
@@ -439,12 +469,12 @@
     width: 20px;
     height: 20px;
     border-radius: 50%;
-    border: 1.5px solid rgba(255, 255, 255, 0.85);
-    background: rgba(0, 0, 0, 0.45);
-    font-size: 12px;
+    border: 1.5px solid var(--accent);
+    background: var(--veil);
+    font-size: var(--size-xs);
     font-weight: 700;
     line-height: 1;
-    color: #111;
+    color: var(--ink);
   }
 
   .media-tile:hover .tick,
@@ -461,9 +491,9 @@
     right: 5px;
     bottom: 5px;
     padding: 1px 6px;
-    border-radius: 999px;
-    background: rgba(0, 0, 0, 0.72);
-    font-size: 0.68rem;
+    border-radius: 4px;
+    background: var(--veil);
+    font-size: var(--size-xs);
     font-variant-numeric: tabular-nums;
   }
 
@@ -484,13 +514,13 @@
   .name {
     height: 22px;
     padding-top: 5px;
-    font-size: 0.78rem;
+    font-size: var(--size-sm);
     line-height: 17px;
   }
 
   .size {
     height: 22px;
-    font-size: 0.7rem;
+    font-size: var(--size-xs);
     line-height: 16px;
     color: var(--muted);
   }
@@ -498,7 +528,7 @@
   .box {
     border: 1px solid var(--accent-strong);
     border-radius: 3px;
-    background: rgba(255, 255, 255, 0.12);
+    background: var(--surface-hover);
     pointer-events: none;
   }
 </style>

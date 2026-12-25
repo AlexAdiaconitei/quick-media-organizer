@@ -2,6 +2,7 @@
   import { openPath } from "@tauri-apps/plugin-opener";
   import { reportError } from "../errorReporter";
   import { t, type Locale } from "../i18n";
+  import type { Arrival } from "../state/workspace.svelte";
   import type { MediaItem } from "../types";
   import PhotoPreview from "./PhotoPreview.svelte";
   import VideoViewer from "./VideoViewer.svelte";
@@ -13,6 +14,7 @@
     demoMode = false,
     videoWithSound = false,
     startAt,
+    arrival,
     onError = () => {},
   }: {
     locale: Locale;
@@ -22,12 +24,29 @@
     videoWithSound?: boolean;
     /// Where to start a video, in seconds. Asked once each time one is shown.
     startAt?: (path: string) => number;
+    /// The side that the next one comes from.
+    arrival?: Arrival;
     onError?: (message: string) => void;
   } = $props();
 
   const mediaKey = $derived(`${item?.paths[0] ?? ""}|${item?.size_bytes ?? 0}`);
 
   const previewPath = $derived(item?.paths[0] ?? "");
+
+  let stage = $state<HTMLElement | null>(null);
+
+  /// There is nothing before the first one: it gives a little, and goes back.
+  $effect(() => {
+    if (!arrival?.pulls || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    stage?.animate(
+      [
+        { transform: "none" },
+        { transform: "translateX(28px)", easing: "cubic-bezier(0.3, 1.5, 0.5, 1)" },
+        { transform: "none" },
+      ],
+      { duration: 360, easing: "ease-out" },
+    );
+  });
 
   async function openInDefaultApp() {
     if (!previewPath) return;
@@ -48,7 +67,7 @@
         <span class="live-badge">{t(locale, "livePhoto")}</span>
       {/if}
 
-      <div class="preview-stage">
+      <div class="preview-stage" data-from={arrival?.from} bind:this={stage}>
         {#if item.is_video}
           <VideoViewer
             {locale}

@@ -71,7 +71,7 @@
   .minimap {
     position: relative;
     height: 24px;
-    border-radius: 6px;
+    border-radius: var(--radius-sm);
     background: var(--surface);
     overflow: clip;
     touch-action: none;
@@ -101,7 +101,7 @@
     inset-block: 0;
     min-width: 6px;
     border: 1px solid var(--accent);
-    border-radius: 6px;
+    border-radius: var(--radius-sm);
     background: var(--accent-soft);
   }
 </style>

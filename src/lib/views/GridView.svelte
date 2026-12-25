@@ -2,8 +2,10 @@
   import { formatSize } from "../batch";
   import EmptyState from "../components/EmptyState.svelte";
   import FolderPanel from "../components/FolderPanel.svelte";
+  import Icon from "../components/Icon.svelte";
   import MediaGrid from "../components/MediaGrid.svelte";
   import MediaToolbar from "../components/MediaToolbar.svelte";
+  import type { IconName } from "../components/icons";
   import { format, t } from "../i18n";
   import { modLabel } from "../shortcuts";
   import { getApp } from "../state/app.svelte";
@@ -34,7 +36,36 @@
 
 {#snippet clearFilters()}
   <button type="button" class="ghost-btn" onclick={() => browser.clearFilters()}>
+    <Icon name="close" />
     {t(locale, "grid.clearFilters")}
+  </button>
+{/snippet}
+
+{#snippet tool(label: string, icon: IconName, key: string, disabled: boolean, run: () => void)}
+  <button
+    type="button"
+    class="icon-btn"
+    aria-label={t(locale, label)}
+    title="{t(locale, label)} ({key})"
+    {disabled}
+    onclick={run}
+  >
+    <Icon name={icon} />
+  </button>
+{/snippet}
+
+<!-- In a narrow window only its icon stays. -->
+{#snippet act(label: string, icon: IconName, key: string, disabled: boolean, run: () => void)}
+  <button
+    type="button"
+    class="ghost-btn"
+    aria-label={t(locale, label)}
+    title="{t(locale, label)} ({key})"
+    {disabled}
+    onclick={run}
+  >
+    <Icon name={icon} />
+    <span class="act-text">{t(locale, label)}</span>
   </button>
 {/snippet}
 
@@ -62,6 +93,7 @@
         />
       {:else if gallery.loaded}
         <EmptyState
+          icon="photoVideo"
           text={t(locale, browser.items.length > 0 ? "grid.noMatches" : "emptyQueue")}
           children={browser.filtered ? clearFilters : undefined}
         />
@@ -86,84 +118,40 @@
         })}
       {/if}
     </span>
+    {@render tool("grid.selectAll", "selectAll", modLabel("A"), browser.shown.length === 0, () =>
+      browser.selectShown(),
+    )}
+    {@render tool("grid.selectNone", "selectNone", "Esc", browser.selectedItems.length === 0, () =>
+      browser.clearSelection(),
+    )}
     <button
       type="button"
-      class="ghost-btn"
-      disabled={browser.shown.length === 0}
-      onclick={() => browser.selectShown()}
-    >
-      {t(locale, "grid.selectAll")}
-    </button>
-    <button
-      type="button"
-      class="ghost-btn"
-      disabled={browser.selectedItems.length === 0}
-      onclick={() => browser.clearSelection()}
-    >
-      {t(locale, "grid.selectNone")}
-    </button>
-    <button
-      type="button"
-      class="ghost-btn"
+      class="icon-btn"
+      aria-label={t(locale, "bulk.folders")}
+      title={t(locale, "bulk.folders")}
       aria-pressed={organizer.panelOpen}
       onclick={organizer.togglePanel}
     >
-      {t(locale, "bulk.folders")}
+      <Icon name="folder" />
     </button>
     <span class="gap"></span>
-    <button
-      type="button"
-      class="ghost-btn"
-      title="M"
-      disabled={count === 0 || !idle}
-      onclick={organizer.chooseFolder}
-    >
-      {t(locale, "bulk.chooseFolder")}
-    </button>
-    <button
-      type="button"
-      class="ghost-btn"
-      title="F2"
-      disabled={count === 0 || !idle}
-      onclick={organizer.openRename}
-    >
-      {t(locale, "bulk.renameAction")}
-    </button>
-    <button
-      type="button"
-      class="ghost-btn"
-      title={t(locale, "shortcuts.deleteKey")}
-      disabled={count === 0 || !idle}
-      onclick={() => void organizer.trash()}
-    >
-      {t(locale, "bulk.trash")}
-    </button>
-    <button
-      type="button"
-      class="ghost-btn"
-      title={modLabel("B")}
-      disabled={count === 0}
-      onclick={app.optimizeTargets}
-    >
-      {t(locale, "bulk.optimize")}
-    </button>
+    {@render act("bulk.chooseFolder", "folderMove", "M", count === 0 || !idle, organizer.chooseFolder)}
+    {@render act("bulk.renameAction", "pencil", "F2", count === 0 || !idle, organizer.openRename)}
+    {@render act("bulk.trash", "trash", t(locale, "shortcuts.deleteKey"), count === 0 || !idle, () =>
+      void organizer.trash(),
+    )}
+    {@render act("bulk.optimize", "compress", modLabel("B"), count === 0, app.optimizeTargets)}
     {#if browser.cursorItem?.is_video}
-      <button
-        type="button"
-        class="ghost-btn"
-        title="E"
-        onclick={() => app.editFromGrid(browser.cursorItem)}
-      >
-        {t(locale, "grid.edit")}
-      </button>
+      {@render act("grid.edit", "cut", "E", false, () => app.editFromGrid(browser.cursorItem))}
     {/if}
     <button
       type="button"
       class="primary-btn"
-      title="Enter"
+      title="{t(locale, 'grid.review')} (Enter)"
       disabled={!browser.cursorItem}
       onclick={() => void app.review(browser.cursorItem)}
     >
+      <Icon name="photo" />
       {t(locale, "grid.review")}
     </button>
   </footer>
@@ -174,10 +162,11 @@
       class:over={!!organizer.drag.folder}
       style:transform="translate({organizer.drag.x + 14}px, {organizer.drag.y + 14}px)"
     >
+      <Icon name={organizer.drag.folder ? "folderMove" : "copy"} size={16} />
       {format(locale, organizer.drag.count === 1 ? "bulk.move" : "bulk.moveMany", {
         count: organizer.drag.count,
       })}
-      {#if organizer.drag.folder}→ {organizer.drag.folder}{/if}
+      {#if organizer.drag.folder}<Icon name="right" size={16} />{organizer.drag.folder}{/if}
     </div>
   {/if}
 </section>
@@ -191,7 +180,7 @@
   }
 
   .tools {
-    padding: 0.6rem 1.25rem;
+    padding: 8px 16px;
     border-bottom: 1px solid var(--border);
   }
 
@@ -207,7 +196,7 @@
     flex-direction: column;
     min-width: 0;
     overflow-y: auto;
-    padding: 0.75rem 1.25rem;
+    padding: 12px 16px;
   }
 
   .carried {
@@ -216,13 +205,15 @@
     left: 0;
     z-index: 60;
     max-width: 20rem;
-    padding: 0.35rem 0.7rem;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 12px;
     overflow: hidden;
-    border-radius: 999px;
-    border: 1px solid var(--border-strong);
+    border-radius: var(--radius);
     background: var(--surface);
     box-shadow: var(--shadow);
-    font-size: 0.8rem;
+    font-size: var(--size-sm);
     text-overflow: ellipsis;
     white-space: nowrap;
     pointer-events: none;
@@ -230,21 +221,21 @@
 
   .carried.over {
     background: var(--accent-strong);
-    color: #111;
+    color: var(--ink);
   }
 
   footer {
     display: flex;
     align-items: center;
-    gap: 0.35rem;
-    padding: 0.5rem 1.25rem;
+    gap: 6px;
+    padding: 8px 16px;
     border-top: 1px solid var(--border);
   }
 
   footer [role="status"] {
     flex: 1;
     min-width: 5.5rem;
-    font-size: 0.8rem;
+    font-size: var(--size-sm);
     line-height: 1.25;
     color: var(--muted);
   }
@@ -256,7 +247,16 @@
 
   footer button {
     flex: none;
-    padding: 0.4rem 0.65rem;
-    font-size: 0.82rem;
+  }
+
+  @media (max-width: 1100px) {
+    .act-text {
+      display: none;
+    }
+
+    footer .ghost-btn {
+      width: var(--control-h);
+      padding: 0;
+    }
   }
 </style>

@@ -88,7 +88,7 @@ export const editor = {
       leaveUnsaved: "Your latest cuts could not be saved. If you leave now, they are lost.",
       leaveAnyway: "Leave without saving",
       helpKeys:
-        "In the video editor: I and O mark a stretch and Delete removes it, P plays the result, Space, J, K and L control playback, the arrows move by frames (with Shift, by seconds), Ctrl+E exports and Esc goes back. When taking clips, C adds what is marked, Ctrl+D duplicates the selected clip and P plays them all.",
+        "In the video editor: I and O mark a stretch and Delete removes it, S splits, P plays the result, Space, J, K and L control playback, the arrows move by frames (with Shift, by seconds), Home and End go to the start and the end, Ctrl+Z undoes, Ctrl+Y redoes, Ctrl+E exports and Esc goes back. When taking clips, C adds what is marked, Ctrl+D duplicates the selected clip and P plays them all.",
     },
   },
   es: {
@@ -180,7 +180,7 @@ export const editor = {
       leaveUnsaved: "No se han podido guardar tus últimos cortes. Si sales ahora, se pierden.",
       leaveAnyway: "Salir sin guardar",
       helpKeys:
-        "En el editor de vídeo: I y O marcan un tramo y Supr lo quita, P reproduce el resultado, Espacio, J, K y L controlan la reproducción, las flechas mueven por fotogramas (con Mayús, por segundos), Ctrl+E exporta y Esc vuelve. Al sacar clips, C añade lo marcado, Ctrl+D duplica el clip seleccionado y P los reproduce todos.",
+        "En el editor de vídeo: I y O marcan un tramo y Supr lo quita, S divide, P reproduce el resultado, Espacio, J, K y L controlan la reproducción, las flechas mueven por fotogramas (con Mayús, por segundos), Inicio y Fin van al principio y al final, Ctrl+Z deshace, Ctrl+Y rehace, Ctrl+E exporta y Esc vuelve. Al sacar clips, C añade lo marcado, Ctrl+D duplica el clip seleccionado y P los reproduce todos.",
     },
   },
 } as const;

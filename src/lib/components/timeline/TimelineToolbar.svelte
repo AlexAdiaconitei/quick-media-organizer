@@ -5,6 +5,8 @@
   import { format, t, type Locale } from "$lib/i18n";
   import { modLabel } from "$lib/shortcuts";
 
+  import Icon from "../Icon.svelte";
+  import type { IconName } from "../icons";
   import TimeField from "./TimeField.svelte";
 
   let {
@@ -24,6 +26,9 @@
 
   const ZOOM_STEP = 2;
 
+  const playing = $derived(editor.rate !== 0);
+  const playLabel = $derived(t(locale, playing ? "timeline.pause" : "timeline.play"));
+
   const edited = $derived(clips ?? editor);
   const ranges = $derived(clips?.list ?? editor.segments);
   const selectedNumber = $derived(edited.selected ? ranges.indexOf(edited.selected) + 1 : 0);
@@ -38,7 +43,7 @@
   const keepFocus = (event: MouseEvent) => event.preventDefault();
 </script>
 
-{#snippet tool(key: string, shortcut: string, disabled: boolean, onclick: () => void, text?: string)}
+{#snippet tool(key: string, icon: IconName, shortcut: string, disabled: boolean, onclick: () => void)}
   <button
     type="button"
     class="tool"
@@ -48,17 +53,22 @@
     onmousedown={keepFocus}
     {onclick}
   >
-    {text ?? t(locale, key)}
+    <Icon name={icon} />
   </button>
 {/snippet}
 
 <div class="toolbar" role="toolbar" aria-label={t(locale, "timeline.tools")}>
   <div class="group">
-    {#if editor.rate === 0}
-      {@render tool("timeline.play", "Space", false, () => editor.togglePlay())}
-    {:else}
-      {@render tool("timeline.pause", "Space", false, () => editor.togglePlay())}
-    {/if}
+    <button
+      type="button"
+      class="tool"
+      title="{playLabel} (Space)"
+      aria-label={playLabel}
+      onmousedown={keepFocus}
+      onclick={() => editor.togglePlay()}
+    >
+      <span class={["swap", { on: playing }]}><Icon name="play" /><Icon name="pause" /></span>
+    </button>
     <TimeField
       {locale}
       label={t(locale, "timeline.time")}
@@ -70,26 +80,26 @@
   </div>
 
   <div class="group">
-    {@render tool("timeline.markIn", "I", false, () => editor.markIn())}
-    {@render tool("timeline.markOut", "O", false, () => editor.markOut())}
+    {@render tool("timeline.markIn", "markIn", "I", false, () => editor.markIn())}
+    {@render tool("timeline.markOut", "markOut", "O", false, () => editor.markOut())}
     {#if clips}
-      {@render tool("clips.add", "C", !clips.canAdd, () => clips.add())}
-      {@render tool("clips.duplicate", modLabel("D"), !clips.selected, () => clips.duplicate())}
-      {@render tool("clips.remove", "Del", !clips.selected, () => clips.remove())}
+      {@render tool("clips.add", "plus", "C", !clips.canAdd, () => clips.add())}
+      {@render tool("clips.duplicate", "copy", modLabel("D"), !clips.selected, () => clips.duplicate())}
+      {@render tool("clips.remove", "trash", "Del", !clips.selected, () => clips.remove())}
     {:else if restores}
-      {@render tool("timeline.restore", "", false, () => editor.restore())}
+      {@render tool("timeline.restore", "restore", "", false, () => editor.restore())}
     {:else}
-      {@render tool("timeline.remove", "Del", !editor.canRemove, () => editor.remove())}
+      {@render tool("timeline.remove", "trash", "Del", !editor.canRemove, () => editor.remove())}
     {/if}
     {#if !clips}
-      {@render tool("timeline.split", "S", !editor.canSplit, () => editor.split())}
-      {@render tool("timeline.join", "", !editor.canJoin, () => editor.join())}
+      {@render tool("timeline.split", "split", "S", !editor.canSplit, () => editor.split())}
+      {@render tool("timeline.join", "join", "", !editor.canJoin, () => editor.join())}
     {/if}
   </div>
 
   <div class="group">
-    {@render tool("timeline.undo", modLabel("Z"), !edited.canUndo, () => edited.undo())}
-    {@render tool("timeline.redo", modLabel("Shift+Z"), !edited.canRedo, () => edited.redo())}
+    {@render tool("timeline.undo", "undo", modLabel("Z"), !edited.canUndo, () => edited.undo())}
+    {@render tool("timeline.redo", "redo", modLabel("Shift+Z"), !edited.canRedo, () => edited.redo())}
   </div>
 </div>
 
@@ -140,15 +150,16 @@
         type="button"
         class="tool"
         aria-pressed={editor.snapping}
-        title={t(locale, "timeline.snapHint")}
+        aria-label={t(locale, "timeline.snap")}
+        title="{t(locale, 'timeline.snap')}: {t(locale, 'timeline.snapHint')}"
         onmousedown={keepFocus}
         onclick={() => (editor.snapping = !editor.snapping)}
       >
-        {t(locale, "timeline.snap")}
+        <Icon name="magnet" />
       </button>
-      {@render tool("timeline.zoomOut", "", false, () => editor.zoom(ZOOM_STEP), "−")}
-      {@render tool("timeline.zoomIn", "", false, () => editor.zoom(1 / ZOOM_STEP), "+")}
-      {@render tool("timeline.fit", "", false, () => editor.fit())}
+      {@render tool("timeline.zoomOut", "zoomOut", "", false, () => editor.zoom(ZOOM_STEP))}
+      {@render tool("timeline.zoomIn", "zoomIn", "", false, () => editor.zoom(1 / ZOOM_STEP))}
+      {@render tool("timeline.fit", "fit", "", false, () => editor.fit())}
     </div>
   </div>
 </div>
@@ -163,48 +174,56 @@
   }
 
   .toolbar {
-    gap: 0.5rem 0.6rem;
+    gap: 8px 20px;
   }
 
   .group {
-    gap: 0.35rem;
+    gap: 6px;
   }
 
   .tool {
-    min-width: 30px;
-    min-height: 30px;
-    padding: 0.25rem 0.65rem;
-    border: 1px solid var(--border-strong);
-    border-radius: 8px;
+    display: grid;
+    place-items: center;
+    width: var(--control-h);
+    height: var(--control-h-sm);
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius);
     background: var(--surface);
     color: var(--text);
-    font-size: 0.8rem;
+    transition:
+      background-color var(--fast),
+      transform var(--fast);
+  }
+
+  .tool:active:not(:disabled) {
+    transform: scale(0.95);
   }
 
   .tool:hover:not(:disabled) {
     background: var(--surface-hover);
   }
 
-  .tool:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 2px;
+  .tool:disabled {
+    background: transparent;
+    color: var(--muted);
+    box-shadow: inset 0 0 0 1px var(--border);
   }
 
   .tool[aria-pressed="true"] {
     background: var(--accent);
-    border-color: var(--accent);
-    color: var(--bg);
+    color: var(--ink);
   }
 
   .total,
   .details {
     color: var(--muted);
-    font-size: 0.8rem;
+    font-size: var(--size-sm);
     font-variant-numeric: tabular-nums;
   }
 
   .details {
-    gap: 0.35rem 0.8rem;
+    gap: 6px 12px;
     min-height: 32px;
   }
 
@@ -215,7 +234,7 @@
   .end {
     display: flex;
     align-items: center;
-    gap: 0.8rem;
+    gap: 12px;
     margin-left: auto;
   }
 </style>

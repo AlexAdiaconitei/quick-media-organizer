@@ -22,7 +22,7 @@
     const heights = levels(scale, sound);
     canvas.width = width;
     canvas.height = SOUND_PX;
-    context.fillStyle = "rgba(245, 243, 239, 0.8)";
+    context.fillStyle = getComputedStyle(canvas).color;
     heights.forEach((level, x) => {
       const height = Math.max(1, level * SOUND_PX);
       context.fillRect(x, SOUND_PX - height, 1, height);
@@ -53,10 +53,11 @@
   }
 
   canvas {
+    color: var(--accent);
     position: absolute;
     left: 0;
     bottom: 0;
     padding-top: 6px;
-    background: linear-gradient(transparent, rgba(10, 10, 10, 0.6));
+    background: linear-gradient(transparent, var(--veil));
   }
 </style>

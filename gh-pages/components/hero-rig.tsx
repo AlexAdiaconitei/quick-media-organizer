@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 /**
  * The hero is the product: a queue of files and a row of shortcuts. Press the
  * real key and the real thing happens, minus the filesystem. Messages are the
- * strings the app actually shows (src/lib/i18n.ts).
+ * strings the app actually shows (src/lib/i18n).
  */
 
 type Status = 'pending' | 'renamed' | 'moved' | 'trashed';

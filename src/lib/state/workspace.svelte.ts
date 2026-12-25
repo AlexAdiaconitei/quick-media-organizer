@@ -25,6 +25,14 @@ export interface TrimPanelHandle {
   resetAfterApply: () => void;
 }
 
+/// Where the file on screen comes from. What is saved leaves upwards, what is
+/// deleted downwards, and undoing brings it back from that same side.
+export interface Arrival {
+  from: "next" | "back" | "above" | "below" | null;
+  /// How many times the user has tried to go before the first one.
+  pulls: number;
+}
+
 /// A block that takes less than this shows nothing.
 const BLOCK_DELAY = 250;
 
@@ -75,6 +83,10 @@ export class Workspace {
 
   /// The whole folder is on screen instead of one file.
   gridOpen = $state(false);
+
+  arrival = $state<Arrival>({ from: null, pulls: 0 });
+  /// The sides that undoing brings files back from, the last one at the end.
+  #left: Arrival["from"][] = [];
 
   /// Only the first time that the video is shown.
   takeResumeTime = (path: string): number => {
@@ -221,6 +233,8 @@ export class Workspace {
   }
 
   #leaveFile() {
+    this.arrival.from = null;
+    this.#left = [];
     this.gridOpen = false;
     this.resumeBanner = false;
     this.renameValue = "";
@@ -333,6 +347,7 @@ export class Workspace {
       });
       this.#applyResult(result);
       if (!result.success) return;
+      this.#left.push(null);
       this.#reloadTrimmedVideo();
       this.#notices.showTrim(
         format(this.#preferences.locale, "trim.applied", {
@@ -350,6 +365,8 @@ export class Workspace {
   async skip(delta: number) {
     if (!this.idle) return;
     this.#notices.trim = "";
+    if (delta < 0 && this.data.current_index === 0) this.arrival.pulls += 1;
+    this.arrival.from = delta > 0 ? "next" : "back";
     this.#skipsInFlight += 1;
     const moved = await this.#replaceState("skip_current", { delta });
     this.#skipsInFlight -= 1;
@@ -451,6 +468,7 @@ export class Workspace {
       return;
     }
     job.finalized = true;
+    this.#left.push(null);
     const replaced = job.replacements.some((done) => shown?.paths.includes(done.original_path));
     if (replaced) this.#reloadTrimmedVideo();
   }
@@ -472,9 +490,19 @@ export class Workspace {
   ): Promise<boolean> {
     return this.#inTurn(async () => {
       const result = await invokeLogged<ActionResult>(command, args);
+      if (result.success) this.#arriveAfter(command);
       this.#applyResult(result, trim, options);
       return result.success;
     });
+  }
+
+  #arriveAfter(command: string) {
+    if (command === "undo_last") {
+      this.arrival.from = this.#left.pop() ?? null;
+      return;
+    }
+    this.arrival.from = "next";
+    this.#left.push(command === "trash_current" ? "below" : "above");
   }
 
   async #replaceState(command: string, args?: Record<string, unknown>): Promise<boolean> {
@@ -564,6 +592,7 @@ export class Workspace {
       return result;
     }
 
+    this.#left.push(null);
     this.data = result.state;
     this.#reloadTrimmedVideo();
     return result;

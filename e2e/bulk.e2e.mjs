@@ -310,27 +310,27 @@ test("many files show their progress, can be stopped, and survive the app being 
   launch,
 }) => {
   test.slow();
-  const album = await photoAlbum(workDir, 1500);
+  const album = await photoAlbum(workDir, 5000);
   const before = await contents(album);
   const app = await launch("data", { settings });
   const { page } = app;
   await app.openFolder(album);
   await openGrid(app);
   await page.keyboard.press("Control+a");
-  await expect(status(app)).toContainText("1500 selected");
+  await expect(status(app)).toContainText("5000 selected");
 
   await watchFrames(app);
   await page.keyboard.press("1");
   const progress = page.getByRole("dialog", { name: "Moving files…" });
   await expect(progress).toBeVisible();
-  await expect(progress).toContainText("of 1500 files");
+  await expect(progress).toContainText("of 5000 files");
   await page.keyboard.press("Escape");
   await expect(toast(app)).toContainText("Cancelled", { timeout: 60_000 });
   const slowest = await slowestFrame(app);
   console.log("slowest frame", Math.round(slowest), "ms");
   expect(slowest).toBeLessThan(500);
   expect(await contents(album)).toEqual(before);
-  await expect(status(app)).toContainText("1500 selected");
+  await expect(status(app)).toContainText("5000 selected");
   await expect(grid(app)).toBeFocused();
 
   await page.keyboard.press("1");
@@ -338,8 +338,8 @@ test("many files show their progress, can be stopped, and survive the app being 
   await expect.poll(() => readdir(join(album, "best")).then((names) => names.length)).toBeGreaterThan(5);
   await app.close();
   const halfway = (await readdir(join(album, "best"))).length;
-  console.log("killed with", halfway, "of 1500 moved");
-  expect(halfway).toBeLessThan(1500);
+  console.log("killed with", halfway, "of 5000 moved");
+  expect(halfway).toBeLessThan(5000);
 
   const again = await launch("data");
   await again.page.keyboard.press("Enter");

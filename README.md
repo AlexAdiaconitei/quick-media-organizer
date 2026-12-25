@@ -35,16 +35,23 @@ If it saves you time, I'd genuinely appreciate a [coffee ☕](https://buymeacoff
 
 - **Rename** photos and videos in seconds with `Enter`
 - **Move** files into subfolders like `gym/`, `trips/portugal/`, `paperwork/` with `Ctrl+F`
+- **See the whole folder in a grid** with `G`: filter it, sort it, select with a box or
+  the keyboard, and move, rename with a counter or delete many files at once
 - **Trim videos losslessly** (FFmpeg stream copy — no re-encoding) before saving
+- **Edit videos** with `E`: remove several parts, such as the break of a match, or take
+  clips out, and export them fast without re-encoding or exactly where you marked
+- **Remember your folders**: Home lists them, each with the place where you stopped
+  and its own undo history, which is still there after closing the app
 - **Batch optimize** a whole folder: shrink videos to H.265/H.264/AV1 at the
   resolution you pick, or convert photos to JPEG/WebP/AVIF, into a new folder
 - **Use the GPU automatically** for H.264/H.265/AV1 when FFmpeg and the device
   support NVENC, Quick Sync, AMF, VideoToolbox or VAAPI; failed GPU jobs retry
   safely on the CPU and record the fallback in the batch report
 - **Estimate the converted size** from real three-second samples before starting
-- **Resume an interrupted batch** after reopening the app; finished files stay
-  finished and only pending files restart
-- **Delete safely** to `_deleted/` inside your folder — never permanent, always undoable
+- **Keep organizing while a batch runs**, and resume an interrupted one after
+  reopening the app; finished files stay finished and only pending files restart
+- **Delete safely** to `_deleted/` inside your folder — the app never empties it, and
+  `Ctrl+Z` brings the files back
 - **Skip**, **navigate**, and **undo** without touching the mouse
 - **Live Photos** (`.heic` + `.mov`) move, rename, and delete together
 - Original **EXIF dates** and file timestamps are preserved — including
@@ -58,11 +65,19 @@ If it saves you time, I'd genuinely appreciate a [coffee ☕](https://buymeacoff
 </p>
 
 <p align="center">
+  <img src="docs/screenshots/grid.png" alt="Grid with the photos and videos of a folder by day, and the panel of folders" width="660" />
+</p>
+
+<p align="center">
   <img src="docs/screenshots/workspace-video.png" alt="Video workspace with lossless trim controls" width="660" />
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/batch-select.png" alt="Batch panel with a folder of clips and photos selected" width="660" />
+  <img src="docs/screenshots/editor.png" alt="Video editor with two parts removed on the timeline" width="660" />
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/batch-select.png" alt="Batch optimize with a folder of clips and photos selected" width="660" />
 </p>
 
 <p align="center">
@@ -94,6 +109,8 @@ macOS (`.dmg`) · Windows (`.msi` / `.exe`)
 
 ## Keyboard shortcuts
 
+While reviewing a file:
+
 | Key | Action |
 |-----|--------|
 | `Enter` | Rename or save to armed folder *(also applies pending video trim)* |
@@ -108,19 +125,37 @@ macOS (`.dmg`) · Windows (`.msi` / `.exe`)
 | `Ctrl+O` / `⌘O` | Options |
 | `?` | Help |
 | `[` `]` | Set video trim start / end *(`Alt+[` `Alt+]` from the name field)* |
+| `E` | Open the video in the editor *(`Alt+E` from the name field)* |
+| `G` | See the whole folder in a grid, and back *(`Alt+G` from the name field)* |
+| `1` to `9` | Move to that favorite folder *(outside the name field)* |
 | `Esc` | Cancel armed folder / close modal |
 
-Shortcuts stay **always visible** in the bottom bar.
+The ones that apply to each file are **on screen** while you review, and the bar can be
+folded. Home, the grid, the editor and batch optimize have their own: see `?` in the app
+or the [keyboard reference](https://alexadiaconitei.github.io/quick-media-organizer/docs/keyboard).
 
 ---
 
 ## FAQ
 
 **Does Delete erase files forever?**  
-No. Files go to `_deleted/` inside your media folder. Review them anytime.
+No. Files go to `_deleted/` inside your media folder. Review them anytime. The only
+thing the app deletes for good is the backups of replaced originals, when you ask for it
+in **Options > Storage** and nothing needs them to undo.
+
+**How far does undo reach?**  
+Each folder keeps its last 100 actions, also after closing the app. A batch that replaced
+originals can be undone if a folder was open when it started; otherwise the originals are
+only in the backup folder.
+
+**What does the app write, and where?**  
+`_deleted/` and the backups of replaced originals go in your folder. The list of folders,
+the history and unexported cuts go in the app's own data.
+[The whole list](https://alexadiaconitei.github.io/quick-media-organizer/docs/safety).
 
 **Will organizing change capture dates?**  
-No. Renaming and moving never touch the file's contents. Batch conversion
+No. Renaming and moving never touch the file's contents. Trimmed videos keep their
+dates and metadata. Batch conversion
 re-encodes the image, so the EXIF block is copied across explicitly — that
 works for JPEG, PNG and WebP output. AVIF has nowhere to put it, and the
 settings panel says so before you start.
@@ -131,10 +166,14 @@ Yes. Videos preview in-app and can be trimmed losslessly. Live Photo pairs stay 
 **HEIC on Windows?**  
 It works, preview included. Showing the photo needs FFmpeg, which the Standard installer includes.
 
+**Videos Windows cannot play, such as HEVC?**  
+They play in a light version made with FFmpeg. The original is not touched.
+
 **What happens if the app closes during a batch?**
 
 The app checkpoints every completed file. On the next launch it keeps those
-results, removes any incomplete temporary output and resumes the pending files.
+results, removes any incomplete temporary output and resumes the pending files. Cuts you
+have not exported are saved as you make them.
 
 **Standard or Lite download?**  
 Every release ships both:
@@ -144,7 +183,7 @@ Every release ships both:
 | Standard | ~57 MB | included, nothing to install |
 | Lite (`-lite`) | ~5 MB | you install it yourself |
 
-Renaming and organizing work in both. Trimming and batch optimizing need
+Renaming and organizing work in both. Trimming, editing videos and batch optimizing need
 FFmpeg, so on Lite install it once with `winget install Gyan.FFmpeg` (Windows),
 `brew install ffmpeg` (macOS) or `apt install ffmpeg` (Linux), then reopen the
 app. A bundled copy always wins over one found on your PATH, since it is the

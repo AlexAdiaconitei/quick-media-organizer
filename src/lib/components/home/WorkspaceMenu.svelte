@@ -1,6 +1,8 @@
 <script lang="ts">
   import { t } from "../../i18n";
   import { getApp } from "../../state/app.svelte";
+  import Icon from "../Icon.svelte";
+  import type { IconName } from "../icons";
   import type { WorkspaceInfo } from "../../types";
 
   let { folder, x, y }: { folder: WorkspaceInfo; x: number; y: number } = $props();
@@ -9,13 +11,21 @@
 
   const locale = $derived(preferences.locale);
   const unavailable = $derived(folder.availability === "unavailable");
-  const entries = $derived([
-    { id: "open", key: "Enter", disabled: unavailable, run: home.open },
-    { id: folder.pinned ? "unpin" : "pin", run: home.togglePin },
-    { id: "rename", key: "F2", run: home.startRenaming },
-    { id: "reveal", disabled: unavailable, run: home.reveal },
-    { id: "locate", run: home.locate },
-    { id: "remove", key: t(locale, "shortcuts.deleteKey"), danger: true, run: home.remove },
+  interface Entry {
+    id: string;
+    icon: IconName;
+    key?: string;
+    danger?: boolean;
+    disabled?: boolean;
+    run: (folder: WorkspaceInfo) => unknown;
+  }
+  const entries = $derived<Entry[]>([
+    { id: "open", icon: "folderOpen", key: "Enter", disabled: unavailable, run: home.open },
+    { id: folder.pinned ? "unpin" : "pin", icon: folder.pinned ? "pinOff" : "pin", run: home.togglePin },
+    { id: "rename", icon: "pencil", key: "F2", run: home.startRenaming },
+    { id: "reveal", icon: "external", disabled: unavailable, run: home.reveal },
+    { id: "locate", icon: "locate", run: home.locate },
+    { id: "remove", icon: "close", key: t(locale, "shortcuts.deleteKey"), danger: true, run: home.remove },
   ]);
 
   let menu: HTMLElement;
@@ -85,8 +95,9 @@
   {onkeydown}
   {@attach place}
 >
-  {#each entries as { id, key, danger, disabled, run } (id)}
+  {#each entries as { id, icon, key, danger, disabled, run } (id)}
     <button type="button" role="menuitem" class:danger {disabled} onclick={() => choose(run)}>
+      <Icon name={icon} />
       <span>{t(locale, `home.${id}`)}</span>
       {#if key}<kbd aria-hidden="true">{key}</kbd>{/if}
     </button>
@@ -107,41 +118,48 @@
     position: fixed;
     z-index: 41;
     min-width: 15rem;
-    padding: 0.35rem;
-    border: 1px solid var(--border-strong);
-    border-radius: var(--radius);
-    background: #17171c;
-    box-shadow: var(--shadow);
+    padding: 6px;
+    border-radius: var(--radius-lg);
+    background: var(--surface);
+    box-shadow:
+      inset 0 0 0 1px var(--border-strong),
+      var(--shadow);
+    animation: unfold 140ms var(--out);
   }
 
   .menu button {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 1.5rem;
+    gap: 12px;
     width: 100%;
-    padding: 0.5rem 0.7rem;
+    min-height: 34px;
+    padding: 4px 8px;
     border: 0;
-    border-radius: 8px;
+    border-radius: var(--radius-sm);
     background: transparent;
     color: var(--text);
-    font-size: 0.88rem;
+    font-size: var(--size-md);
     text-align: left;
   }
 
   .menu button:enabled:hover,
   .menu button:focus {
     outline: none;
-    background: var(--border-strong);
+    background: var(--surface-hover);
   }
 
   .menu .danger {
-    color: #ff8f8f;
+    color: var(--danger);
   }
 
-  kbd {
-    color: var(--accent);
-    font: inherit;
-    font-size: 0.75rem;
+  .menu span {
+    flex: 1;
+  }
+
+  @keyframes unfold {
+    from {
+      opacity: 0;
+      transform: scale(0.97);
+    }
   }
 </style>

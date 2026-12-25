@@ -2,10 +2,11 @@
   /// Everything the app says in passing, and the errors until they are closed.
   import { tick } from "svelte";
 
+  import Icon from "./Icon.svelte";
   import { restoreFocus } from "../dialogs";
   import { t } from "../i18n";
   import { getApp } from "../state/app.svelte";
-  import { noticeText } from "../state/notices.svelte";
+  import { noticeText, type Notice } from "../state/notices.svelte";
 
   const app = getApp();
   const { notices, preferences } = app;
@@ -38,10 +39,17 @@
   }
 </script>
 
+{#snippet passing(notice: Notice)}
+  <div class={["toast", notice.kind]}>
+    <Icon name={notice.kind === "warning" ? "alert" : "check"} />
+    <span>{noticeText(locale, notice)}</span>
+  </div>
+{/snippet}
+
 <div class="notice-float" role="status">
   {#if floating}
     {#key floating.id}
-      <div class={["toast", floating.kind]}>{noticeText(locale, floating)}</div>
+      {@render passing(floating)}
     {/key}
   {/if}
 </div>
@@ -50,18 +58,21 @@
   <div role="alert">
     {#each notices.errors as notice (notice.id)}
       <div class="toast error">
+        <Icon name="alert" />
         <span>{noticeText(locale, notice)}</span>
         <button
           type="button"
-          class="toast-dismiss"
+          class="icon-btn small toast-dismiss"
           aria-label={t(locale, "notices.dismiss")}
           title={t(locale, "notices.dismiss")}
-          onclick={() => dismiss(notice.id)}>×</button
+          onclick={() => dismiss(notice.id)}
         >
+          <Icon name="close" />
+        </button>
       </div>
     {/each}
   </div>
   <div role="status">
-    {#if docked}<div class={["toast", docked.kind]}>{noticeText(locale, docked)}</div>{/if}
+    {#if docked}{@render passing(docked)}{/if}
   </div>
 </section>

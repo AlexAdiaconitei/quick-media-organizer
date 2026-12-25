@@ -2,6 +2,7 @@
   import { tick } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
 
+  import Icon from "./Icon.svelte";
   import { folderRows, type FolderRow } from "../folderTree";
   import { format, t, type Locale } from "../i18n";
   import { hasModifier } from "../shortcuts";
@@ -175,10 +176,16 @@
               event.stopPropagation();
               setOpen(row, !row.open);
             }}
-          ></span>
+          >
+            <Icon name="right" size={16} />
+          </span>
         {:else}
           <span class="no-arrow"></span>
         {/if}
+        <Icon
+          name={row.folder ? "folder" : row.group === "all" ? "drive" : row.group === "recent" ? "clock" : "star"}
+          size={16}
+        />
         <span class="label">{label(row)}</span>
         {#if row.digit !== null}<kbd aria-hidden="true" data-key={row.digit}></kbd>{/if}
         {#if row.folder}
@@ -193,7 +200,9 @@
               event.stopPropagation();
               if (row.folder) onFavorite(row.folder);
             }}
-          ></button>
+          >
+            <Icon name="star" size={16} filled={isFavorite(row)} />
+          </button>
         {/if}
       </div>
       {#if row.id === "favorites" && row.open === null}
@@ -216,24 +225,24 @@
   }
 
   .receiving {
-    background: rgba(255, 255, 255, 0.03);
+    background: var(--surface);
   }
 
   .tree {
     flex: 1;
     min-height: 0;
-    padding: 0.4rem;
+    padding: 6px;
     overflow-y: auto;
   }
 
   .row {
     display: flex;
     align-items: center;
-    gap: 0.3rem;
+    gap: 4px;
     min-height: 28px;
-    padding: 0 0.2rem 0 calc((var(--level) - 1) * 0.7rem);
-    border-radius: 6px;
-    font-size: 0.82rem;
+    padding: 0 4px 0 calc((var(--level) - 1) * 12px);
+    border-radius: var(--radius-sm);
+    font-size: var(--size-sm);
     cursor: pointer;
     user-select: none;
   }
@@ -243,16 +252,8 @@
     content: attr(data-key);
   }
 
-  .star::before {
-    content: "☆";
-  }
-
-  .star.on::before {
-    content: "★";
-  }
-
   .row:hover {
-    background: rgba(255, 255, 255, 0.06);
+    background: var(--surface-hover);
   }
 
   .row:focus-visible {
@@ -262,12 +263,12 @@
 
   .row.over {
     background: var(--accent-strong);
-    color: #111;
+    color: var(--ink);
   }
 
   .title {
-    margin-top: 0.35rem;
-    font-size: 0.74rem;
+    margin-top: 6px;
+    font-size: var(--size-xs);
     font-weight: 600;
     color: var(--muted);
   }
@@ -284,15 +285,12 @@
     place-items: center;
   }
 
-  .arrow::before {
-    content: "";
-    border: 4px solid transparent;
-    border-left: 5px solid currentColor;
-    border-right: 0;
+  .arrow :global(.icon) {
+    transition: transform var(--fast);
   }
 
-  .arrow.open::before {
-    rotate: 90deg;
+  .arrow.open :global(.icon) {
+    transform: rotate(90deg);
   }
 
   .label {
@@ -305,16 +303,11 @@
 
   kbd {
     flex: none;
-    min-width: 18px;
-    padding: 0 4px;
-    border: 1px solid var(--border-strong);
-    border-radius: 4px;
-    font: inherit;
-    font-size: 0.7rem;
-    text-align: center;
   }
 
   .star {
+    display: grid;
+    place-items: center;
     flex: none;
     width: 24px;
     height: 24px;
@@ -338,17 +331,17 @@
   .empty,
   .hint {
     margin: 0;
-    font-size: 0.74rem;
+    font-size: var(--size-xs);
     line-height: 1.35;
     color: var(--muted);
   }
 
   .empty {
-    padding: 0.1rem 0.5rem 0.3rem 1.4rem;
+    padding: 2px 8px 4px 24px;
   }
 
   .hint {
-    padding: 0.45rem 0.75rem;
+    padding: 8px 12px;
     border-top: 1px solid var(--border);
   }
 </style>

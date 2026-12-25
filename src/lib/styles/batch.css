@@ -1,117 +1,71 @@
 /* --- Settings of a conversion -------------------------------------------- */
 
-.batch-tabs {
-  display: flex;
-  gap: 6px;
-  margin-bottom: 12px;
+.batch-settings {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
 }
 
-.batch-tabs button {
-  padding: 6px 14px;
-  border-radius: 999px;
-  border: 1px solid var(--border-strong);
-  background: transparent;
-  color: inherit;
-  cursor: pointer;
-}
-
-.batch-tabs button.active {
-  background: var(--accent-soft);
-  border-color: var(--accent);
+.batch-section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
 }
 
 .batch-section-title {
-  margin: 18px 0 6px;
-  font-size: 14px;
-}
-
-.batch-presets {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin-bottom: 14px;
-}
-
-.batch-preset-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.batch-preset-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-}
-
-.batch-preset-save {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.batch-preset-save input {
-  flex: 1 1 9rem;
-  min-width: 0;
-}
-
-.batch-preset-save button {
-  flex: 0 1 auto;
-  padding: 0.5rem 0.9rem;
-  font-size: 0.85rem;
-}
-
-.batch-settings .options-grid {
-  grid-template-columns: minmax(0, 1fr);
-}
-
-.batch-settings .radio-row {
-  display: flex;
-  align-items: baseline;
-  gap: 0.6rem;
-  font-size: 0.88rem;
-}
-
-.batch-settings .radio-row input {
-  flex: none;
-  width: 14px;
+  margin: 0;
+  font-size: var(--size-md);
 }
 
 .batch-preset-head {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
+}
+
+.batch-preset-head h3 {
+  margin: 0;
+  font-size: var(--size-md);
 }
 
 .batch-active-preset {
-  font-size: 0.85rem;
-  color: var(--text);
-}
-
-.batch-preset-chip.active .ghost-btn {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-  color: var(--text);
-}
-
-.batch-preset-chip .ghost-btn {
-  padding: 0.4rem 0.8rem;
-  font-size: 0.8rem;
-}
-
-.preset-delete {
-  width: 1.6rem;
-  height: 1.6rem;
-  border: 0;
-  border-radius: 999px;
-  background: none;
   color: var(--muted);
+  font-size: var(--size-sm);
 }
 
-.preset-delete:hover {
-  background: var(--surface-hover);
-  color: var(--text);
+.batch-preset-save {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.batch-preset-save input {
+  flex: 1 1 140px;
+  min-width: 0;
+}
+
+.batch-settings .options-grid {
+  gap: 14px;
+}
+
+.batch-settings .radio-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 24px;
+}
+
+.batch-more > .options-grid {
+  margin-top: 12px;
+}
+
+.batch-more summary {
+  list-style: none;
+  cursor: pointer;
 }
 
 /* --- Replacing the originals --------------------------------------------- */
@@ -121,11 +75,11 @@
 }
 
 .replace-confirm-card {
-  width: min(620px, 94vw);
-  text-align: left;
+  width: min(620px, 100%);
 }
 
 .replace-summary {
+  margin: 0 0 12px;
   font-weight: 600;
 }
 
@@ -137,15 +91,11 @@
 }
 
 .replace-points {
-  margin: 0 0 12px;
+  margin: 0 0 16px;
   padding-left: 20px;
   display: flex;
   flex-direction: column;
   gap: 6px;
-  font-size: 13px;
-  line-height: 1.45;
-}
-
-.acknowledge-row {
-  margin: 8px 0 4px;
+  font-size: var(--size-sm);
+  line-height: 1.5;
 }

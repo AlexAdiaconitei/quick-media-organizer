@@ -125,14 +125,14 @@
 <style>
   .part {
     position: absolute;
-    border-radius: 5px;
-    background: var(--part, #3a3835);
-    box-shadow: inset 0 0 0 1px #5a5651;
+    border-radius: var(--radius-sm);
+    background: var(--part, var(--part-rest));
+    box-shadow: inset 0 0 0 1px var(--control-line);
     overflow: clip;
   }
 
   .part.selected {
-    background: var(--part-selected, #57534d);
+    background: var(--part-selected, var(--part-chosen));
     box-shadow: inset 0 0 0 2px var(--accent-strong);
   }
 
@@ -144,7 +144,7 @@
     background: none;
     color: var(--text);
     text-shadow: var(--part-label-shadow, none);
-    font-size: 0.75rem;
+    font-size: var(--size-xs);
     font-variant-numeric: tabular-nums;
     text-align: left;
     white-space: nowrap;

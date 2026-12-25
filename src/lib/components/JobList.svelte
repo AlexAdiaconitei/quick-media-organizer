@@ -6,6 +6,7 @@
   import { format, t } from "../i18n";
   import { getApp } from "../state/app.svelte";
   import type { BatchJobStatus } from "../types";
+  import Icon from "./Icon.svelte";
   import JobDetails from "./JobDetails.svelte";
 
   /// With little room, each one shows its files only when asked to.
@@ -80,8 +81,8 @@
           aria-controls="{uid}-{job.job_id}"
           onclick={() => (chosen = open ? null : job.job_id)}
         >
-          <span class="chevron" aria-hidden="true"></span>
-          <span class="name">{name}</span>
+          <Icon name="right" size={16} />
+          <span class="name" title={name}>{name}</span>
           <span class={["job-state", { failed }]}>{stateOf(job)}</span>
         </button>
         {#if canRetry(job)}
@@ -123,7 +124,7 @@
           aria-label={name}
           aria-valuenow={Math.floor(job.progress * 100)}
         >
-          <div class="progress-fill" style:width="{job.progress * 100}%"></div>
+          <div class="progress-fill" style:--done={job.progress}></div>
         </div>
       {/if}
       <div id="{uid}-{job.job_id}" hidden={!open}>
@@ -143,14 +144,13 @@
 <style>
   .jobs {
     display: grid;
-    gap: 0.4rem;
+    gap: 6px;
     margin: 0;
     padding: 0;
     list-style: none;
   }
 
   .job-item {
-    border: 1px solid var(--border);
     border-radius: var(--radius);
     background: var(--surface);
   }
@@ -158,23 +158,23 @@
   .row {
     display: flex;
     align-items: center;
-    gap: 0.4rem;
-    padding-right: 0.5rem;
+    gap: 6px;
+    padding-right: 8px;
   }
 
   .job {
     display: flex;
     flex: 1;
     align-items: center;
-    gap: 0.6rem;
+    gap: 8px;
     min-width: 0;
     min-height: 2.75rem;
-    padding: 0.4rem 0.35rem 0.4rem 0.75rem;
+    padding: 6px 6px 6px 12px;
     border: 0;
     border-radius: var(--radius);
     background: none;
     color: inherit;
-    font-size: 0.85rem;
+    font-size: var(--size-md);
     text-align: left;
   }
 
@@ -182,17 +182,13 @@
     background: var(--surface-hover);
   }
 
-  .chevron {
-    flex: none;
-    width: 6px;
-    height: 6px;
-    border-right: 1.5px solid var(--muted);
-    border-bottom: 1.5px solid var(--muted);
-    transform: rotate(-45deg);
+  .job > :global(.icon) {
+    color: var(--muted);
+    transition: transform var(--fast);
   }
 
-  [aria-expanded="true"] .chevron {
-    transform: rotate(45deg);
+  .job[aria-expanded="true"] > :global(.icon) {
+    transform: rotate(90deg);
   }
 
   .name {
@@ -213,6 +209,6 @@
   }
 
   .progress-bar {
-    margin: 0 0.75rem 0.6rem;
+    margin: 0 12px 8px;
   }
 </style>

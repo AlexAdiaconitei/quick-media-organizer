@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from "./Icon.svelte";
   import { format, t } from "../i18n";
   import { getApp } from "../state/app.svelte";
 
@@ -11,12 +12,14 @@
 
 {#if armedFolder && app.reviewing}
   <div class="armed-banner" title={armedFolder}>
-    {format(locale, "armedBanner", { folder: armedFolder })}
+    <Icon name="folderOpen" />
+    <span>{format(locale, "armedBanner", { folder: armedFolder })}</span>
   </div>
 {/if}
 
 {#if workspace.resumeBanner && app.reviewing}
   <div class="resume-banner">
+    <Icon name="clock" />
     <span>
       {format(locale, "sessionResumeBanner", {
         current: workspace.progress.current,
@@ -24,10 +27,11 @@
       })}
     </span>
     <div class="resume-banner-actions">
-      <button class="primary-btn" onclick={workspace.restart}>
+      <button type="button" class="ghost-btn small" onclick={workspace.restart}>
+        <Icon name="restart" size={16} />
         {t(locale, "restartQueue")}
       </button>
-      <button class="ghost-btn" onclick={() => (workspace.resumeBanner = false)}>
+      <button type="button" class="primary-btn small" onclick={() => (workspace.resumeBanner = false)}>
         {t(locale, "sessionResumeContinue")}
       </button>
     </div>

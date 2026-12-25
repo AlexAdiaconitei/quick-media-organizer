@@ -2,6 +2,7 @@
   import { convertFileSrc } from "@tauri-apps/api/core";
   import { invokeLogged } from "../errorReporter";
   import { t, type Locale } from "../i18n";
+  import Icon from "./Icon.svelte";
   import type { MediaFileDiagnosis, MediaItem, PhotoPreviewInfo } from "../types";
 
   /// Mounted anew for each photo, so nothing here has to be reset.
@@ -77,6 +78,7 @@
       <p>{t(locale, problem)}</p>
       <p class="preview-file-name">{item.file_name}</p>
       <button type="button" class="ghost-btn" onclick={onOpenExternal}>
+        <Icon name="external" />
         {t(locale, "preview.openExternal")}
       </button>
     </div>

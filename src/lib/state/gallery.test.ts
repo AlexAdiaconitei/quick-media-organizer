@@ -184,6 +184,24 @@ describe("the place in the folder", () => {
 describe("selecting", () => {
   beforeEach(() => browser.setSort("name"));
 
+  it("ticks a whole day, and takes it out when it is already in", () => {
+    browser.setSort("captured");
+    const later = { ...file("later.jpg", 5), exif_date: "2024-08-13 10:00:00" };
+    browser.show([...FILES, later]);
+    browser.goTo(at("later.jpg"));
+    const [first, second] = browser.sections.map((_, section) => section);
+
+    browser.toggleSection(first);
+    expect(selected()).toHaveLength(6);
+    browser.toggleSection(second);
+    expect(browser.isSectionSelected(second)).toBe(false);
+    expect(browser.isSectionSelected(first)).toBe(true);
+    // One missing: the first press completes it.
+    browser.toggle(0);
+    browser.toggleSection(first);
+    expect(selected()).toHaveLength(5);
+  });
+
   it("takes a range in the order on screen", () => {
     expect(names()).toEqual(["clip.mp4", "IMG_1.jpg", "IMG_2.jpg", "IMG_10.jpg", "other.jpg"]);
     browser.goTo(1);

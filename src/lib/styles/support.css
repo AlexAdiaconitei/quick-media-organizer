@@ -1,50 +1,18 @@
 .support-block {
-  margin-top: 1.25rem;
-  padding-top: 1rem;
+  margin-top: 24px;
+  padding-top: 16px;
   border-top: 1px solid var(--border);
 }
 
-.support-block-compact {
-  margin-top: 1rem;
-  padding-top: 0.85rem;
-}
-
 .support-message {
-  margin: 0 0 0.75rem;
+  max-width: 60ch;
+  margin: 0 0 12px;
   color: var(--muted);
-  font-size: 0.78rem;
-  line-height: 1.5;
+  font-size: var(--size-sm);
 }
 
 .support-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.45rem;
-}
-
-.support-btn {
-  appearance: none;
-  border: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--text);
-  border-radius: 999px;
-  padding: 0.45rem 0.85rem;
-  font-size: 0.76rem;
-  transition: background 0.15s ease, border-color 0.15s ease;
-}
-
-.support-btn:hover {
-  background: var(--surface-hover);
-  border-color: var(--border-strong);
-}
-
-.support-btn-primary {
-  border-color: rgba(255, 200, 120, 0.35);
-  background: rgba(255, 200, 120, 0.08);
-  color: #ffd9a0;
-}
-
-.support-btn-primary:hover {
-  background: rgba(255, 200, 120, 0.14);
-  border-color: rgba(255, 200, 120, 0.5);
+  gap: 8px;
 }

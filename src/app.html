@@ -9,10 +9,22 @@
          no script or stylesheet of the app has to load first. The color is the
          same as `backgroundColor` in tauri.conf.json and `--bg` in app.css. -->
     <style>
+      :root {
+        --start-bg: #0a0a0b;
+        --start-text: #f5f3ef;
+        --start-line: rgba(255, 255, 255, 0.14);
+        --start-accent: #d4cfc7;
+        --start-muted: #a8a29c;
+        --start-surface: #1e1e22;
+        --start-focus: #fff;
+        --start-ink: #111;
+        --start-border: #26262b;
+        --start-log: #131316;
+      }
       html,
       body {
         margin: 0;
-        background: #070708;
+        background: var(--start-bg);
       }
       #splash {
         position: fixed;
@@ -25,17 +37,17 @@
         gap: 20px;
         padding: 24px;
         box-sizing: border-box;
-        background: #070708;
-        color: #f5f3ef;
-        font: 15px/1.5 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
+        background: var(--start-bg);
+        color: var(--start-text);
+        font: 14px/1.5 "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
         text-align: center;
       }
       .splash-spinner {
         width: 22px;
         height: 22px;
         box-sizing: border-box;
-        border: 2px solid rgba(255, 255, 255, 0.14);
-        border-top-color: #d4cfc7;
+        border: 2px solid var(--start-line);
+        border-top-color: var(--start-accent);
         border-radius: 50%;
         animation: splash-turn 0.9s linear infinite;
       }
@@ -46,7 +58,7 @@
       }
       .splash-text {
         margin: 0;
-        color: #9b9590;
+        color: var(--start-muted);
       }
       #splash:not(.problem) .splash-text {
         position: absolute;
@@ -65,36 +77,36 @@
         gap: 12px;
       }
       .splash-actions button {
-        padding: 10px 18px;
-        border: 1px solid rgba(255, 255, 255, 0.16);
-        border-radius: 999px;
-        background: transparent;
+        height: 36px;
+        padding: 0 16px;
+        border: 0;
+        border-radius: 8px;
+        background: var(--start-surface);
         color: inherit;
         font: inherit;
         cursor: pointer;
       }
       .splash-actions button:first-child {
-        border-color: #fff;
-        background: #fff;
-        color: #111;
+        background: var(--start-focus);
+        color: var(--start-ink);
         font-weight: 600;
       }
       .splash-actions button:focus-visible,
       .splash-log:focus-visible {
-        outline: 2px solid #d4cfc7;
-        outline-offset: 3px;
+        outline: 2px solid var(--start-focus);
+        outline-offset: 2px;
       }
       .splash-log {
         max-width: min(720px, 100%);
         max-height: 40vh;
         margin: 0;
-        padding: 12px 14px;
+        padding: 12px 16px;
         overflow: auto;
         box-sizing: border-box;
-        border: 1px solid rgba(255, 255, 255, 0.12);
+        border: 1px solid var(--start-border);
         border-radius: 12px;
-        background: #101014;
-        color: #d4cfc7;
+        background: var(--start-log);
+        color: var(--start-accent);
         font: 12px/1.6 Consolas, "SF Mono", Menlo, monospace;
         text-align: left;
         white-space: pre-wrap;

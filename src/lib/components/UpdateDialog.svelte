@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from "./Icon.svelte";
   import Dialog from "./Dialog.svelte";
   import { openExternal } from "../links";
   import { format, t, type Locale } from "../i18n";
@@ -56,27 +57,29 @@
     {#if installing}
       <div class="update-progress">
         <div class="progress-bar">
-          <div class="progress-fill" style={`width:${Math.round(progress * 100)}%`}></div>
+          <div class="progress-fill" style:--done={progress}></div>
         </div>
         <p class="option-hint">{t(locale, "update.installing")}</p>
       </div>
     {/if}
 
     <div class="modal-actions">
-      <button type="button" class="primary-btn" disabled={installing} onclick={onInstall}>
-        {t(locale, "update.install")}
-      </button>
       {#if releasesUrl}
         <button
           type="button"
-          class="ghost-btn"
+          class="ghost-btn start"
           onclick={() => void openExternal(releasesUrl)}
         >
+          <Icon name="external" />
           {t(locale, "update.viewRelease")}
         </button>
       {/if}
       <button type="button" class="ghost-btn" disabled={installing} onclick={onClose}>
         {t(locale, "update.later")}
+      </button>
+      <button type="button" class="primary-btn" disabled={installing} onclick={onInstall}>
+        <Icon name="download" />
+        {t(locale, "update.install")}
       </button>
     </div>
   </Dialog>

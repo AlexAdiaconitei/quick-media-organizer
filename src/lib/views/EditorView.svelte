@@ -8,6 +8,7 @@
   import PartList from "../components/editor/PartList.svelte";
   import ResultSummary from "../components/editor/ResultSummary.svelte";
   import Timeline from "../components/timeline/Timeline.svelte";
+  import Icon from "../components/Icon.svelte";
   import JobsButton from "../components/JobsButton.svelte";
   import VideoPreviewStatus from "../components/VideoPreviewStatus.svelte";
   import { segmentAt } from "../editor/segments";
@@ -62,24 +63,26 @@
   <header>
     <button
       type="button"
-      class="ghost-btn"
+      class="icon-btn"
+      aria-label={t(locale, "editor.back")}
       title={t(locale, "editor.backHint")}
       onclick={() => void app.leaveEditor()}
     >
-      <span aria-hidden="true">←</span>
-      {t(locale, "editor.back")}
+      <Icon name="back" />
     </button>
     <h1 title={editing.path}>{editing.name}</h1>
     <p class={["save-state", { failed: editing.saveState === "failed" }]} role="status">
       {#if editing.saveState === "failed"}
+        <Icon name="alert" size={16} />
         {t(locale, "editor.saveFailed")}
-        <button type="button" class="link" onclick={editing.save}>
+        <button type="button" class="ghost-btn small" onclick={editing.save}>
           {t(locale, "editor.saveRetry")}
         </button>
       {:else if editing.saveState !== "none"}
         {#if editing.saveState === "saving"}
           {t(locale, "editor.saving")}
         {:else}
+          <Icon name="check" size={16} />
           {t(locale, clips ? "clips.saved" : "editor.saved")}
         {/if}
       {/if}
@@ -87,12 +90,17 @@
     <JobsButton />
     <button
       type="button"
-      class="ghost-btn"
+      class="icon-btn"
+      aria-label={t(locale, "editor.sound")}
+      title={t(locale, "editor.sound")}
       aria-pressed={preferences.videoWithSound}
       onmousedown={keepFocus}
       onclick={() => (preferences.videoWithSound = !preferences.videoWithSound)}
     >
-      {t(locale, "editor.sound")}
+      <span class={["swap", { on: preferences.videoWithSound }]}>
+        <Icon name="mute" />
+        <Icon name="sound" />
+      </span>
     </button>
     <button
       type="button"
@@ -102,6 +110,10 @@
       onmousedown={keepFocus}
       onclick={editing.toggleResult}
     >
+      <span class={["swap", { on: timeline?.showingResult }]}>
+        <Icon name="play" />
+        <Icon name="stop" />
+      </span>
       {#if timeline?.showingResult}
         {t(locale, "editor.stopResult")}
       {:else}
@@ -111,27 +123,30 @@
     <button
       type="button"
       class="primary-btn"
-      title={modLabel("E")}
+      title="{t(locale, 'editor.export')} ({modLabel('E')})"
       disabled={!editing.canExport || editing.export.running}
       onclick={editing.export.show}
     >
+      <Icon name="export" />
       {t(locale, "editor.export")}
     </button>
   </header>
 
   {#if editing.openProblem}
     <div class="notice" role="alert">
+      <Icon name="alert" />
       <p>{translate(locale, editing.openProblem)}</p>
     </div>
   {:else if editing.notice}
     <div class="notice" role="status">
+      <Icon name="info" />
       <p>{t(locale, noticeText)}</p>
       {#if editing.notice !== "replaced"}
-        <button type="button" class="link" onclick={editing.startOver}>
+        <button type="button" class="ghost-btn small" onclick={editing.startOver}>
           {t(locale, editing.notice === "clipsMoved" ? "clips.discard" : "editor.startOver")}
         </button>
       {/if}
-      <button type="button" class="link" onclick={editing.dismissNotice}>
+      <button type="button" class="ghost-btn small" onclick={editing.dismissNotice}>
         {t(
           locale,
           editing.notice === "changed" || editing.notice === "clipsMoved"
@@ -227,65 +242,49 @@
     flex: none;
     display: flex;
     align-items: center;
-    gap: 0.5rem;
-    padding: 0.55rem 1rem;
+    gap: 8px;
+    height: var(--header-h);
+    padding: 0 12px;
     border-bottom: 1px solid var(--border);
   }
 
   header button {
     flex: none;
-    padding: 0.45rem 0.9rem;
-    font-size: 0.86rem;
-  }
-
-  header button[aria-pressed="true"] {
-    border-color: var(--accent);
-  }
-
-  header button[aria-pressed="false"] {
-    color: var(--muted);
-    text-decoration: line-through;
   }
 
   h1 {
     min-width: 0;
-    margin: 0 0 0 0.4rem;
+    margin: 0;
     overflow: hidden;
-    font-size: 0.95rem;
+    font-size: var(--size-md);
     font-weight: 600;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
   .save-state {
+    display: flex;
     flex: 1 0 auto;
+    align-items: center;
+    gap: 6px;
     margin: 0;
     color: var(--muted);
-    font-size: 0.78rem;
+    font-size: var(--size-sm);
   }
 
   .save-state.failed {
     color: var(--danger);
   }
 
-  .link {
-    padding: 0.2rem 0.4rem;
-    border: 0;
-    background: transparent;
-    color: var(--text);
-    font-size: inherit;
-    text-decoration: underline;
-    text-underline-offset: 3px;
-  }
-
   .notice {
     flex: none;
     display: flex;
     align-items: center;
-    gap: 0.5rem;
-    padding: 0.4rem 1rem;
-    background: var(--accent-soft);
-    font-size: 0.84rem;
+    gap: 8px;
+    min-height: 44px;
+    padding: 4px 16px;
+    background: var(--surface);
+    font-size: var(--size-sm);
   }
 
   .notice p {
@@ -300,7 +299,7 @@
     flex: 1;
     min-height: 0;
     display: grid;
-    grid-template-columns: minmax(0, 1fr) clamp(320px, 28vw, 380px);
+    grid-template-columns: minmax(0, 1fr) clamp(320px, 28vw, 360px);
   }
 
   .screen {
@@ -329,10 +328,10 @@
     bottom: 0.6rem;
     left: 0.75rem;
     margin: 0;
-    padding: 0.25rem 0.65rem;
-    border-radius: 999px;
-    background: rgba(0, 0, 0, 0.78);
-    font-size: 0.78rem;
+    padding: 4px 12px;
+    border-radius: var(--radius-sm);
+    background: var(--veil);
+    font-size: var(--size-sm);
     pointer-events: none;
   }
 
@@ -347,14 +346,14 @@
   .parts {
     flex: 1;
     min-height: 0;
-    padding-top: 0.4rem;
+    padding-top: 6px;
     overflow-y: auto;
   }
 
   .wait {
     flex: 1;
-    margin: 1rem;
+    margin: 16px;
     color: var(--muted);
-    font-size: 0.88rem;
+    font-size: var(--size-md);
   }
 </style>

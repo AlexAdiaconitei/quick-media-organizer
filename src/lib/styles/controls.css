@@ -1,109 +1,265 @@
-/* --- Raised cards ------------------------------------------------------- */
+/* --- Icons -------------------------------------------------------------- */
 
-.welcome-card,
-.modal-card {
-  width: min(720px, 100%);
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow);
-  padding: 1.5rem;
+.icon {
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
-/* --- Fields and buttons ------------------------------------------------- */
-
-.field-label {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 0.35rem;
-  color: var(--muted);
-  font-size: 0.72rem;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+.icon.filled {
+  fill: currentColor;
 }
+
+.icon.draw path {
+  stroke-dasharray: 26;
+  animation: draw 320ms 80ms ease-out backwards;
+}
+
+@keyframes draw {
+  from {
+    stroke-dashoffset: 26;
+  }
+}
+
+/* --- Buttons ------------------------------------------------------------
+   One shape in four weights: the one thing to do here, what else can be done,
+   what cannot be taken back, and what is told by its icon alone. */
 
 .primary-btn,
 .ghost-btn,
-.danger-btn {
-  border: none;
-  border-radius: 999px;
-  padding: 0.72rem 1.1rem;
+.danger-btn,
+.icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: var(--control-h);
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--radius);
+  font-size: var(--size-md);
+  white-space: nowrap;
+  transition:
+    background-color var(--fast),
+    color var(--fast),
+    transform var(--fast);
 }
 
+:is(.primary-btn, .ghost-btn, .danger-btn, .icon-btn):active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+/* It goes from light on dark to the other way round: halfway nothing reads. */
 .primary-btn {
+  transition: transform var(--fast);
   background: var(--accent-strong);
-  color: #111;
+  color: var(--ink);
   font-weight: 600;
 }
 
 .primary-btn:hover:not(:disabled) {
-  filter: brightness(0.95);
+  background: var(--accent);
 }
 
 .ghost-btn {
+  background: var(--surface);
+  color: var(--text);
+}
+
+.danger-btn {
+  transition: transform var(--fast);
+  background: var(--danger-high);
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.danger-btn:hover:not(:disabled) {
+  background: var(--danger);
+  color: var(--ink);
+}
+
+.icon-btn {
+  flex: none;
+  width: var(--control-h);
+  padding: 0;
   background: transparent;
   color: var(--text);
-  border: 1px solid var(--border);
+}
+
+:is(.ghost-btn, .icon-btn):hover:not(:disabled),
+:is(.ghost-btn, .icon-btn):is([aria-pressed="true"], [aria-expanded="true"]) {
+  background: var(--surface-hover);
+}
+
+:is(.primary-btn, .danger-btn):disabled {
+  background: var(--surface);
+  color: var(--muted);
+}
+
+:is(.ghost-btn, .icon-btn):disabled {
+  background: transparent;
+  color: var(--muted);
+}
+
+.ghost-btn:disabled {
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+
+/* Beside a line of text, or many together. */
+.small {
+  height: var(--control-h-sm);
+  padding: 0 10px;
+  font-size: var(--size-sm);
+}
+
+.icon-btn.small {
+  width: var(--control-h-sm);
+  padding: 0;
+}
+
+/* The key of a button, at its end. */
+.key {
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--size-xs);
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+.primary-btn .key {
+  color: inherit;
+}
+
+/* Two icons of one button: one goes as the other arrives. */
+.swap {
+  display: grid;
+}
+
+.swap > * {
+  grid-area: 1 / 1;
+  transition:
+    transform var(--move) var(--out),
+    filter var(--move);
+}
+
+.swap:not(.on) > :last-child,
+.swap.on > :first-child {
+  transform: scale(0);
+  filter: blur(4px);
+}
+
+/* --- A few options, all in sight -----------------------------------------
+   One piece slides under the chosen one. `--count` and `--at` place it. */
+
+.segmented {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(var(--count), minmax(0, 1fr));
+  height: var(--control-h);
+  padding: 3px;
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.segmented::before {
+  content: "";
+  position: absolute;
+  inset: 3px auto 3px 3px;
+  width: calc((100% - 6px) / var(--count));
+  border-radius: var(--radius-sm);
+  background: var(--surface-hover);
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+  transform: translateX(calc(var(--at) * 100%));
+  transition: transform 260ms var(--spring);
+}
+
+.segmented > button {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--size-md);
+  white-space: nowrap;
+}
+
+.segmented > button:is(:hover, [aria-pressed="true"], [aria-selected="true"]) {
+  color: var(--text);
+}
+
+/* --- Fields ------------------------------------------------------------- */
+
+.field-label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  color: var(--muted);
+  font-size: var(--size-sm);
 }
 
 .option-hint {
   display: block;
-  margin-top: 0.25rem;
   color: var(--muted);
-  font-size: 0.72rem;
-  letter-spacing: normal;
-  text-transform: none;
+  font-size: var(--size-sm);
+  line-height: 1.45;
 }
 
 .checkbox-row {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
+  gap: 8px;
+  min-height: 24px;
   cursor: pointer;
 }
 
-.checkbox-row.inline {
-  margin: 0;
+.checkbox-row span {
+  font-size: var(--size-md);
+}
+
+.checkbox-row .option-hint {
+  margin-top: 2px;
+  font-size: var(--size-sm);
 }
 
 .field-label.indented {
   margin-left: 24px;
 }
 
-.danger-btn {
-  border: 1px solid var(--danger-line);
-  background: rgba(255, 92, 92, 0.18);
-  color: #ffd7d7;
-  font-weight: 600;
+/* A search, with its icon inside. */
+.search-field {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
 }
 
-.danger-btn:hover:not(:disabled) {
-  background: rgba(255, 92, 92, 0.28);
+.search-field > .icon {
+  position: absolute;
+  left: 10px;
+  color: var(--muted);
+  pointer-events: none;
 }
 
-.ghost-btn[aria-pressed="true"] {
-  background: var(--accent-soft);
-  border-color: var(--border-strong);
+.search-field > input[type="search"] {
+  padding-left: 34px;
 }
 
-.ghost-btn:hover:not(:disabled) {
-  background: var(--surface-hover);
-  border-color: var(--border-strong);
-}
-
-/* Beside a line of text, or many together. */
-.small {
-  padding: 0.35rem 0.8rem;
-  font-size: 0.8rem;
-}
-
-.checkbox-row span {
-  font-size: 0.85rem;
-}
-
-.checkbox-row .option-hint {
-  margin-top: 2px;
-  font-size: 0.75rem;
+input[type="search"]::-webkit-search-cancel-button {
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  background: linear-gradient(45deg, transparent 45%, var(--muted) 45% 55%, transparent 55%),
+    linear-gradient(-45deg, transparent 45%, var(--muted) 45% 55%, transparent 55%);
+  cursor: pointer;
 }
 
 /* --- Switch ------------------------------------------------------------- */
@@ -112,7 +268,7 @@
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 0.75rem;
+  gap: 12px;
 }
 
 .switch-copy {
@@ -122,29 +278,36 @@
 }
 
 .switch-label {
-  font-size: 0.85rem;
+  font-size: var(--size-md);
+  line-height: 24px;
   color: var(--text);
 }
 
 .switch {
   flex: none;
-  width: 38px;
-  height: 22px;
-  margin-top: 1px;
-  padding: 2px;
+  width: 40px;
+  height: 24px;
+  padding: 3px;
   border-radius: 999px;
   border: 1px solid var(--control-line);
-  background: var(--surface);
-  transition: background 0.15s ease, border-color 0.15s ease;
+  background: var(--bg);
+  transition:
+    background-color var(--move),
+    border-color var(--move);
 }
 
 .switch:hover:not(:disabled) {
-  background: var(--surface-hover);
+  border-color: var(--accent);
 }
 
 .switch.on {
   background: var(--accent);
   border-color: var(--accent);
+}
+
+.switch:disabled {
+  border-color: var(--border-strong);
+  background: var(--surface);
 }
 
 .switch-knob {
@@ -153,13 +316,18 @@
   height: 16px;
   border-radius: 50%;
   background: var(--muted);
-  transform: translateX(0);
-  transition: transform 0.15s ease, background 0.15s ease;
+  transition:
+    transform var(--move) var(--spring),
+    background-color var(--move);
 }
 
 .switch.on .switch-knob {
   background: var(--bg);
   transform: translateX(16px);
+}
+
+.switch:disabled .switch-knob {
+  background: var(--border-strong);
 }
 
 /* --- Select ------------------------------------------------------------- */
@@ -173,24 +341,26 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.5rem;
+  gap: 8px;
   width: 100%;
-  padding: 0.5rem 0.7rem;
-  border-radius: 10px;
-  border: 1px solid var(--border-strong);
-  background: var(--surface);
+  height: var(--control-h);
+  padding: 0 8px 0 12px;
+  border-radius: var(--radius);
+  border: 1px solid var(--control-line);
+  background: var(--bg);
   color: var(--text);
-  font-size: 0.9rem;
+  font-size: var(--size-md);
   text-align: left;
+  transition: border-color var(--fast);
 }
 
-.select-trigger:hover:not(:disabled) {
-  background: var(--surface-hover);
-}
-
+.select-trigger:hover:not(:disabled),
 .select-trigger.open {
   border-color: var(--accent);
-  background: var(--surface-hover);
+}
+
+.select-trigger:disabled {
+  border-color: var(--border-strong);
 }
 
 .select-value {
@@ -199,20 +369,13 @@
   white-space: nowrap;
 }
 
-.select-chevron {
-  flex: none;
-  width: 7px;
-  height: 7px;
-  margin-bottom: 3px;
-  border-right: 1.5px solid var(--muted);
-  border-bottom: 1.5px solid var(--muted);
-  transform: rotate(45deg);
-  transition: transform 0.15s ease;
+.select-trigger > .icon {
+  color: var(--muted);
+  transition: transform var(--fast);
 }
 
-.select-trigger.open .select-chevron {
-  transform: rotate(-135deg);
-  margin-bottom: -3px;
+.select-trigger.open > .icon {
+  transform: rotate(180deg);
 }
 
 .select-list {
@@ -220,29 +383,42 @@
   z-index: 60;
   top: calc(100% + 4px);
   left: 0;
-  right: 0;
+  min-width: 100%;
+  width: max-content;
+  max-width: min(26rem, 90vw);
   max-height: 260px;
   overflow-y: auto;
   margin: 0;
   padding: 4px;
   list-style: none;
-  border-radius: 12px;
-  border: 1px solid var(--border-strong);
-  background: var(--bg-elevated);
-  box-shadow: var(--shadow);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow:
+    inset 0 0 0 1px var(--border-strong),
+    var(--shadow);
+  transform-origin: top;
+  animation: unfold 140ms var(--out);
+}
+
+@keyframes unfold {
+  from {
+    opacity: 0;
+    transform: scale(0.97) translateY(-4px);
+  }
 }
 
 .select-list li button {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
+  gap: 8px;
   width: 100%;
-  padding: 0.45rem 0.55rem;
+  min-height: 32px;
+  padding: 4px 12px 4px 8px;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--muted);
-  font-size: 0.88rem;
+  font-size: var(--size-md);
   text-align: left;
 }
 
@@ -255,42 +431,67 @@
   color: var(--text);
 }
 
-/* The app's diamond mark doubles as the "chosen" tick. */
 .select-check {
-  width: 8px;
-  height: 8px;
+  display: flex;
   flex: none;
-  transform: rotate(45deg);
-  border: 1px solid transparent;
+  width: 16px;
 }
 
-.select-list li.selected .select-check {
-  background: var(--accent);
-}
+/* --- Radio -------------------------------------------------------------- */
 
-/* --- Radio as the app's diamond mark ------------------------------------ */
-
-.radio-row input[type="radio"],
-.checkbox-row input[type="radio"] {
+:is(.radio-row, .checkbox-row) input[type="radio"] {
   appearance: none;
-  width: 14px;
-  height: 14px;
   border: 1.5px solid var(--control-line);
-  border-radius: 2px;
+  border-radius: 50%;
   background: transparent;
-  transform: rotate(45deg);
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  transition:
+    border-color var(--fast),
+    box-shadow var(--fast);
 }
 
-.radio-row input[type="radio"]:hover,
-.checkbox-row input[type="radio"]:hover {
+:is(.radio-row, .checkbox-row) input[type="radio"]:hover:not(:disabled) {
   border-color: var(--accent);
 }
 
-.radio-row input[type="radio"]:checked,
-.checkbox-row input[type="radio"]:checked {
+:is(.radio-row, .checkbox-row) input[type="radio"]:checked {
   border-color: var(--accent);
   box-shadow: inset 0 0 0 3px var(--accent);
+}
+
+/* --- Progress ----------------------------------------------------------- */
+
+.progress-bar {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--surface-hover);
+  overflow: hidden;
+}
+
+/* `--done`, from 0 to 1. */
+.progress-fill {
+  height: 100%;
+  background: var(--accent);
+  transform: scaleX(var(--done, 0));
+  transform-origin: left;
+  transition: transform var(--move) linear;
+}
+
+progress {
+  width: 100%;
+  height: 4px;
+  border: 0;
+  border-radius: 2px;
+  overflow: hidden;
+  background: var(--surface-hover);
+  accent-color: var(--accent);
+}
+
+progress::-webkit-progress-bar {
+  background: var(--surface-hover);
+}
+
+progress::-webkit-progress-value {
+  background: var(--accent);
 }
 
 /* --- Field widths -------------------------------------------------------

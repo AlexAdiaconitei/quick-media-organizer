@@ -1,36 +1,28 @@
 .video-trim-panel {
   display: grid;
-  gap: 0.55rem;
-  padding: 0.65rem 0.85rem;
-  border-radius: var(--radius);
-  background: var(--surface);
-  border: 1px solid var(--border);
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
 }
 
 .trim-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.5rem;
-  font-size: 0.82rem;
+  gap: 8px;
+  min-height: 28px;
 }
 
 .lossless-badge {
-  padding: 0.2rem 0.5rem;
-  border-radius: 999px;
-  background: rgba(120, 220, 160, 0.12);
-  border: 1px solid rgba(120, 220, 160, 0.25);
-  color: #9be6bc;
-  font-size: 0.68rem;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  color: var(--success);
+  font-size: var(--size-sm);
 }
 
 .trim-warning {
   margin: 0;
-  color: #ffb4b4;
-  font-size: 0.76rem;
-  line-height: 1.4;
+  color: var(--warning);
+  font-size: var(--size-sm);
 }
 
 .trim-range {
@@ -45,8 +37,8 @@
   left: 0;
   right: 0;
   height: 0.55rem;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.06);
+  border-radius: 3px;
+  background: var(--surface-hover);
   overflow: visible;
   pointer-events: none;
 }
@@ -55,17 +47,16 @@
   position: absolute;
   top: 0;
   bottom: 0;
-  border-radius: 999px;
-  background: rgba(255, 107, 107, 0.28);
+  border-radius: 3px;
+  background: var(--danger-line);
 }
 
 .trim-keep {
   position: absolute;
   top: 0;
   bottom: 0;
-  border-radius: 999px;
-  background: linear-gradient(90deg, rgba(255, 255, 255, 0.2), rgba(255, 255, 255, 0.38));
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+  border-radius: 3px;
+  background: var(--accent);
 }
 
 .trim-handle {
@@ -115,11 +106,10 @@
   pointer-events: auto;
   width: 0.95rem;
   height: 1.15rem;
-  margin-top: -0.3rem;
-  border-radius: 0.35rem;
-  border: 1px solid rgba(255, 255, 255, 0.25);
-  background: linear-gradient(180deg, #f5f5f5, #c8c8c8);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+  margin-top: -4px;
+  border-radius: var(--radius-sm);
+  border: 0;
+  background: var(--accent-strong);
   cursor: grab;
 }
 
@@ -127,10 +117,9 @@
   pointer-events: auto;
   width: 0.95rem;
   height: 1.15rem;
-  border-radius: 0.35rem;
-  border: 1px solid rgba(255, 255, 255, 0.25);
-  background: linear-gradient(180deg, #f5f5f5, #c8c8c8);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+  border-radius: var(--radius-sm);
+  border: 0;
+  background: var(--accent-strong);
   cursor: grab;
 }
 
@@ -151,9 +140,9 @@
   display: grid;
   grid-template-columns: 1fr auto 1fr;
   align-items: center;
-  gap: 0.5rem;
+  gap: 8px;
   color: var(--muted);
-  font-size: 0.72rem;
+  font-size: var(--size-xs);
 }
 
 .trim-range-labels span:first-child {
@@ -166,47 +155,85 @@
 
 .trim-range-kept {
   color: var(--accent);
-  font-size: 0.76rem;
+  font-size: var(--size-xs);
   white-space: nowrap;
 }
 
 .trim-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.4rem;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
 }
 
-.trim-editor,
-.trim-actions .primary-btn,
-.trim-actions .ghost-btn {
-  font-size: 0.76rem;
-  padding: 0.45rem 0.65rem;
+.trim-actions button {
+  gap: 4px;
+  padding: 0 4px;
+  font-size: var(--size-sm);
 }
 
-.trim-hint,
-.trim-note,
-.trim-enter-note {
+@media (max-width: 1100px) {
+  .layout-sidebar .trim-actions .icon {
+    display: none;
+  }
+}
+
+/* The filled button of this panel is the one that saves. */
+.trim-actions .primary-btn:not(:disabled) {
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--accent);
+  color: var(--text);
+}
+
+.trim-actions .primary-btn:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+
+.layout-bottom .trim-actions {
+  grid-template-columns: repeat(4, auto);
+  justify-content: start;
+}
+
+.layout-bottom .trim-actions button {
+  padding: 0 12px;
+}
+
+.layout-bottom .trim-editor {
+  justify-self: start;
+}
+
+.trim-enter-note,
+.trim-notes p {
   margin: 0;
   color: var(--muted);
-  font-size: 0.72rem;
-  line-height: 1.45;
+  font-size: var(--size-sm);
+  overflow-wrap: anywhere;
 }
 
 .trim-enter-note {
   color: var(--accent);
 }
 
-.trim-destructive-note {
-  color: var(--muted);
+.trim-notes summary {
+  list-style: none;
+  cursor: pointer;
+  font-weight: 400;
+}
+
+.trim-notes[open] {
+  display: grid;
+  gap: 8px;
 }
 
 .trim-applied {
+  display: flex;
+  gap: 8px;
   margin: 0;
-  padding: 0.5rem 0.6rem;
-  border-radius: 8px;
-  border: 1px solid var(--border-strong);
-  background: var(--accent-soft);
-  color: var(--text);
-  font-size: 0.78rem;
-  line-height: 1.4;
+  padding: 8px 12px;
+  border-radius: var(--radius);
+  background: var(--surface);
+  font-size: var(--size-sm);
+}
+
+.trim-applied > .icon {
+  color: var(--success);
 }

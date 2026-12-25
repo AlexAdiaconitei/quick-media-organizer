@@ -422,3 +422,9 @@ Tarea: U1 · Commit: 64a5815 · Revisar: sí
 Motivo: a menos de 1080 px de ancho no caben todos en una fila. «Empezar de nuevo», «Trabajos» y «Actualización» muestran su nombre al pasar el ratón y para lectores de pantalla.
 Descartado: una segunda fila, que quita alto a la foto.
 Para cambiarlo: `src/lib/styles/shell.css`.
+
+## 68. Las comprobaciones finales no usan PowerShell de verdad en tres pruebas
+Tarea: U2 · Commit: c9c3ade · Revisar: sí
+Motivo: PowerShell no responde en este equipo desde el fallo de Microsoft Defender de la mañana. Dos pruebas de recorte lo usan para bloquear un archivo y otra para listar procesos; al ejecutarlas se cambió por un equivalente temporal que no está en el repositorio.
+Descartado: omitirlas, o tocar los servicios de Windows.
+Para cambiarlo: reiniciar Windows y ejecutar `pnpm test:e2e`.

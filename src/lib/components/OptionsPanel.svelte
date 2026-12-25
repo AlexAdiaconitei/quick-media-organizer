@@ -1,5 +1,6 @@
 <script lang="ts">
   import Dialog from "./Dialog.svelte";
+  import Segmented from "./Segmented.svelte";
   import Select from "./Select.svelte";
   import StorageSection from "./StorageSection.svelte";
   import SupportBlock from "./SupportBlock.svelte";
@@ -70,7 +71,7 @@
 </script>
 
 {#if open}
-  <Dialog labelledby="options-title" class="options-card" {onClose}>
+  <Dialog labelledby="options-title" class="options-card long" {onClose}>
     <h2 id="options-title">{t(locale, "options.title")}</h2>
     <div class="options-grid">
       {#if hasFolder}
@@ -132,10 +133,16 @@
 
       <div class="field-label">
         {t(locale, "options.language")}
-        <div class="locale-switch">
-          <button type="button" class:active={locale === "en"} onclick={() => onLocaleChange("en")}>EN</button>
-          <button type="button" class:active={locale === "es"} onclick={() => onLocaleChange("es")}>ES</button>
-        </div>
+        <Segmented
+          class="language"
+          label={t(locale, "options.language")}
+          value={locale}
+          options={[
+            { value: "en", label: "English" },
+            { value: "es", label: "Español" },
+          ]}
+          onchange={onLocaleChange}
+        />
       </div>
 
       {#if errorLogCount > 0}

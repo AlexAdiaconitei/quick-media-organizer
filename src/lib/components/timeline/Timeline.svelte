@@ -9,6 +9,7 @@
   import { formatClock, formatPrecise } from "$lib/editor/time";
   import { format, t, type Locale } from "$lib/i18n";
 
+  import Icon from "../Icon.svelte";
   import TimelineBackdrop from "./TimelineBackdrop.svelte";
   import TimelineMinimap from "./TimelineMinimap.svelte";
   import TimelinePart from "./TimelinePart.svelte";
@@ -201,7 +202,7 @@
               aria-label={label}
               onclick={() => editor.restore(gap.startMs)}
             >
-              ↺
+              <Icon name="restore" size={16} />
             </button>
           {/if}
         </div>
@@ -262,7 +263,7 @@
         style:left="{Math.min(editor.widthPx - 60, Math.max(60, px(draggedMs)))}px"
       >
         {formatPrecise(draggedMs)}
-        {#if editor.snap?.kind === "keyframe"}· {t(locale, "timeline.keyframe")}{/if}
+        {#if editor.snap?.kind === "keyframe"}({t(locale, "timeline.keyframe")}){/if}
       </output>
     {/if}
   </div>
@@ -275,8 +276,8 @@
     display: grid;
     /* Without this the parts' width would stop the timeline from shrinking. */
     grid-template-columns: minmax(0, 1fr);
-    gap: 0.6rem;
-    padding: 0.8rem 1rem;
+    gap: 8px;
+    padding: 12px 16px;
     border-top: 1px solid var(--border);
     background: var(--bg-elevated);
     user-select: none;
@@ -316,14 +317,14 @@
   .tick span {
     padding-left: 5px;
     color: var(--muted);
-    font-size: 0.7rem;
+    font-size: var(--size-xs);
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
   }
 
   .track {
     position: relative;
-    border-radius: 6px;
+    border-radius: var(--radius-sm);
     background: var(--preview-bg);
     overflow: clip;
   }
@@ -331,19 +332,19 @@
   /* The parts let the pictures through, and what is removed is dimmed. */
   .track.pictured {
     --part: transparent;
-    --part-selected: rgba(245, 243, 239, 0.12);
-    --part-label-shadow: 0 0 3px #000, 0 0 6px #000;
+    --part-selected: var(--mark-soft);
+    --part-label-shadow: 0 0 3px var(--preview-bg), 0 0 6px var(--preview-bg);
   }
 
   .track.drawable {
-    --part: rgba(212, 207, 199, 0.3);
-    --part-selected: rgba(212, 207, 199, 0.5);
-    --part-label-shadow: 0 0 3px #000, 0 0 6px #000;
+    --part: var(--mark);
+    --part-selected: var(--mark-strong);
+    --part-label-shadow: 0 0 3px var(--preview-bg), 0 0 6px var(--preview-bg);
     cursor: crosshair;
   }
 
   .pictured .gap {
-    background-color: rgba(10, 10, 10, 0.78);
+    background-color: var(--veil);
   }
 
   .gap,
@@ -366,11 +367,13 @@
     position: absolute;
     inset-block: 0;
     border-left: 2px dashed var(--accent);
-    background: rgba(212, 207, 199, 0.3);
+    background: var(--mark);
     pointer-events: none;
   }
 
   .restore {
+    display: grid;
+    place-items: center;
     width: 28px;
     height: 28px;
     padding: 0;
@@ -400,13 +403,13 @@
 
   .marked {
     border-inline: 2px solid var(--accent-strong);
-    background: rgba(255, 107, 107, 0.28);
+    background: var(--danger-line);
     pointer-events: none;
   }
 
   /* In this mode it is what will be kept, not what will go. */
   .drawable .marked {
-    background: rgba(212, 207, 199, 0.35);
+    background: var(--mark);
   }
 
   .guide,
@@ -447,11 +450,11 @@
   .bubble {
     position: absolute;
     bottom: calc(100% + 4px);
-    padding: 0.2rem 0.5rem;
-    border-radius: 6px;
+    padding: 4px 8px;
+    border-radius: var(--radius-sm);
     background: var(--accent-strong);
-    color: #111;
-    font-size: 0.75rem;
+    color: var(--ink);
+    font-size: var(--size-xs);
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
     transform: translateX(-50%);

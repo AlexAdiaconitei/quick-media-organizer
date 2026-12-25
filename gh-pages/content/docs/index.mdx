@@ -7,9 +7,10 @@ Quick Media Organizer is a desktop app for one job: getting a folder of
 `IMG_1234`-style phone files into names and folders you can actually search,
 fast, without a mouse.
 
-It is not a photo library. It never imports, never builds a catalogue, and never
-uploads anything. It opens a folder you point it at, shows you one file at a
-time, and writes your changes straight to disk.
+It is not a photo library. It never imports your files and never uploads
+anything. It opens a folder you point it at, shows you one file at a time or all of
+them in a grid, and writes your changes straight to disk. Your folders stay on a
+list on Home, each with the place where you stopped.
 
 ## The first five minutes
 
@@ -53,19 +54,29 @@ not a deletion, and <Key>Ctrl+Z</Key> undoes it.
 
 </Step>
 
+<Step>
+
+### See everything at once
+
+<Key>G</Key> changes to a grid with the whole folder, where you can move, rename or
+delete [many files at once](/docs/organizing#many-files-at-once).
+
+</Step>
+
 </Steps>
 
 <Shot
   src="/screenshots/welcome.png"
   alt="The welcome screen, listing the three steps"
   caption="The welcome screen. It comes out once; later it is in Help."
-  width={2200}
-  height={1514}
+  width={1440}
+  height={996}
 />
 
 ## What it will not do
 
-- It does not move or copy anything outside the folder you opened.
+- It does not put your files outside the folder you opened, unless you choose
+  another one to export a video or to save a batch.
 - It does not touch file contents when renaming or moving, so capture dates and
   EXIF stay exactly as they were.
 - It does not delete anything permanently. `_deleted/` is a normal folder you can
@@ -76,4 +87,8 @@ not a deletion, and <Key>Ctrl+Z</Key> undoes it.
 - [Install](/docs/install) covers the Standard and Lite builds, and the FFmpeg
   requirement for trimming and batch work.
 - [Keyboard reference](/docs/keyboard) is the full key list.
+- [Trimming video](/docs/video-trim) also covers the editor, to remove several parts
+  of a video or take clips out of it.
 - [Batch optimize](/docs/batch) is the part that reclaims disk space.
+- [Deleting and undo](/docs/safety) says what can be undone, and every place where
+  the app writes.

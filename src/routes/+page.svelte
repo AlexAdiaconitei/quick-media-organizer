@@ -57,7 +57,6 @@
     class="app-shell"
     class:layout-sidebar={app.sidebarLayout}
     class:layout-bottom={preferences.layoutMode === "bottom" && workspace.ready}
-    class:screenshot-demo={demoMode && app.screenshotMode !== "welcome"}
     data-screenshot-ready={app.screenshotMode ?? undefined}
   >
     {#if app.view !== "editor"}

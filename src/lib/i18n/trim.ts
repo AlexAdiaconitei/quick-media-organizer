@@ -5,6 +5,7 @@ export const trim = {
       lossless: "Lossless",
       ffmpegMissing:
         "Install FFmpeg to trim videos ({command}). No quality is lost — streams are copied, not re-encoded.",
+      howItWorks: "How trimming works",
       start: "Start",
       end: "End",
       kept: "Keeping {duration}",
@@ -28,6 +29,7 @@ export const trim = {
       title: "Recortar vídeo",
       lossless: "Sin pérdida",
       ffmpegMissing: "Instala FFmpeg para recortar ({command}). No se pierde calidad — se copian los streams, sin re-codificar.",
+      howItWorks: "Cómo funciona el recorte",
       start: "Inicio",
       end: "Final",
       kept: "Se conserva {duration}",

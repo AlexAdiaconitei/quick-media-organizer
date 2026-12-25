@@ -1,6 +1,7 @@
 <script lang="ts">
   import { revealItemInDir } from "@tauri-apps/plugin-opener";
 
+  import Icon from "../Icon.svelte";
   import { format, t, translate, type Locale } from "$lib/i18n";
   import type { BatchItemStatus } from "$lib/types";
   import type { VideoExport } from "$lib/state/videoExport.svelte";
@@ -70,14 +71,19 @@
 
 {#if job && item}
   <div class="export-status">
-    <p role="status">{text}</p>
+    <p class="told" role="status">
+      {#if !job.running}
+        <Icon name={left === 0 ? "check" : "alert"} draw={left === 0} />
+      {/if}
+      {text}
+    </p>
     {#if several}
       <!-- It scrolls, so the keyboard has to get to it. -->
       <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
       <ul tabindex="0" aria-label={t(locale, "clips.list")}>
         {#each items as each (each.id)}
           <li class={{ failed: each.state === "failed" }}>
-            <span class="clip-name">
+            <span class="clip-name" title={each.file_name}>
               {each.output_path && each.state === "done" ? nameOf(each.output_path) : each.file_name}
             </span>
             <span class="state">{stateOf(each)}</span>
@@ -97,29 +103,32 @@
     {/if}
     <div class="actions">
       {#if job.running}
-        <button type="button" class="ghost-btn" onclick={exporting.cancel}>
+        <button type="button" class="ghost-btn small" onclick={exporting.cancel}>
           {t(locale, "common.cancel")}
         </button>
       {:else}
         {#if refused}
-          <button type="button" class="primary-btn" onclick={exporting.retryExact}>
+          <button type="button" class="primary-btn small" onclick={exporting.retryExact}>
+            <Icon name="restart" size={16} />
             {t(locale, several && left > 1 ? "clips.retryExact" : "editor.useExact")}
           </button>
         {:else if left > 0 && exporting.canRetry}
-          <button type="button" class="primary-btn" onclick={() => exporting.retry()}>
+          <button type="button" class="primary-btn small" onclick={() => exporting.retry()}>
+            <Icon name="restart" size={16} />
             {retryText}
           </button>
         {/if}
         {#if output}
           <button
             type="button"
-            class="ghost-btn"
+            class="ghost-btn small"
             onclick={() => revealItemInDir(output).catch(onError)}
           >
+            <Icon name="folderOpen" size={16} />
             {t(locale, "editor.showInFolder")}
           </button>
         {/if}
-        <button type="button" class="ghost-btn" onclick={exporting.dismiss}>
+        <button type="button" class="ghost-btn small" onclick={exporting.dismiss}>
           {t(locale, "common.close")}
         </button>
       {/if}
@@ -136,16 +145,21 @@
     min-height: 0;
     display: flex;
     flex-direction: column;
-    gap: 0.5rem;
-    padding: 0.7rem 0.75rem;
+    gap: 8px;
+    padding: 12px 12px;
     border-top: 1px solid var(--border-strong);
     background: var(--surface);
-    font-size: 0.82rem;
+    font-size: var(--size-sm);
   }
 
   p {
     margin: 0;
     overflow-wrap: anywhere;
+  }
+
+  .told {
+    display: flex;
+    gap: 8px;
   }
 
   .note {
@@ -162,7 +176,7 @@
   ul {
     display: grid;
     align-content: start;
-    gap: 0.3rem;
+    gap: 4px;
     min-height: 2.5rem;
     max-height: 9.5rem;
     margin: 0;
@@ -175,7 +189,7 @@
   li {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
-    gap: 0.15rem 0.6rem;
+    gap: 2px 8px;
   }
 
   li progress {
@@ -205,28 +219,7 @@
   .actions {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.4rem;
+    gap: 6px;
   }
 
-  .actions button {
-    padding: 0.35rem 0.8rem;
-    font-size: 0.8rem;
-  }
-
-  progress {
-    width: 100%;
-    height: 6px;
-    border: 0;
-    border-radius: 999px;
-    overflow: hidden;
-    background: var(--surface-hover);
-  }
-
-  progress::-webkit-progress-bar {
-    background: var(--surface-hover);
-  }
-
-  progress::-webkit-progress-value {
-    background: var(--accent);
-  }
 </style>

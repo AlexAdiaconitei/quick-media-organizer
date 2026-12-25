@@ -7,228 +7,343 @@
 
 .layout-bottom .workspace {
   flex-direction: column;
-  gap: 0.75rem;
-  padding: 0.75rem 1rem 0;
-}
-
-.layout-sidebar .workspace {
-  flex-direction: row;
 }
 
 .side-panel {
   display: flex;
   flex-direction: column;
   min-height: 0;
-  gap: 0.65rem;
+  gap: 16px;
+  padding: 16px;
+  overflow-y: auto;
+  background: var(--bg-elevated);
 }
 
 .layout-sidebar .side-panel {
-  width: min(22rem, 34vw);
+  width: var(--panel-w);
   flex-shrink: 0;
   border-left: 1px solid var(--border);
-  background: rgba(8, 8, 10, 0.92);
-  backdrop-filter: blur(16px);
-  padding: 0.75rem;
-  overflow-y: auto;
 }
 
 .layout-bottom .side-panel {
   flex: none;
   /* The picture keeps its half: the rest scrolls. */
   max-height: 50%;
-  padding: 0 1rem 0.5rem;
-  overflow-y: auto;
+  padding: 12px 16px;
+  border-top: 1px solid var(--border);
 }
 
 .control-panel {
   flex-shrink: 0;
   display: grid;
-  gap: 0.55rem;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
 }
+
+.layout-bottom .control-panel {
+  gap: 12px;
+}
+
+.layout-bottom .panel-tabs {
+  width: 320px;
+}
+
+/* --- Name, folder and saving --------------------------------------------- */
 
 .rename-row {
   display: grid;
-  gap: 0.4rem;
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .rename-input-wrap {
+  position: relative;
   display: flex;
   align-items: center;
-  min-width: 0;
+  margin-top: 6px;
 }
 
-.rename-input {
+input[type="text"].rename-input {
+  height: 44px;
+  font-size: var(--size-lg);
+}
+
+.rename-input-wrap:has(.rename-extension) .rename-input {
+  padding-right: 68px;
+}
+
+.rename-extension {
+  position: absolute;
+  right: 12px;
+  max-width: 52px;
+  overflow: hidden;
+  color: var(--muted);
+  pointer-events: none;
+}
+
+.rename-hint {
+  display: flex;
+  gap: 6px;
+  margin: 6px 0 8px;
+  color: var(--muted);
+  font-size: var(--size-sm);
+}
+
+.rename-hint.invalid {
+  color: var(--warning);
+}
+
+.rename-hint .icon {
+  margin-top: 1px;
+}
+
+.destination {
+  display: flex;
+  gap: 4px;
+  min-width: 0;
+  margin-bottom: 8px;
+}
+
+.destination-btn {
   flex: 1;
   min-width: 0;
-  padding: 0.78rem 0.95rem;
-  border-radius: var(--radius);
-  border: 1px solid var(--border);
-  background: var(--bg-elevated);
-  color: var(--text);
-  transition:
-    border-color 140ms ease,
-    box-shadow 140ms ease,
-    background 140ms ease;
+  padding: 0 12px;
 }
 
-.rename-input:focus-visible {
-  outline-offset: 0;
-  background: #141418;
+.destination-btn:not(.armed) .destination-path {
+  color: var(--muted);
 }
 
-.folder-badge {
-  display: flex;
-  align-items: center;
-  gap: 0.35rem;
-  max-width: 100%;
+.destination-btn.armed {
+  box-shadow: inset 0 0 0 1px var(--accent);
+  animation: chosen 420ms ease-out;
+}
+
+@keyframes chosen {
+  40% {
+    background: var(--surface-hover);
+    transform: scale(1.02);
+  }
+}
+
+.destination-path {
+  flex: 1;
   min-width: 0;
-  padding: 0.45rem 0.7rem;
-  border-radius: 999px;
-  background: var(--accent-soft);
-  border: 1px solid var(--border);
-  color: var(--accent);
-  font-size: 0.78rem;
-}
-
-.folder-badge-label {
-  flex-shrink: 0;
-}
-
-.folder-badge-path {
   overflow: hidden;
+  text-align: left;
   text-overflow: ellipsis;
   white-space: nowrap;
-  min-width: 0;
 }
 
-.session-stats-line {
-  margin: 0;
-  color: var(--muted);
-  font-size: 0.88rem;
-  line-height: 1.5;
+.file-actions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
 }
 
-.metadata-panel {
-  padding: 0.55rem 0.85rem;
-  border-radius: var(--radius);
-  background: var(--surface);
-  border: 1px solid var(--border);
-  color: var(--muted);
-  font-size: 0.78rem;
+.file-actions .ghost-btn {
+  gap: 6px;
+  padding: 0 4px;
 }
 
-.metadata-toggle {
-  width: 100%;
+.trash-btn:hover:not(:disabled) {
+  background: var(--danger-high);
+  color: var(--danger);
+}
+
+@media (max-width: 1100px) {
+  .layout-sidebar .file-actions .ghost-btn {
+    flex-direction: column;
+    gap: 2px;
+    height: 52px;
+    font-size: var(--size-sm);
+  }
+}
+
+/* With the panel below there is width, and little height. */
+.layout-bottom .rename-row {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 260px) auto;
+  align-items: center;
+  column-gap: 8px;
+}
+
+.layout-bottom .rename-row .field-label {
+  grid-column: 1 / -1;
+}
+
+.layout-bottom .rename-hint {
+  grid-row: 3;
+  grid-column: 1 / -1;
+  margin-bottom: 0;
+}
+
+.layout-bottom .destination {
+  margin: 6px 0 0;
+}
+
+.layout-bottom .save-btn {
+  margin-top: 6px;
+}
+
+.layout-bottom :is(.destination-btn, .save-btn, .destination .icon-btn) {
+  height: 44px;
+}
+
+.layout-bottom .file-actions {
+  grid-template-columns: repeat(3, minmax(0, 140px));
+}
+
+/* --- What folds ----------------------------------------------------------- */
+
+.fold {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 0 8px 0 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text);
+  font-size: var(--size-md);
+  font-weight: 600;
   text-align: left;
-  cursor: pointer;
-  transition:
-    border-color 140ms ease,
-    background 140ms ease;
 }
 
-.metadata-toggle:hover {
-  background: var(--surface-hover);
-  border-color: var(--border-strong);
+.fold > .icon {
+  color: var(--muted);
+  transition: transform var(--fast);
+}
+
+.fold:hover > .icon {
   color: var(--text);
 }
 
-.layout-sidebar .metadata-grid {
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 0.45rem;
+.fold[aria-expanded="true"] > .icon,
+details[open] > .fold > .icon {
+  transform: rotate(90deg);
+}
+
+/* --- Details of the file --------------------------------------------------- */
+
+.metadata-panel {
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
 }
 
 .metadata-grid {
+  display: grid;
+  gap: 6px;
+  margin: 6px 0 0;
+}
+
+.metadata-grid div {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+}
+
+.metadata-grid dt {
+  color: var(--muted);
+}
+
+.metadata-grid dd {
+  margin: 0;
+  overflow: hidden;
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.layout-bottom .metadata-grid {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.85rem;
+  gap: 4px 32px;
+}
+
+.layout-bottom .metadata-grid div {
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 8px;
 }
 
 /* --- Side panel tabs ---------------------------------------------------- */
 
-.panel-tabs {
-  display: flex;
-  gap: 4px;
-  padding: 3px;
-  border-radius: 999px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-}
-
-.panel-tabs button {
-  flex: 1;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  padding: 0.4rem 0.75rem;
-  border: 0;
-  border-radius: 999px;
-  background: transparent;
-  color: var(--muted);
-  font-size: 0.8rem;
-  letter-spacing: 0.04em;
-}
-
-.panel-tabs button:hover {
-  color: var(--text);
-}
-
-.panel-tabs button.active {
-  background: var(--accent-soft);
-  color: var(--text);
-}
-
-/* Marks a pending trim while the user is on the rename tab. */
-.tab-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--accent);
-}
-
 .panel-tab-body {
   display: flex;
   flex-direction: column;
-  gap: 0.75rem;
+  gap: 16px;
 }
 
 /* --- Quick optimize (side panel) ---------------------------------------- */
 
 .quick-optimize {
-  display: flex;
-  flex-direction: column;
-  gap: 0.6rem;
-}
-
-.quick-preset-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.35rem;
-}
-
-.quick-preset {
-  padding: 0.3rem 0.65rem;
-  border-radius: 999px;
-  border: 1px solid var(--border);
-  background: transparent;
-  color: var(--muted);
-  font-size: 0.75rem;
-}
-
-.quick-preset:hover:not(:disabled) {
-  color: var(--text);
-  border-color: var(--border-strong);
-}
-
-.quick-preset.active {
-  color: var(--text);
-  border-color: var(--accent);
-  background: var(--accent-soft);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
 }
 
 .quick-actions {
+  display: grid;
+  gap: 8px;
+}
+
+.layout-bottom .quick-actions {
+  grid-template-columns: auto auto;
+  justify-content: start;
+}
+
+/* --- Profiles ------------------------------------------------------------- */
+
+.preset-list {
+  display: grid;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.layout-bottom .preset-list {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.preset {
+  position: relative;
   display: flex;
-  gap: 0.5rem;
-  flex-wrap: wrap;
+  align-items: center;
+}
+
+.preset-btn {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  min-height: 40px;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text);
+  font-size: var(--size-md);
+  text-align: left;
+  transition: background-color var(--fast);
+}
+
+.preset-btn > .icon {
+  color: var(--muted);
+}
+
+.preset-btn:hover:not(:disabled) {
+  background: var(--surface);
+}
+
+.preset-btn[aria-pressed="true"] {
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.preset-btn[aria-pressed="true"] > .icon {
+  color: var(--accent);
+}
+
+.preset-name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }

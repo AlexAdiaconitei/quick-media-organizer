@@ -1,37 +1,83 @@
+/* Hallmark · v2.0.0 · redesign: full · shape: app screen · theme: brand (Quick Media Organizer) · genre: modern-minimal · signature: the photo, which comes back from the side it left by */
+/* Hallmark · pre-emit critique: P4 H4 E4 S4 R4 V4 · the system is written down in DESIGN.md */
+/* Hallmark · waive 24b · controls of 30 and 36px, lists of thousands of files · a dense desktop tool needs steps of 2px below 8 */
 :root {
   color-scheme: dark;
-  --bg: #070708;
-  --bg-elevated: #101014;
-  --surface: rgba(255, 255, 255, 0.035);
-  --surface-hover: rgba(255, 255, 255, 0.06);
-  --border: rgba(255, 255, 255, 0.07);
-  --border-strong: rgba(255, 255, 255, 0.12);
-  /* The edge of what is only told by its edge, such as a switch. */
-  --control-line: rgba(255, 255, 255, 0.42);
+
+  /* Surfaces, from the back to the front. `--bg` is also in app.html and in
+     tauri.conf.json, for the frame before this file loads. */
+  --bg: #0a0a0b;
+  --bg-elevated: #131316;
+  --surface: #1e1e22;
+  --surface-hover: #2b2b31;
+  --preview-bg: #000000;
+  --border: #26262b;
+  --border-strong: #3a3a41;
+  /* The edge of what is only told by its edge, such as a field or a switch. */
+  --control-line: #77736e;
+
   --text: #f5f3ef;
-  --muted: #9b9590;
+  --muted: #a8a29c;
   --accent: #d4cfc7;
   --accent-strong: #ffffff;
-  --accent-soft: rgba(255, 255, 255, 0.08);
-  --danger: #ff8a8a;
-  --success: #8ee7a1;
+  --accent-soft: #2b2b31;
+  /* What is written on `--accent` and `--accent-strong`. */
+  --ink: #111111;
   --focus: var(--accent-strong);
-  --danger-soft: rgba(255, 107, 107, 0.12);
-  --danger-line: rgba(255, 107, 107, 0.45);
-  --preview-bg: #000000;
-  --radius: 12px;
-  --radius-lg: 18px;
-  --shadow: 0 24px 80px rgba(0, 0, 0, 0.45);
-  --header-h: 64px;
+
+  /* They mean something, and are never decoration. */
+  --danger: #ff8a8a;
+  --danger-soft: #2a1719;
+  --danger-high: #43201f;
+  --danger-line: #ff6b6b73;
+  --warning: #f2c078;
+  --success: #8ee7a1;
+
+  /* Over pictures. */
+  --veil: #0a0a0bd1;
+  --scrim: #000000a6;
+  --mark-soft: #f5f3ef1f;
+  --mark: #d4cfc74d;
+  --mark-strong: #d4cfc780;
+  --part-rest: #3a3835;
+  --part-chosen: #57534d;
+
+  --radius-sm: 6px;
+  --radius: 8px;
+  --radius-lg: 12px;
+  --shadow: 0 16px 48px #00000080;
+
+  --size-xs: 12px;
+  --size-sm: 13px;
+  --size-md: 14px;
+  --size-lg: 16px;
+  --size-xl: 22px;
+
+  /* Buttons, fields and lists are as tall as each other. */
+  --control-h: 36px;
+  --control-h-sm: 30px;
+
+  --fast: 120ms;
+  --move: 200ms;
+  --out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --spring: cubic-bezier(0.2, 0.9, 0.3, 1.15);
+
+  --header-h: 52px;
+  --panel-w: 340px;
   /* The room that the errors take, see NoticeBar. */
   --notice-h: 0px;
   --window-h: calc(100vh - var(--notice-h));
-  font-family:
-    -apple-system,
-    BlinkMacSystemFont,
-    "SF Pro Text",
-    "Segoe UI",
+
+  --font:
+    "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, "SF Pro Text",
     sans-serif;
+  --font-mono: Consolas, "SF Mono", Menlo, monospace;
+}
+
+@media (max-width: 1100px) {
+  :root {
+    --panel-w: 300px;
+  }
 }
 
 * {
@@ -42,16 +88,27 @@ html,
 body {
   margin: 0;
   height: 100%;
-  overflow: hidden;
+  overflow: clip;
   background: var(--bg);
   color: var(--text);
 }
 
 body {
-  background:
-    radial-gradient(ellipse 120% 80% at 50% -30%, rgba(90, 88, 120, 0.18), transparent 55%),
-    radial-gradient(circle at 100% 100%, rgba(40, 38, 52, 0.35), transparent 40%),
-    var(--bg);
+  font: var(--size-md) / 1.45 var(--font);
+}
+
+h1,
+h2,
+h3 {
+  min-width: 0;
+  overflow-wrap: break-word;
+  text-wrap: balance;
+  font-weight: 600;
+}
+
+code,
+pre {
+  font-family: var(--font-mono);
 }
 
 button,
@@ -79,13 +136,14 @@ button {
   *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
+    animation-delay: 0s !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
 }
 
 button:disabled {
-  opacity: 0.35;
+  color: var(--muted);
   cursor: not-allowed;
 }
 
@@ -93,55 +151,45 @@ button:disabled {
    Native selects, number fields and sliders render as light Windows widgets
    on a dark surface, so every control gets the app's own treatment. */
 
-select,
-textarea,
 input[type="text"],
 input[type="number"],
 input[type="search"] {
   width: 100%;
-  padding: 0.5rem 0.7rem;
-  border-radius: 10px;
-  border: 1px solid var(--border-strong);
-  background: var(--surface);
+  height: var(--control-h);
+  padding: 0 12px;
+  border-radius: var(--radius);
+  border: 1px solid var(--control-line);
+  background: var(--bg);
   color: var(--text);
-  font-size: 0.9rem;
-  transition: border-color 0.15s ease, background 0.15s ease;
+  font-size: var(--size-md);
+  transition: border-color var(--fast), background-color var(--fast);
 }
 
-select:hover,
-textarea:hover,
+input:placeholder-shown {
+  text-overflow: ellipsis;
+}
+
+input::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+
 input[type="text"]:hover,
 input[type="number"]:hover,
 input[type="search"]:hover {
-  background: var(--surface-hover);
+  border-color: var(--accent);
 }
 
-select:focus-visible,
-textarea:focus-visible,
 input[type="text"]:focus-visible,
 input[type="number"]:focus-visible,
 input[type="search"]:focus-visible {
-  outline-offset: 0;
-  border-color: transparent;
-  background: var(--surface-hover);
+  outline-offset: -1px;
 }
 
-select {
-  appearance: none;
-  padding-right: 2rem;
-  /* Chevron drawn inline so no asset request is needed. */
-  background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%),
-    linear-gradient(135deg, var(--muted) 50%, transparent 50%);
-  background-position: calc(100% - 18px) calc(50% + 2px), calc(100% - 13px) calc(50% + 2px);
-  background-size: 5px 5px, 5px 5px;
-  background-repeat: no-repeat;
-  cursor: pointer;
-}
-
-/* The popup list is drawn by the OS: keep it readable in dark mode. */
-select option {
-  background: var(--bg-elevated);
-  color: var(--text);
+input:disabled {
+  border-color: var(--border-strong);
+  color: var(--muted);
+  cursor: not-allowed;
 }
 
 input[type="checkbox"],
@@ -153,30 +201,41 @@ input[type="radio"] {
   flex: none;
 }
 
-input[type="range"]:not(.trim-handle) {
+input[type="range"]:where(:not(.trim-handle)) {
   appearance: none;
   width: 100%;
-  height: 22px;
+  height: 24px;
+  margin: 0;
   background: transparent;
   cursor: pointer;
 }
 
-input[type="range"]:not(.trim-handle)::-webkit-slider-runnable-track {
+input[type="range"]:where(:not(.trim-handle))::-webkit-slider-runnable-track {
   height: 4px;
-  border-radius: 999px;
+  border-radius: 2px;
   background: var(--border-strong);
 }
 
-input[type="range"]:not(.trim-handle)::-webkit-slider-thumb {
+input[type="range"]:where(:not(.trim-handle))::-webkit-slider-thumb {
   appearance: none;
-  width: 14px;
-  height: 14px;
-  margin-top: -5px;
+  width: 16px;
+  height: 16px;
+  margin-top: -6px;
   border-radius: 50%;
   border: 0;
   background: var(--accent);
+  transition: transform var(--fast);
+}
+
+input[type="range"]:not(.trim-handle, :disabled):is(:hover, :active)::-webkit-slider-thumb {
+  transform: scale(1.15);
+  background: var(--accent-strong);
 }
 
 input[type="range"]:disabled {
-  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+input[type="range"]:disabled::-webkit-slider-thumb {
+  background: var(--border-strong);
 }

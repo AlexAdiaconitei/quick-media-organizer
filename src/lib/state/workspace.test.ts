@@ -171,3 +171,44 @@ describe("opening a folder while the app starts", () => {
     expect(app.workspace.data.folder_path).toBeTruthy();
   });
 });
+
+describe("where the next file comes from", () => {
+  const act = async (run: () => unknown) => {
+    void run();
+    await settle();
+    backend.pending.pop()?.answer({
+      success: true,
+      message_key: "action.renamed",
+      message_args: {},
+      undo_history_trimmed: false,
+      notes: [],
+      state: at(10),
+    });
+    await settle();
+    backend.pending.length = 0;
+  };
+
+  it("undoing brings each file back from the side it left by", async () => {
+    const { workspace } = app;
+    workspace.renameValue = "goal";
+    await act(() => workspace.save());
+    expect(workspace.arrival.from).toBe("next");
+    await act(() => workspace.trash());
+
+    await act(() => workspace.undo());
+    expect(workspace.arrival.from).toBe("below");
+    await act(() => workspace.undo());
+    expect(workspace.arrival.from).toBe("above");
+    // What was done before opening it is not known.
+    await act(() => workspace.undo());
+    expect(workspace.arrival.from).toBeNull();
+  });
+
+  it("notices when there is nothing before the first one", () => {
+    app.workspace.data = at(0);
+    void app.workspace.skip(1);
+    expect(app.workspace.arrival).toEqual({ from: "next", pulls: 0 });
+    void app.workspace.skip(-1);
+    expect(app.workspace.arrival).toEqual({ from: "back", pulls: 1 });
+  });
+});
