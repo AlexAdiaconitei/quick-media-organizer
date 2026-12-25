@@ -6,6 +6,7 @@ import { basename, join } from "node:path";
 import { chromium, test as base } from "playwright/test";
 
 import { makeFixtures } from "../scripts/make-fixtures.mjs";
+import { expectGoodLooks } from "./look.mjs";
 
 const STARTUP_MS = 30_000;
 const PORT_FILE = join("EBWebView", "DevToolsActivePort");
@@ -142,20 +143,23 @@ export class App {
   }
 
   /**
-   * Pictures for a person to look at, at both reference sizes. Only when
-   * QMO_E2E_SCREENSHOTS names a folder.
+   * Checks that everything fits and axe, at both reference sizes, and leaves
+   * the pictures for a person to look at. Only when QMO_E2E_SCREENSHOTS names a
+   * folder, or in the tests that are about it.
    *
    * @param {string} name
    * @param {() => Promise<unknown>} [prepare] runs at each size, for what a
    * change of size closes.
+   * @param {boolean} [always]
    */
-  async capture(name, prepare) {
+  async capture(name, prepare, always = false) {
     const dir = process.env.QMO_E2E_SCREENSHOTS;
-    if (!dir) return;
+    if (!dir && !always) return;
     for (const [width, height] of [[900, 600], [1320, 900]]) {
       await this.page.setViewportSize({ width, height });
       await prepare?.();
-      await this.page.screenshot({ path: join(dir, `${name}-${width}.png`) });
+      if (dir) await this.page.screenshot({ path: join(dir, `${name}-${width}.png`) });
+      await expectGoodLooks(this.page, `${name}-${width}`);
     }
   }
 

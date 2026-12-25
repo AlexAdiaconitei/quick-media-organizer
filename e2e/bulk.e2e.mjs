@@ -268,10 +268,12 @@ test("everything can be done with the keyboard alone", async ({ workDir, launch 
   await keyboard.press("Escape");
   expect(await contents(album)).toEqual(before);
 
-  // The selection goes to the batch panel.
+  // The selection goes to the batch, and is still there on the way back.
   await keyboard.press("Control+b");
-  await page.locator(".batch-steps button").first().click();
-  await expect(page.locator(".batch-card .media-tile.selected")).toHaveCount(5);
+  await expect(page.locator(".batch-view .media-tile.selected")).toHaveCount(5);
+  await expect(grid(app)).toBeFocused();
+  await keyboard.press("Escape");
+  await expect(page.locator(".grid-view .media-grid")).toBeFocused();
 });
 
 test("the keys of the favorites move the file under review, but never while typing", async ({

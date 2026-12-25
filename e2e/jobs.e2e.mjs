@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { expect } from "playwright/test";
 
-import { test } from "./app.mjs";
+import { invoke, test } from "./app.mjs";
 
 const run = promisify(execFile);
 
@@ -21,31 +21,27 @@ const TEXT = {
     inUse: "A job is using “a.mp4”",
     optimizeTab: "Optimize",
     optimize: "Optimize now",
-    background: "Run in background",
-    close: "Close",
+    over: "Jobs: all done",
+    again: "Try again with a.mp4",
     cancel: "Cancel a.mp4",
-    waiting: "Waiting for the job before it",
-    batch: "Batch optimize",
     away: "Disk not available",
-    retry: "Try again",
+    retry: "Try again with 2 files",
     stillAway: "is still not available",
-    homeWaits: "is waiting for its disk",
-    left: / · \d+% · .*× speed · .* left/,
+    waits: "Jobs: waiting for a disk",
+    left: / · .*× speed · .* left/,
   },
   es: {
     inUse: "Un trabajo está usando «a.mp4»",
     optimizeTab: "Optimizar",
     optimize: "Optimizar ahora",
-    background: "Seguir en segundo plano",
-    close: "Cerrar",
+    over: "Trabajos: todo listo",
+    again: "Reintentar a.mp4",
     cancel: "Cancelar a.mp4",
-    waiting: "Esperando a que termine el trabajo anterior",
-    batch: "Optimizar en lote",
     away: "Disco no disponible",
-    retry: "Reintentar",
+    retry: "Reintentar 2 archivos",
     stillAway: "sigue sin estar disponible",
-    homeWaits: "está esperando a su disco",
-    left: / · \d+% · velocidad .*× · quedan /,
+    waits: "Trabajos: esperando a un disco",
+    left: / · velocidad .*× · quedan /,
   },
 };
 
@@ -69,19 +65,8 @@ async function makeAlbum(folder) {
   }
 }
 
-/**
- * Set QMO_SHOTS to a folder to keep them.
- *
- * @param {import("playwright/test").Page} page @param {string} name
- */
-async function takePictures(page, name) {
-  if (!process.env.QMO_SHOTS) return;
-  await mkdir(process.env.QMO_SHOTS, { recursive: true });
-  for (const [width, height] of [[900, 600], [1320, 900]]) {
-    await page.setViewportSize({ width, height });
-    await page.screenshot({ path: join(process.env.QMO_SHOTS, `${name}-${width}.png`) });
-  }
-}
+const jobs = (/** @type {import("./app.mjs").App} */ app) => app.page.locator(".jobs-panel .job-item");
+const jobsButton = (/** @type {import("./app.mjs").App} */ app) => app.page.locator(".jobs-button");
 
 for (const [locale, text] of Object.entries(TEXT)) {
   test(`organizes while jobs wait in a queue (${locale})`, async ({ workDir, launch }) => {
@@ -89,19 +74,13 @@ for (const [locale, text] of Object.entries(TEXT)) {
     await makeAlbum(album);
     const app = await launch("data", { settings: { locale, first_run_completed: true } });
     const { page } = app;
-    /** @param {string} command @param {object} args */
-    const invoke = (command, args) =>
-      page.evaluate(
-        ([command, args]) => /** @type {any} */ (window).__TAURI_INTERNALS__.invoke(command, args),
-        /** @type {const} */ ([command, args]),
-      );
-    const picture = (/** @type {string} */ name) => takePictures(page, `${name}-${locale}`);
+    const picture = (/** @type {string} */ name) => app.capture(`${name}-${locale}`);
     const button = (/** @type {string} */ name) => page.getByRole("button", { name, exact: true });
     await app.openFolder(album);
     await expect(page.locator(".preview-panel video")).toBeVisible();
 
-    await invoke("start_batch_job", { paths: [join(album, "a.mp4")], settings: SLOW });
-    await invoke("start_cut_job", {
+    await invoke(app, "start_batch_job", { paths: [join(album, "a.mp4")], settings: SLOW });
+    await invoke(app, "start_cut_job", {
       request: {
         source: join(album, "b.mp4"),
         keep: [{ start_ms: 5000, end_ms: 15000 }],
@@ -126,10 +105,12 @@ for (const [locale, text] of Object.entries(TEXT)) {
     // Another one, from the panel.
     await page.getByRole("tab", { name: text.optimizeTab }).click();
     await button(text.optimize).click();
-    await expect(page.locator(".job-queue li")).toHaveCount(3);
-    await expect(page.getByText(text.waiting)).toBeVisible();
+    // The review goes on, and the list is one click away.
+    await expect(page.locator("img.preview-media")).toBeVisible();
+    await jobsButton(app).click();
+    await expect(jobs(app)).toHaveCount(3);
     await picture("queued");
-    await page.locator(".job-queue .job").first().click();
+    await jobs(app).first().locator(".job").click();
     await expect(page.locator(".batch-pace")).toHaveText(text.left, { timeout: 60_000 });
     await picture("running");
 
@@ -137,12 +118,19 @@ for (const [locale, text] of Object.entries(TEXT)) {
     await button(text.cancel).click();
     await expect.poll(() => readdir(album)).toContain("b_cut.mp4");
     await expect.poll(() => readdir(join(album, "_optimized"))).toEqual(["d.jpg"]);
-    await expect(page.locator(".job-queue")).toBeHidden();
+    await expect(jobsButton(app)).toHaveAccessibleName(text.over);
     await picture("cancelled");
-    await page.locator(".batch-actions").getByRole("button", { name: text.close }).click();
+    // What was cancelled can be asked for again.
+    await button(text.again).click();
+    await expect(jobs(app)).toHaveCount(3);
+    await button(text.cancel).click();
+    await expect(jobsButton(app)).toHaveAccessibleName(text.over);
+    await page.keyboard.press("Escape");
+    await expect(page.locator(".jobs-panel")).toHaveCount(0);
+    await expect(jobsButton(app)).toBeFocused();
 
     // The new video is in the queue, and the photo is still the one on screen.
-    const state = await invoke("get_state", {});
+    const state = await invoke(app, "get_state");
     expect([state.item.file_name, state.total]).toEqual(["d.jpg", 5]);
     expect((await readdir(album)).filter((name) => name.startsWith(".trim-tmp"))).toEqual([]);
   });
@@ -196,17 +184,18 @@ for (const [locale, text] of Object.entries(TEXT)) {
     const away = join(workDir, "away");
     await expect(() => rename(album, away)).toPass();
     // With the settings that the first run left, not those of the fixture.
-    const { page } = await launch("data", { settings: undefined });
-    await expect(page.locator(".home .job")).toContainText(text.homeWaits);
-    await takePictures(page, `disk-away-home-${locale}`);
-    await page.getByRole("button", { name: text.batch }).first().click();
-    await expect(page.locator(".batch-pace")).toHaveText(text.away);
-    await expect(page.locator(".batch-progress .option-hint")).toContainText(album);
-    await takePictures(page, `disk-away-${locale}`);
+    const app = await launch("data", { settings: undefined });
+    const { page } = app;
+    await expect(jobsButton(app)).toHaveAccessibleName(text.waits);
+    await app.capture(`disk-away-home-${locale}`);
+    await jobsButton(app).click();
+    await expect(page.locator(".job-state")).toHaveText(text.away);
+    await expect(page.locator(".job-details")).toContainText(album);
+    await app.capture(`disk-away-${locale}`);
     const retry = page.getByRole("button", { name: text.retry, exact: true });
     await retry.click();
     await expect(page.getByText(text.stillAway)).toBeVisible();
-    await takePictures(page, `disk-still-away-${locale}`);
+    await app.capture(`disk-still-away-${locale}`);
 
     await rename(away, album);
     await retry.click();
@@ -230,7 +219,6 @@ for (const locale of /** @type {const} */ (["en", "es"])) {
     // The batch takes the files that are open when it opens.
     await expect(page.locator("#rename-input")).toBeVisible();
     await page.keyboard.press("Control+b");
-    await page.getByRole("button", { name: locale === "en" ? "Next" : "Siguiente", exact: true }).click();
     await page.getByText(locale === "en" ? "Replace the original files" : "Reemplazar los archivos originales").click();
     const dialog = page.getByRole("alertdialog");
     for (const folder of folders) await expect(dialog).toContainText(join(folder, ".quick-media-organizer"));

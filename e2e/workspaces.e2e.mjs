@@ -71,7 +71,7 @@ test("a folder that is gone and a damaged file are explained in the user's langu
     const settings = { locale, first_run_completed: true };
     const app = await launch("data", { settings });
     const toast = app.page.locator(".toast.error");
-    await expect(toast).toContainText(damaged);
+    await expect(toast.filter({ hasText: damaged })).toBeVisible();
     for (const [width, height] of [
       [900, 600],
       [1320, 900],
@@ -80,14 +80,14 @@ test("a folder that is gone and a damaged file are explained in the user's langu
       await capture(app, `damaged-${locale}-${width}`);
     }
     await app.openFolder(join(workDir, "missing"));
-    await expect(toast).toContainText(unavailable);
+    await expect(toast.filter({ hasText: unavailable })).toBeVisible();
     for (const [width, height] of [
       [900, 600],
       [1320, 900],
     ]) {
       await app.page.setViewportSize({ width, height });
       await app.openFolder(join(workDir, "missing"));
-      await expect(toast).toContainText(unavailable);
+      await expect(toast.filter({ hasText: unavailable })).toBeVisible();
       await capture(app, `unavailable-${locale}-${width}`);
     }
     await app.close();
@@ -136,7 +136,7 @@ test("undo does not replace a photo that took the place of the deleted one", asy
     await invoke(app, "trash_current");
     await rm(join(album, "_deleted"), { recursive: true });
     await app.page.keyboard.press("Control+z");
-    await expect(toast).toContainText(gone);
+    await expect(toast.filter({ hasText: gone })).toBeVisible();
     await capture(app, `undo-gone-${locale}`);
     await app.page.keyboard.press("Control+z");
     await expect.poll(async () => (await invoke(app, "get_state")).stats.renamed).toBe(0);
