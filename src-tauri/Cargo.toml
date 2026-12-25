@@ -35,7 +35,12 @@ img-parts = "0.4.0"
 [target.'cfg(windows)'.dependencies]
 winapi-util = "0.1"
 # A move that refuses to replace a file, and the free space of a disk.
-windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem"] }
+windows-sys = { version = "0.61", features = [
+  "Win32_Security",
+  "Win32_Storage_FileSystem",
+  "Win32_System_JobObjects",
+  "Win32_System_Threading",
+] }
 
 # Updating is desktop-only; mobile stores handle their own updates.
 [target.'cfg(any(target_os = "macos", windows, target_os = "linux"))'.dependencies]

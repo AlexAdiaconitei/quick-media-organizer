@@ -58,15 +58,17 @@ pub struct VideoPreviewInfo {
     pub poster_path: Option<String>,
     #[serde(rename = "mode")]
     pub preview_mode: VideoPreviewMode,
-    pub hint: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum VideoPreviewMode {
+    /// The file itself.
     Native,
+    /// The same video in another container.
     Proxy,
-    Unavailable,
+    /// Re-encoded at 540p.
+    Light,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -151,6 +153,12 @@ pub struct AppSettings {
     pub show_metadata: bool,
     #[serde(default)]
     pub video_with_sound: bool,
+    /// Room for the copies made to preview videos.
+    #[serde(
+        default = "default_preview_cache_gb",
+        deserialize_with = "lenient_preview_cache_gb"
+    )]
+    pub preview_cache_gb: u32,
     #[serde(default)]
     pub last_folder_path: Option<String>,
     #[serde(default, deserialize_with = "lenient")]
@@ -165,6 +173,17 @@ fn current_schema_version() -> u32 {
 
 fn default_show_metadata() -> bool {
     true
+}
+
+fn default_preview_cache_gb() -> u32 {
+    crate::preview::DEFAULT_CACHE_GB
+}
+
+fn lenient_preview_cache_gb<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<u32, D::Error> {
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(u32::deserialize(value).unwrap_or_else(|_| default_preview_cache_gb()))
 }
 
 fn default_locale() -> String {
@@ -193,6 +212,7 @@ impl Default for AppSettings {
             layout_mode: LayoutMode::default(),
             show_metadata: true,
             video_with_sound: false,
+            preview_cache_gb: default_preview_cache_gb(),
             last_folder_path: None,
             batch_presets: Vec::new(),
             last_batch_settings: None,

@@ -8,10 +8,12 @@ mod app_paths;
 mod armed_folder_tests;
 mod batch;
 mod capabilities;
+mod child;
 mod commands;
 mod cut;
 #[cfg(test)]
 mod data_loss_tests;
+mod encoder_gate;
 mod error_log;
 mod fs_util;
 mod instance;
@@ -21,6 +23,8 @@ mod media;
 mod metadata;
 mod models;
 mod path_util;
+mod preview;
+mod readers;
 mod rename;
 mod shutdown;
 mod state;
@@ -32,7 +36,6 @@ mod video;
 mod workspace_tests;
 mod workspaces;
 
-use app_paths::CacheDir;
 use batch::desktop::JobGate;
 use batch::{BatchRunner, SharedBatchState};
 use capabilities::{CapabilityStore, InstalledFfmpeg};
@@ -79,6 +82,12 @@ macro_rules! command_handler {
             $crate::commands::organize::toggle_favorite_folder,
             // Video
             $crate::commands::video::resolve_video_preview,
+            $crate::commands::video::fall_back_video_preview,
+            $crate::commands::video::focus_video_preview,
+            $crate::commands::video::cancel_video_preview,
+            $crate::commands::video::close_video_preview,
+            $crate::commands::video::request_filmstrip,
+            $crate::commands::video::get_waveform,
             $crate::commands::video::diagnose_media_file,
             $crate::commands::video::trim_current_video,
             $crate::commands::video::probe_video_duration,
@@ -103,6 +112,7 @@ macro_rules! command_handler {
             $crate::commands::settings::complete_first_run,
             $crate::commands::settings::set_locale,
             $crate::commands::settings::set_ui_preferences,
+            $crate::commands::settings::set_preview_cache_limit,
             // System
             $crate::commands::system::check_ffmpeg,
             $crate::commands::system::report_error,
@@ -134,8 +144,12 @@ fn manage_state<R: Runtime>(
         let _ = window.emit(STORAGE_NOTICE_EVENT, notice);
     });
     app.manage(Arc::clone(&state.storage));
+    app.manage(preview::desktop::connect(
+        app,
+        &cache_dir,
+        state.app_settings.preview_cache_gb,
+    ));
     app.manage(SharedState::new(state));
-    app.manage(CacheDir(cache_dir));
     app.manage(Closing::default());
     app.manage(StateQueue::default());
     app.manage(SharedBatchState::new(BatchRunner::new()));
@@ -206,6 +220,7 @@ pub fn run() {
         .run(|app, event| {
             // Ways out that never ask the window, like Cmd+Q or a restart.
             if let RunEvent::Exit = event {
+                app.state::<preview::VideoPreviews>().close_all();
                 let _ = app.state::<Arc<Storage>>().flush();
             }
         });

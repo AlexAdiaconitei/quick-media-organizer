@@ -17,7 +17,7 @@ use std::time::Duration;
 use tauri::ipc::{CallbackFn, InvokeBody, InvokeResponse, InvokeResponseBody};
 use tauri::test::{mock_builder, mock_context, noop_assets, MockRuntime, INVOKE_KEY};
 use tauri::webview::InvokeRequest;
-use tauri::{App, Manager, WebviewWindow, WebviewWindowBuilder};
+use tauri::{App, Listener, Manager, WebviewWindow, WebviewWindowBuilder};
 
 /// Generous: it only decides how long a broken build takes to fail.
 const ANSWER_TIMEOUT: Duration = Duration::from_secs(30);
@@ -176,7 +176,20 @@ fn commands_that_touch_disk_or_spawn_processes_leave_the_main_thread() {
         ("dismiss_session_complete", json!({})),
         ("restart_queue", json!({})),
         ("check_ffmpeg", json!({})),
-        ("resolve_video_preview", json!({ "path": missing })),
+        (
+            "resolve_video_preview",
+            json!({ "id": "a", "path": missing }),
+        ),
+        (
+            "fall_back_video_preview",
+            json!({ "id": "a", "failed": "native", "hevc": false }),
+        ),
+        ("focus_video_preview", json!({ "id": "a", "seconds": 1.0 })),
+        ("cancel_video_preview", json!({ "id": "a" })),
+        ("request_filmstrip", json!({ "id": "a" })),
+        ("get_waveform", json!({ "id": "a" })),
+        ("close_video_preview", json!({ "id": "a" })),
+        ("set_preview_cache_limit", json!({ "gigabytes": 10 })),
         ("diagnose_media_file", json!({ "path": missing })),
         (
             "trim_current_video",
@@ -352,10 +365,22 @@ fn previews_are_built_in_the_cache_folder() {
         return;
     }
 
-    let answer = app.call("resolve_video_preview", json!({ "path": clip }));
-    let preview = answer.result.unwrap();
-    assert_eq!(preview["mode"], "proxy");
-    let built = Path::new(preview["playback_path"].as_str().unwrap());
+    let (sender, updates) = channel();
+    app.app.listen_any("video-preview", move |event| {
+        let _ = sender.send(serde_json::from_str::<Value>(event.payload()).unwrap());
+    });
+    let answer = app.call("resolve_video_preview", json!({ "id": "a", "path": clip }));
+    assert_eq!(answer.result.unwrap()["mode"], "native");
+    let failed = json!({ "id": "a", "failed": "native", "hevc": false });
+    app.call("fall_back_video_preview", failed).result.unwrap();
+    let copied = loop {
+        let update = updates.recv_timeout(ANSWER_TIMEOUT).unwrap();
+        assert_eq!(update["id"], "a");
+        if update["state"] == "copied" {
+            break update;
+        }
+    };
+    let built = Path::new(copied["path"].as_str().unwrap());
     assert!(built.starts_with(data.join("cache").join("previews")));
     assert!(built.is_file());
 }

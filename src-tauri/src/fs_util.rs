@@ -77,6 +77,8 @@ fn with_write_access(path: &Path, act: impl Fn(&Path) -> io::Result<()>) -> io::
 /// Moves a file with its timestamps. Never replaces another one: if `to` is
 /// taken the error is `AlreadyExists` and nothing changes.
 pub fn move_file_preserve(from: &Path, to: &Path) -> io::Result<()> {
+    // Also while it is copied to another disk and deleted from this one.
+    let _hold = crate::readers::hold(from);
     if let Some(parent) = to.parent() {
         fs::create_dir_all(parent)?;
     }
@@ -111,6 +113,13 @@ fn move_to_another_disk(from: &Path, to: &Path) -> io::Result<()> {
 /// in a single step.
 #[cfg(windows)]
 pub fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
+    // Windows does not rename what ffmpeg is reading for a preview.
+    let _hold = crate::readers::hold(from);
+    rename_on_windows(from, to)
+}
+
+#[cfg(windows)]
+fn rename_on_windows(from: &Path, to: &Path) -> io::Result<()> {
     use windows_sys::Win32::Storage::FileSystem::MoveFileExW;
 
     let (from, to) = (wide_path(from)?, wide_path(to)?);

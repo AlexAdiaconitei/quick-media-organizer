@@ -1,20 +1,17 @@
-use std::collections::hash_map::{DefaultHasher, HashMap};
 use std::fs;
-use std::hash::{Hash, Hasher};
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{mpsc, Arc, Mutex, PoisonError};
+use std::sync::{mpsc, Mutex};
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use crate::batch::video_backend::{detect_video_backends, VideoEncodeAttempt};
 use crate::batch::FfmpegCapabilities;
 use crate::capabilities::{Detection, FfmpegIdentity};
-use crate::models::{VideoPreviewInfo, VideoPreviewMode};
+use crate::child::end_with_app;
+use crate::encoder_gate::ENCODERS;
 use crate::path_util::shorten_stem;
-
-const WEB_NATIVE_EXTENSIONS: &[&str] = &["mp4", "mov", "m4v", "webm"];
 
 pub struct EncodeRequest<'a> {
     pub input: &'a Path,
@@ -36,6 +33,10 @@ impl FfmpegTools {
         let ffmpeg = find_binary("ffmpeg")?;
         let ffprobe = find_binary("ffprobe")?;
         Ok(Self { ffmpeg, ffprobe })
+    }
+
+    pub fn ffmpeg_path(&self) -> &Path {
+        &self.ffmpeg
     }
 
     pub fn probe_duration(&self, path: &Path) -> Result<f64, String> {
@@ -103,6 +104,7 @@ impl FfmpegTools {
             .stderr(Stdio::piped())
             .spawn()
             .map_err(|error| format!("Failed to run ffmpeg: {error}"))?;
+        end_with_app(&child);
         // Drained on its own thread: a full pipe would stop ffmpeg.
         let stderr = child.stderr.take();
         let errors = std::thread::spawn(move || {
@@ -136,62 +138,6 @@ impl FfmpegTools {
         }
     }
 
-    pub fn remux_for_web_preview(&self, input: &Path, output: &Path) -> Result<(), String> {
-        if let Some(parent) = output.parent() {
-            fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-        }
-
-        let output_cmd = no_window_command(&self.ffmpeg)
-            .arg("-y")
-            .arg("-i")
-            .arg(input)
-            .arg("-c")
-            .arg("copy")
-            .arg("-movflags")
-            .arg("+faststart")
-            .arg(output)
-            .output()
-            .map_err(|e| format!("Failed to run ffmpeg: {e}"))?;
-
-        if output_cmd.status.success() {
-            return Ok(());
-        }
-
-        Err(format!(
-            "ffmpeg remux failed: {}",
-            String::from_utf8_lossy(&output_cmd.stderr)
-        ))
-    }
-
-    pub fn capture_poster_frame(&self, input: &Path, output: &Path) -> Result<(), String> {
-        if let Some(parent) = output.parent() {
-            fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-        }
-
-        let output_cmd = no_window_command(&self.ffmpeg)
-            .arg("-y")
-            .arg("-ss")
-            .arg("0.5")
-            .arg("-i")
-            .arg(input)
-            .arg("-frames:v")
-            .arg("1")
-            .arg("-q:v")
-            .arg("3")
-            .arg(output)
-            .output()
-            .map_err(|e| format!("Failed to run ffmpeg: {e}"))?;
-
-        if output_cmd.status.success() {
-            return Ok(());
-        }
-
-        Err(format!(
-            "ffmpeg poster failed: {}",
-            String::from_utf8_lossy(&output_cmd.stderr)
-        ))
-    }
-
     /// Runs ffmpeg to completion, streaming progress from `-progress pipe:1`.
     ///
     /// `flags` are the arguments between input and output (see
@@ -202,6 +148,9 @@ impl FfmpegTools {
         if let Some(parent) = request.output.parent() {
             fs::create_dir_all(parent).map_err(|e| e.to_string())?;
         }
+
+        // Previews leave the encoder to the user's jobs.
+        let _turn = ENCODERS.job(uses_hardware(request.output_flags));
 
         let mut command = no_window_command(&self.ffmpeg);
         command
@@ -223,6 +172,7 @@ impl FfmpegTools {
         let mut child = command
             .spawn()
             .map_err(|e| format!("Failed to run ffmpeg: {e}"))?;
+        end_with_app(&child);
 
         // ffmpeg writes diagnostics to stderr; drain it on its own thread so a
         // full pipe buffer cannot deadlock the progress reader.
@@ -496,6 +446,14 @@ fn is_frame_size_failure(error: &str) -> bool {
     .any(|needle| lower.contains(needle))
 }
 
+/// Whether these flags encode on the GPU: `-c:v h264_nvenc` and the like.
+fn uses_hardware(output_flags: &[String]) -> bool {
+    const SUFFIXES: [&str; 5] = ["_nvenc", "_qsv", "_amf", "_videotoolbox", "_vaapi"];
+    output_flags
+        .iter()
+        .any(|flag| SUFFIXES.iter().any(|suffix| flag.ends_with(suffix)))
+}
+
 /// Error message used when a job was cancelled rather than failing.
 pub const CANCELLED: &str = "__cancelled__";
 
@@ -722,174 +680,6 @@ pub fn backup_file_name(video_path: &Path) -> String {
     format!("{stem}{end}")
 }
 
-pub fn resolve_video_preview(source: &Path, cache_dir: &Path) -> VideoPreviewInfo {
-    let source_string = source.to_string_lossy().to_string();
-    let extension = source
-        .extension()
-        .and_then(|ext| ext.to_str())
-        .unwrap_or_default()
-        .to_ascii_lowercase();
-
-    if WEB_NATIVE_EXTENSIONS.contains(&extension.as_str()) {
-        return VideoPreviewInfo {
-            playback_path: source_string,
-            poster_path: None,
-            preview_mode: VideoPreviewMode::Native,
-            hint: None,
-        };
-    }
-
-    let cache_key = preview_cache_key(source);
-    // Two requests for one video share the work, and neither sees half a file.
-    let building = preview_lock(&cache_key);
-    let _building = building.lock().unwrap_or_else(PoisonError::into_inner);
-    let proxy_path = cache_dir.join(format!("{cache_key}.mp4"));
-    let poster_path = cache_dir.join(format!("{cache_key}.jpg"));
-
-    if proxy_path.is_file() {
-        // Touched on use so eviction drops the least recently *used* proxy,
-        // not merely the oldest one built.
-        let _ = filetime::set_file_mtime(&proxy_path, filetime::FileTime::now());
-        return VideoPreviewInfo {
-            playback_path: proxy_path.to_string_lossy().to_string(),
-            poster_path: poster_path
-                .is_file()
-                .then(|| poster_path.to_string_lossy().to_string()),
-            preview_mode: VideoPreviewMode::Proxy,
-            hint: None,
-        };
-    }
-
-    let Ok(tools) = FfmpegTools::locate() else {
-        return VideoPreviewInfo {
-            playback_path: source_string,
-            poster_path: None,
-            preview_mode: VideoPreviewMode::Unavailable,
-            hint: None,
-        };
-    };
-
-    if build_preview_proxy(&tools, source, &proxy_path).is_ok() {
-        let _ = tools.capture_poster_frame(source, &poster_path);
-        prune_preview_cache(cache_dir, PREVIEW_CACHE_MAX_BYTES);
-        return VideoPreviewInfo {
-            playback_path: proxy_path.to_string_lossy().to_string(),
-            poster_path: poster_path
-                .is_file()
-                .then(|| poster_path.to_string_lossy().to_string()),
-            preview_mode: VideoPreviewMode::Proxy,
-            hint: None,
-        };
-    }
-
-    let poster = maybe_poster(&tools, source, &poster_path);
-    VideoPreviewInfo {
-        playback_path: source_string,
-        poster_path: poster,
-        preview_mode: VideoPreviewMode::Unavailable,
-        hint: None,
-    }
-}
-
-/// The proxy's name means "finished": an interrupted remux must not leave a
-/// truncated file that later looks like a good one.
-fn build_preview_proxy(
-    tools: &FfmpegTools,
-    source: &Path,
-    proxy_path: &Path,
-) -> Result<(), String> {
-    let partial = proxy_path.with_extension("part.mp4");
-    let built = tools
-        .remux_for_web_preview(source, &partial)
-        .and_then(|()| fs::rename(&partial, proxy_path).map_err(|error| error.to_string()));
-    if built.is_err() {
-        let _ = fs::remove_file(&partial);
-    }
-    built
-}
-
-/// One lock per cached preview.
-fn preview_lock(cache_key: &str) -> Arc<Mutex<()>> {
-    static LOCKS: Mutex<Option<HashMap<String, Arc<Mutex<()>>>>> = Mutex::new(None);
-    let mut guard = LOCKS.lock().unwrap_or_else(PoisonError::into_inner);
-    let locks = guard.get_or_insert_with(HashMap::new);
-    locks.retain(|_, lock| Arc::strong_count(lock) > 1);
-    Arc::clone(locks.entry(cache_key.to_string()).or_default())
-}
-
-/// Proxies are disposable — rebuilding one costs a single remux — so the cache
-/// is capped and the least recently used files are dropped. Without this it
-/// grows by one copy of every non-MP4 video the user ever looked at.
-const PREVIEW_CACHE_MAX_BYTES: u64 = 1_500_000_000;
-
-fn prune_preview_cache(cache_dir: &Path, max_bytes: u64) {
-    let Ok(entries) = fs::read_dir(cache_dir) else {
-        return;
-    };
-
-    let mut files: Vec<(std::time::SystemTime, u64, PathBuf)> = entries
-        .filter_map(Result::ok)
-        .filter_map(|entry| {
-            let meta = entry.metadata().ok()?;
-            // Another preview may still be writing its partial file.
-            let is_partial = entry.path().to_string_lossy().ends_with(".part.mp4");
-            if !meta.is_file() || (is_partial && modified_recently(&meta)) {
-                return None;
-            }
-            Some((
-                meta.modified().unwrap_or(UNIX_EPOCH),
-                meta.len(),
-                entry.path(),
-            ))
-        })
-        .collect();
-
-    let mut total: u64 = files.iter().map(|(_, len, _)| *len).sum();
-    if total <= max_bytes {
-        return;
-    }
-
-    files.sort_by_key(|(modified, _, _)| *modified);
-    for (_, len, path) in files {
-        if total <= max_bytes {
-            break;
-        }
-        if fs::remove_file(&path).is_ok() {
-            total = total.saturating_sub(len);
-        }
-    }
-}
-
-fn modified_recently(meta: &fs::Metadata) -> bool {
-    meta.modified()
-        .ok()
-        .and_then(|modified| modified.elapsed().ok())
-        .is_none_or(|age| age < Duration::from_secs(600))
-}
-
-fn maybe_poster(tools: &FfmpegTools, source: &Path, poster_path: &Path) -> Option<String> {
-    tools.capture_poster_frame(source, poster_path).ok()?;
-    poster_path
-        .is_file()
-        .then(|| poster_path.to_string_lossy().to_string())
-}
-
-fn preview_cache_key(path: &Path) -> String {
-    let mut hasher = DefaultHasher::new();
-    path.to_string_lossy().hash(&mut hasher);
-    if let Ok(meta) = fs::metadata(path) {
-        meta.len().hash(&mut hasher);
-        if let Ok(modified) = meta.modified() {
-            modified
-                .duration_since(UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_secs()
-                .hash(&mut hasher);
-        }
-    }
-    format!("{:016x}", hasher.finish())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -963,5 +753,12 @@ mod tests {
         );
         assert_eq!(parse_progress_line("frame=12", Some(10.0)), None);
         assert_eq!(parse_progress_line("out_time_us=5000000", None), None);
+    }
+
+    #[test]
+    fn encodes_on_the_gpu_are_told_by_their_encoder() {
+        let flags = |encoder: &str| ["-c:v", encoder].map(String::from);
+        assert!(uses_hardware(&flags("h264_nvenc")) && uses_hardware(&flags("hevc_qsv")));
+        assert!(!uses_hardware(&flags("libx264")) && !uses_hardware(&flags("copy")));
     }
 }
