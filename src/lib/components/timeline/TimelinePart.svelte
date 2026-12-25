@@ -104,13 +104,13 @@
     position: absolute;
     inset-block: 0;
     border-radius: 5px;
-    background: #3a3835;
+    background: var(--part, #3a3835);
     box-shadow: inset 0 0 0 1px #5a5651;
     overflow: clip;
   }
 
   .part.selected {
-    background: #57534d;
+    background: var(--part-selected, #57534d);
     box-shadow: inset 0 0 0 2px var(--accent-strong);
   }
 
@@ -121,6 +121,7 @@
     border: 0;
     background: none;
     color: var(--text);
+    text-shadow: var(--part-label-shadow, none);
     font-size: 0.75rem;
     font-variant-numeric: tabular-nums;
     text-align: left;
