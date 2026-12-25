@@ -5,13 +5,16 @@ use super::files::{is_in_use, move_to_free_name, numbered_names, Fingerprint};
 use super::note::TrimNote;
 use super::{CutDestination, CutError, CutOutput, CutReport, CutRequest, CutWarning, KeepRange};
 use crate::fs_util::{apply_timestamps, read_timestamps, rename_new, TimestampSnapshot};
-use crate::path_util::{APP_FOLDER_NAME, TRIM_TEMP_PREFIX};
+use crate::path_util::{shorten_stem, APP_FOLDER_NAME, TRIM_TEMP_PREFIX};
 use crate::rename::sanitize_with_feedback;
 use crate::video::backup_file_name;
 use std::fs;
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+
+/// Room for what may follow the name of the video: `_cut (9999).webm`.
+const NAME_ENDING: usize = 20;
 
 /// Hidden files next to the destination, so giving them a name is a rename.
 /// Whatever is left when it goes away is deleted.
@@ -207,8 +210,9 @@ impl PreparedCut {
             .filter(|name| !name.is_empty());
         let source = self.source.file_stem().unwrap_or_default();
         let source = source.to_string_lossy();
+        let source = shorten_stem(&source, NAME_ENDING);
         match (self.output, chosen) {
-            (CutOutput::Separate, Some(name)) => name,
+            (CutOutput::Separate, Some(name)) => shorten_stem(&name, NAME_ENDING).to_string(),
             (CutOutput::Separate, None) => format!("{source}_{:02}", index + 1),
             (CutOutput::Joined, _) => format!("{source}_cut"),
         }
@@ -229,11 +233,9 @@ impl PreparedCut {
             return Box::new(std::iter::once(self.source.clone()));
         }
         let stem = self.source.file_stem().unwrap_or_default();
-        let names = numbered_names(
-            self.space.folder(),
-            &stem.to_string_lossy(),
-            self.extension(),
-        );
+        let stem = stem.to_string_lossy();
+        let stem = shorten_stem(&stem, NAME_ENDING);
+        let names = numbered_names(self.space.folder(), stem, self.extension());
         Box::new(names.filter(|name| !name.exists()))
     }
 

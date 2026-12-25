@@ -1,4 +1,4 @@
-use crate::path_util::BATCH_TEMP_PREFIX;
+use crate::path_util::{prefixed_name, BATCH_TEMP_PREFIX};
 use filetime::FileTime;
 use std::fs;
 use std::io;
@@ -90,12 +90,12 @@ pub fn move_file_preserve(from: &Path, to: &Path) -> io::Result<()> {
 /// file ever gets the final one.
 fn move_to_another_disk(from: &Path, to: &Path) -> io::Result<()> {
     static COUNTER: AtomicU32 = AtomicU32::new(0);
-    let name = to.file_name().unwrap_or_default().to_string_lossy();
-    let arriving = to.with_file_name(format!(
-        "{BATCH_TEMP_PREFIX}move-{}-{}-{name}",
+    let prefix = format!(
+        "{BATCH_TEMP_PREFIX}move-{}-{}-",
         std::process::id(),
         COUNTER.fetch_add(1, Ordering::Relaxed)
-    ));
+    );
+    let arriving = to.with_file_name(prefixed_name(&prefix, to));
     if let Err(error) = copy_file_preserve(from, &arriving).and_then(|_| rename_new(&arriving, to))
     {
         let _ = remove_file(&arriving);

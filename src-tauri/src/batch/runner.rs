@@ -32,8 +32,8 @@ use crate::cut::{move_to_free_name, names_beside, Fingerprint};
 use crate::fs_util::{
     apply_timestamps, copy_file_preserve, read_timestamps, remove_file, rename_new,
 };
-use crate::path_util::{is_path_inside_root, APP_FOLDER_NAME};
-use crate::video::{EncodeRequest, FfmpegTools, CANCELLED};
+use crate::path_util::{is_path_inside_root, prefixed_name, APP_FOLDER_NAME};
+use crate::video::{backup_file_name, EncodeRequest, FfmpegTools, CANCELLED};
 
 const PROGRESS_EVENT_INTERVAL: Duration = Duration::from_millis(250);
 
@@ -922,13 +922,8 @@ fn savings_rejection(
 /// Hidden sibling that holds the original while its replacement is put in
 /// place. Same folder, so the move is a rename and cannot half-succeed.
 fn displaced_path_for(source: &Path) -> PathBuf {
-    let dir = source.parent().unwrap_or_else(|| Path::new("."));
-    let name = source
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or("media");
     let stamp = chrono::Local::now().format("%Y%m%d_%H%M%S_%f");
-    dir.join(format!(".qmo-replacing-{stamp}-{name}"))
+    source.with_file_name(prefixed_name(&format!(".qmo-replacing-{stamp}-"), source))
 }
 
 pub fn backup_path_for(source: &Path) -> PathBuf {
@@ -937,13 +932,7 @@ pub fn backup_path_for(source: &Path) -> PathBuf {
         .unwrap_or_else(|| Path::new("."))
         .join(APP_FOLDER_NAME)
         .join("batch-backups");
-    let stem = source
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .unwrap_or("media");
-    let ext = source.extension().and_then(|e| e.to_str()).unwrap_or("bin");
-    let stamp = chrono::Local::now().format("%Y%m%d_%H%M%S_%f");
-    dir.join(format!("{stem}_{stamp}.{ext}"))
+    dir.join(backup_file_name(source))
 }
 
 fn update_item<F>(

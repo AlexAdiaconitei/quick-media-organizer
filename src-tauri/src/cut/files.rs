@@ -1,6 +1,7 @@
 //! Free names, and how to tell one version of a file from another.
 
 use crate::fs_util::rename_new;
+use crate::path_util::shorten_stem;
 use filetime::FileTime;
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -63,10 +64,14 @@ pub fn move_to_free_name(from: &Path, names: impl Iterator<Item = PathBuf>) -> i
 
 /// `match (2).mp4`, `match (3).mp4`... for when `path` is taken.
 pub fn names_beside(path: &Path) -> impl Iterator<Item = PathBuf> {
+    /// Room for ` (9999)` and the dot.
+    const ENDING: usize = 8;
     let text =
         |part: Option<&std::ffi::OsStr>| part.unwrap_or_default().to_string_lossy().into_owned();
     let folder = path.parent().unwrap_or(Path::new("."));
-    numbered_names(folder, &text(path.file_stem()), &text(path.extension())).skip(1)
+    let (stem, extension) = (text(path.file_stem()), text(path.extension()));
+    let stem = shorten_stem(&stem, extension.len() + ENDING);
+    numbered_names(folder, stem, &extension).skip(1)
 }
 
 /// Gets whatever is at `path` out of the way without losing it.

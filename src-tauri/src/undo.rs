@@ -5,7 +5,7 @@
 use crate::cut::{set_aside, Fingerprint};
 use crate::fs_util::move_file_preserve;
 use crate::models::PathPair;
-use crate::path_util::UNDO_TEMP_PREFIX;
+use crate::path_util::{prefixed_name, UNDO_TEMP_PREFIX};
 use crate::storage::is_inside;
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
@@ -171,9 +171,6 @@ impl Drop for Undoable {
 }
 
 fn displaced_path(path: &Path) -> PathBuf {
-    let name = path
-        .file_name()
-        .map_or_else(|| "media".into(), |name| name.to_string_lossy());
     let stamp = chrono::Local::now().format("%Y%m%d_%H%M%S_%f");
-    path.with_file_name(format!("{UNDO_TEMP_PREFIX}{stamp}-{name}"))
+    path.with_file_name(prefixed_name(&format!("{UNDO_TEMP_PREFIX}{stamp}-"), path))
 }

@@ -509,6 +509,28 @@ fn a_batch_without_a_workspace_keeps_the_backups_and_says_so() {
     assert_eq!(state.record_batch(&job(None, &[])), Ok(true));
 }
 
+/// The file has the longest name there can be, so neither ` (2)` nor a
+/// temporary prefix fits.
+#[test]
+fn files_with_very_long_names_make_way_too() {
+    let dir = tempfile::tempdir().unwrap();
+    let long = |extension: &str| format!("{}.{extension}", "n".repeat(250));
+    let (original, converted) = (long("jpg"), long("webp"));
+    let album = album(dir.path(), "album", &["a.bak", &converted]);
+    let mut state = open(&dir.path().join("data"), &album);
+    let id = state.workspace_id.clone();
+    let replaced = [replacement(&album, "a.bak", &original, &converted)];
+    state.record_batch(&job(id.as_ref(), &replaced)).unwrap();
+    fs::write(album.join(&original), "another photo").unwrap();
+
+    let result = state.undo_last().unwrap();
+    assert_eq!(result.message_key, "action.undoneKept");
+    let after = files(&album);
+    assert_eq!(after[&original], "album/a.bak");
+    assert_eq!(after[&result.message_args["name"]], "another photo");
+    assert_eq!(after.len(), 2);
+}
+
 /// Recorded, but the app closed before it could forget the batch.
 #[test]
 fn a_batch_that_was_already_undone_is_not_recorded_again() {
