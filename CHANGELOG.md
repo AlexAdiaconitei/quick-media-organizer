@@ -70,6 +70,9 @@ entries out of `Unreleased` and into a `## [x.y.z]` section.
 
 ### Fixed
 
+- While the app was still starting, it could take the keyboard away from an open
+  dialog, so a folder being typed ended up as the file name, and could replace the
+  folder you had just opened with the last one.
 - Batch conversion no longer leaves photos sideways, upside down or mirrored when
   it keeps their metadata: the pixels came out upright, but the file still asked
   viewers to turn them.

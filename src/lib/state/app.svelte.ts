@@ -70,14 +70,13 @@ export class App {
     await listen<StorageNotice>("storage-notice", ({ payload }) => this.#showNotice(payload));
     await listen("queue-dates-ready", () => void workspace.settleQueue());
     const bootstrap = await invokeLogged<Bootstrap>("get_bootstrap");
-    workspace.data = bootstrap.state;
+    workspace.start(bootstrap.state);
     await notices.refreshErrorLog();
     workspace.ffmpegAvailable = await invokeLogged<boolean>("check_ffmpeg");
 
     if (settings.last_folder_path) {
-      notices.show(t(preferences.locale, "resumingFolder"));
       try {
-        await workspace.open(settings.last_folder_path);
+        await workspace.resume(settings.last_folder_path);
       } catch (error) {
         notices.fail(error);
       }
@@ -85,7 +84,8 @@ export class App {
 
     // Last, so that resuming a folder does not cover them.
     for (const notice of bootstrap.notices) this.#showNotice(notice);
-    workspace.focusRename();
+    // By now the user may be using something else.
+    if (document.activeElement === document.body) workspace.focusRename();
     preferences.startSaving();
     void this.updates.scheduleCheck();
   }

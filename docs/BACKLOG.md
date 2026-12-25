@@ -491,7 +491,7 @@ Aceptación:
 ### Fase O: organización
 
 #### O1. Miniaturas y metadatos (L)
-**Estado: integrada en `d6f35a7`.** 340 pruebas de Rust y 232 de frontend en verde al integrar. La e2e dio 16 de 17: falla a veces `keyboard.e2e.mjs`, porque el foco salta al campo del nombre con un diálogo abierto. Es una carrera que parece anterior a O1; su arreglo va aparte y hasta entonces no se integra nada más. 5.000 archivos, del clic a la primera foto (mediana, builds debug, disco caliente): primera apertura de 1184 a 604 ms, con ruido (421-1406); segunda, de 1147 a 271 ms. Un solo recorrido por apertura, contado en `opening_tests.rs`. El scroll horizontal del lote a 900×600 ya existía y queda para U1. Sin verificar: disco frío o de red, build release, macOS, Linux y HEIC de un iPhone real.
+**Estado: integrada en `d6f35a7`.** 340 pruebas de Rust y 232 de frontend en verde al integrar. La e2e dio 16 de 17 por una carrera anterior a O1: el arranque quitaba el foco a un diálogo abierto y podía cambiar la carpeta recién abierta por la última. Arreglado en `1ca02f2`, con 20 de 20. 5.000 archivos, del clic a la primera foto (mediana, builds debug, disco caliente): primera apertura de 1184 a 604 ms, con ruido (421-1406); segunda, de 1147 a 271 ms. Un solo recorrido por apertura, contado en `opening_tests.rs`. El scroll horizontal del lote a 900×600 ya existía y queda para U1. Sin verificar: disco frío o de red, build release, macOS, Linux y HEIC de un iPhone real.
 
 Depende de: F1, F3. Resuelve: H25, H26, H27, H28.
 
