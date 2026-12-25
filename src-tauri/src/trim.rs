@@ -351,6 +351,35 @@ mod tests {
         assert!(!app_folder.join("trim-backups").exists());
     }
 
+    /// The window asks ffprobe about the new video as soon as it is trimmed.
+    #[cfg(windows)]
+    #[test]
+    fn a_trim_is_undone_although_the_new_video_is_being_read() {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_SHARE_READ_AND_WRITE: u32 = 3;
+        let dir = tempfile::tempdir().unwrap();
+        let (state, video) = open_album(dir.path());
+        let original = fs::read(&video).unwrap();
+        let trimmed = trim_with(&state, 1.0, 5.0, |_, backups| {
+            Ok(PreparedCut::replacing(&video, b"trimmed", "mp4", backups))
+        });
+        assert!(trimmed.unwrap().success);
+
+        let reader = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(FILE_SHARE_READ_AND_WRITE)
+            .open(&video)
+            .unwrap();
+        std::thread::scope(|scope| {
+            scope.spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(400));
+                drop(reader);
+            });
+            assert!(state.lock().unwrap().undo_last().unwrap().success);
+        });
+        assert_eq!(fs::read(&video).unwrap(), original);
+    }
+
     #[test]
     fn a_video_that_changed_meanwhile_is_not_overwritten() {
         let dir = tempfile::tempdir().unwrap();
