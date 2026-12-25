@@ -35,16 +35,23 @@ Si te ahorra tiempo, te agradecería de corazón un [café ☕](https://buymeaco
 
 - **Renombrar** fotos y vídeos al instante con `Enter`
 - **Mover** a subcarpetas como `gym/`, `viajes/portugal/`, `documentos/` con `Ctrl+F`
+- **Ver toda la carpeta en una cuadrícula** con `G`: filtrar, ordenar, seleccionar con un
+  recuadro o con el teclado, y mover, renombrar con contador o borrar muchos archivos a la vez
 - **Recortar vídeos sin pérdida** (FFmpeg, copia de streams) antes de guardar
+- **Editar vídeos** con `E`: quitar varias partes, como el descanso de un partido, o sacar
+  clips, y exportar rápido sin recodificar o justo donde marcaste
+- **Recordar tus carpetas**: Inicio las muestra, cada una con el punto donde la dejaste y
+  su propio historial de deshacer, que sigue ahí después de cerrar la app
 - **Optimizar en lote** una carpeta entera: reducir vídeos a H.265/H.264/AV1 con la
   resolución que elijas, o convertir fotos a JPEG/WebP/AVIF, en una carpeta nueva
 - **Usar la GPU automáticamente** para H.264/H.265/AV1 cuando FFmpeg y el equipo
   admitan NVENC, Quick Sync, AMF, VideoToolbox o VAAPI; si la GPU falla, el
   archivo se reintenta con CPU y el informe guarda el motivo
 - **Estimar el tamaño convertido** con muestras reales de tres segundos antes de empezar
-- **Reanudar un lote interrumpido** al volver a abrir la app; solo se reinician
-  los archivos pendientes
-- **Eliminar con seguridad** a `_deleted/` dentro de tu carpeta — nunca permanente, siempre deshacer
+- **Seguir organizando mientras se procesa un lote**, y reanudar uno interrumpido al
+  volver a abrir la app; solo se reinician los archivos pendientes
+- **Eliminar con seguridad** a `_deleted/` dentro de tu carpeta — la app nunca la vacía, y
+  `Ctrl+Z` recupera los archivos
 - **Saltar**, **navegar** y **deshacer** sin ratón
 - **Live Photos** (`.heic` + `.mov`) se mueven, renombran y eliminan juntos
 - Se conservan las fechas **EXIF** y los timestamps originales — también al
@@ -57,11 +64,19 @@ Si te ahorra tiempo, te agradecería de corazón un [café ☕](https://buymeaco
 </p>
 
 <p align="center">
+  <img src="docs/screenshots/grid.png" alt="Cuadrícula con las fotos y los vídeos de una carpeta por días, y el panel de carpetas" width="660" />
+</p>
+
+<p align="center">
   <img src="docs/screenshots/workspace-video.png" alt="Interfaz con vídeo y recorte sin pérdida" width="660" />
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/batch-select.png" alt="Panel de lote con una carpeta de clips y fotos seleccionada" width="660" />
+  <img src="docs/screenshots/editor.png" alt="Editor de vídeo con dos partes quitadas en la línea de tiempo" width="660" />
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/batch-select.png" alt="Optimizar en lote con una carpeta de clips y fotos seleccionada" width="660" />
 </p>
 
 <p align="center">
@@ -93,6 +108,8 @@ macOS (`.dmg`) · Windows (`.msi` / `.exe`)
 
 ## Atajos de teclado
 
+Al revisar un archivo:
+
 | Tecla | Acción |
 |-------|--------|
 | `Enter` | Renombrar o guardar en carpeta *(también aplica recorte pendiente)* |
@@ -107,19 +124,39 @@ macOS (`.dmg`) · Windows (`.msi` / `.exe`)
 | `Ctrl+O` / `⌘O` | Opciones |
 | `?` | Ayuda |
 | `[` `]` | Marcar inicio / fin de recorte de vídeo *(`Alt+[` `Alt+]` desde el campo de nombre)* |
+| `E` | Abrir el vídeo en el editor *(`Alt+E` desde el campo de nombre)* |
+| `G` | Ver toda la carpeta en una cuadrícula, y volver *(`Alt+G` desde el campo de nombre)* |
+| `1` a `9` | Mover a esa carpeta favorita *(fuera del campo de nombre)* |
 | `Esc` | Cancelar carpeta armada / cerrar modal |
 
-Los atajos están **siempre visibles** en la barra inferior.
+Los que sirven para cada archivo están **en pantalla** al revisar, y la barra se puede
+plegar. Inicio, la cuadrícula, el editor y el lote tienen los suyos: pulsa `?` en la app o
+mira la [lista completa](https://alexadiaconitei.github.io/quick-media-organizer/docs/keyboard)
+(en inglés).
 
 ---
 
 ## FAQ
 
 **¿Delete borra para siempre?**  
-No. Los archivos van a `_deleted/` dentro de tu carpeta.
+No. Los archivos van a `_deleted/` dentro de tu carpeta. Lo único que la app borra para
+siempre son las copias de originales reemplazados, cuando lo pides en **Opciones >
+Almacenamiento** y nada las necesita para deshacer.
+
+**¿Hasta dónde llega Deshacer?**  
+Cada carpeta guarda sus últimas 100 acciones, también después de cerrar la app. Un lote que
+reemplazó originales se puede deshacer si había una carpeta abierta al empezar; si no, los
+originales solo están en la carpeta de copias.
+
+**¿Qué escribe la app, y dónde?**  
+En tu carpeta, `_deleted/` y las copias de los originales reemplazados. En los datos de la
+app, la lista de carpetas, el historial y los cortes sin exportar.
+[La lista completa](https://alexadiaconitei.github.io/quick-media-organizer/docs/safety)
+(en inglés).
 
 **¿Pierdo la fecha de captura?**  
-No. Renombrar y mover no tocan el contenido del archivo. La conversión en lote
+No. Renombrar y mover no tocan el contenido del archivo. Los vídeos recortados conservan
+sus fechas y metadatos. La conversión en lote
 sí recodifica, así que el bloque EXIF se copia a mano: funciona con salida
 JPEG, PNG y WebP. AVIF no tiene dónde guardarlo, y el panel de ajustes lo
 avisa antes de empezar.
@@ -130,11 +167,14 @@ Sí. Los vídeos se previsualizan y recortan sin re-codificar. Los pares Live Ph
 **¿HEIC en Windows?**  
 Funciona, también la vista previa. Para mostrar la foto hace falta FFmpeg, que el instalador Standard incluye.
 
+**¿Vídeos que Windows no reproduce, como HEVC?**  
+Se ven en una versión ligera hecha con FFmpeg. El original no se toca.
+
 **¿Qué pasa si cierro la app durante un lote?**
 
 La app guarda un checkpoint después de cada archivo terminado. Al volver a
 abrir conserva esos resultados, borra la salida temporal incompleta y reanuda
-los archivos pendientes.
+los archivos pendientes. Los cortes sin exportar se guardan según los haces.
 
 **¿Descargo la Standard o la Lite?**  
 Cada release publica las dos:
@@ -144,7 +184,7 @@ Cada release publica las dos:
 | Standard | ~57 MB | incluido, no hay que instalar nada |
 | Lite (`-lite`) | ~5 MB | lo instalas tú |
 
-Renombrar y organizar funcionan en ambas. Recortar y optimizar en lote
+Renombrar y organizar funcionan en ambas. Recortar, editar vídeos y optimizar en lote
 necesitan FFmpeg: en la Lite instálalo una vez con
 `winget install Gyan.FFmpeg` (Windows), `brew install ffmpeg` (macOS) o
 `apt install ffmpeg` (Linux) y vuelve a abrir la app. La copia empaquetada
