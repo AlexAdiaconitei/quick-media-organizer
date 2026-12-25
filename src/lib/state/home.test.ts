@@ -22,6 +22,7 @@ vi.mock("@tauri-apps/api/webview", () => ({
   getCurrentWebview: () => ({ onDragDropEvent: async () => () => {} }),
 }));
 
+import { translate } from "../i18n";
 import { buildScreenshotBatchJob, buildScreenshotWorkspaceState } from "../screenshotDemo";
 import type { AppSettings, WorkspaceInfo } from "../types";
 import { App } from "./app.svelte";
@@ -174,6 +175,24 @@ describe("the list", () => {
     await settle();
     expect(app.home.items.map(({ id }) => id)).toEqual(["a", "c"]);
     expect(app.home.selected?.id).toBe("c");
+  });
+
+  it("says why a folder with jobs stays, without offering to go on", async () => {
+    app.home.remove(app.home.items[0]);
+    app.notices.confirm?.onConfirm();
+    (await asked("remove_workspace")).refuse("storage.unfinishedJobs");
+    await settle();
+    expect(app.notices.confirm).toBeNull();
+    expect(translate("en", app.notices.message)).toContain("jobs that are not finished");
+    expect(app.home.items.map(({ id }) => id)).toContain("a");
+
+    app.notices.dismiss();
+    void app.home.locate(app.home.items[0]);
+    (await asked("pick_folder")).answer("D:\\moved");
+    (await asked("relocate_workspace")).refuse("storage.unfinishedJobs");
+    await settle();
+    expect(app.notices.confirm).toBeNull();
+    expect(translate("es", app.notices.message)).toContain("trabajos sin terminar");
   });
 
   it.each(["storage.differentAlbum", "storage.otherSession"])(

@@ -354,7 +354,8 @@ export class Workspace {
     }
   }
 
-  /// One action at a time, and none while the next file is on its way: it would act on one the user has not seen.
+  /// One action at a time, and none while the next file is on its way: it
+  /// would act on one the user has not seen.
   async #run(action: () => Promise<void>) {
     if (!this.idle || this.skipping) return;
     this.actionInFlight = true;
