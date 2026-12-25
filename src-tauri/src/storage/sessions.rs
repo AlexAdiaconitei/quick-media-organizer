@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 
 pub(super) const WORKSPACES_DIR: &str = "workspaces";
 const SESSION_FILE: &str = "session.json";
+const BLOCK_FILE: &str = "block.json";
 /// Untouched copies of what was found in the album.
 const IMPORTED_DIR: &str = "imported";
 /// Marks the copies whose history the workspace never took over.
@@ -54,6 +55,23 @@ impl Storage {
 
     pub(super) fn session_file(&self, id: &WorkspaceId) -> PathBuf {
         self.workspace_dir(id).join(SESSION_FILE)
+    }
+
+    pub fn block_file(&self, id: &WorkspaceId) -> PathBuf {
+        self.workspace_dir(id).join(BLOCK_FILE)
+    }
+
+    /// What the session of `id` says of the last block. The rest of it does
+    /// not have to be right: opening the album will tell.
+    pub fn last_block(&self, id: &WorkspaceId) -> Result<Option<String>, String> {
+        let Some(bytes) = json::read_bytes(&self.session_file(id))? else {
+            return Ok(None);
+        };
+        match json::parse::<SessionData>(&bytes) {
+            Parsed::Ready(session) => Ok(session.last_block),
+            Parsed::Newer => Err(NEWER_VERSION.into()),
+            Parsed::Corrupt => Ok(None),
+        }
     }
 
     /// Reads the session of `id` for the album at `folder`. The album only
@@ -276,6 +294,7 @@ fn mentioned_files(session: SessionData) -> Vec<String> {
         | UndoAction::MoveToFolder { moves, .. }
         | UndoAction::LegacyFlattenToRoot { moves, .. }
         | UndoAction::TrimVideo { moves, .. }
+        | UndoAction::Block { moves, .. }
         | UndoAction::ConvertMedia { moves, .. }) = action;
         moves
             .iter()

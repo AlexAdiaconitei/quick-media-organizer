@@ -4,6 +4,7 @@
 //! <data>/settings.json                 preferences
 //! <data>/workspaces.json               the folders worked on
 //! <data>/workspaces/<id>/session.json  queue position, undo and counters
+//! <data>/workspaces/<id>/block.json    files being moved together: see `block`
 //! <data>/workspaces/<id>/imported/     sessions found inside the album
 //! <data>/workspaces/<id>/edits/       cuts that were not exported: see `edits`
 //! <data>/edits/                        same, of videos outside every workspace
@@ -26,7 +27,7 @@ mod writer;
 pub use edits::{OpenedEdit, VideoEdit};
 pub use folder::{Folder, Identity, Match};
 pub use notices::{Notice, Notices};
-pub use paths::{is_inside, rebase, same_path};
+pub use paths::{is_inside, rebase, same_path, to_absolute, to_relative};
 pub use registry::{Workspace, WorkspaceSummary};
 pub use sessions::{ImportedFiles, SavedSession};
 pub use writer::Snapshot;
@@ -58,6 +59,8 @@ pub struct Storage {
     pub notices: Notices,
     /// Held while `workspaces.json` is read, changed and written.
     registry: Mutex<()>,
+    /// Held while the files of an album are moved together, or put back.
+    pub blocks: Mutex<()>,
     queue: Mutex<writer::Queue>,
     settings_out_of_reach: AtomicBool,
 }
@@ -72,6 +75,7 @@ impl Storage {
             data_dir,
             notices: Notices::default(),
             registry: Mutex::default(),
+            blocks: Mutex::default(),
             queue: Mutex::default(),
             settings_out_of_reach: AtomicBool::new(false),
         }

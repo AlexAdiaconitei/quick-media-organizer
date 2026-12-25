@@ -171,6 +171,17 @@ fn map_paths(session: &SessionData, map: impl Fn(&str) -> String) -> SessionData
                 *remove_paths = list(remove_paths);
                 (moves, focus_paths)
             }
+            UndoAction::Block {
+                moves,
+                focus_paths,
+                processed,
+                created,
+                ..
+            } => {
+                *processed = list(processed);
+                *created = list(created);
+                (moves, focus_paths)
+            }
         };
         *focus_paths = list(focus_paths);
         for pair in moves {

@@ -7,8 +7,10 @@
 
 use crate::backups::recovery;
 use crate::details::AlbumDetails;
+use crate::file_locks::FileLocks;
 use crate::media::{build_media_item_from_paths, is_media_extension, is_video_extension};
 use crate::models::{MediaItem, SessionStats};
+use crate::state::block::settle_before_opening;
 use crate::state::AppState;
 use crate::storage::folder::Match;
 use crate::storage::{
@@ -74,9 +76,10 @@ pub fn open(state: &Mutex<AppState>, request: &Request) -> Result<(), String> {
         guard.opening = Some(request.clone());
         guard.open_requests
     };
-    let (storage, details) = {
+    let (storage, details, locks) = {
         let guard = lock(state)?;
-        (Arc::clone(&guard.storage), Arc::clone(&guard.details))
+        let (storage, details) = (Arc::clone(&guard.storage), Arc::clone(&guard.details));
+        (storage, details, guard.locks.clone())
     };
     let folder = find_folder(&storage, request)?;
 
@@ -92,7 +95,7 @@ pub fn open(state: &Mutex<AppState>, request: &Request) -> Result<(), String> {
             guard.opening = Some(Request::Known(target.id.clone()));
             target
         };
-        let prepared = prepare(&storage, &details, target, DETAILS_WAIT)?;
+        let prepared = prepare(&storage, &details, &locks, target, DETAILS_WAIT)?;
         let mut guard = lock(state)?;
         if guard.open_requests != ticket {
             return Ok(());
@@ -277,9 +280,12 @@ fn choose(storage: &Storage, request: &Request, folder: Folder) -> Result<Target
 fn prepare(
     storage: &Arc<Storage>,
     details: &Arc<AlbumDetails>,
+    locks: &FileLocks,
     target: Target,
     patience: Duration,
 ) -> Result<Prepared, String> {
+    // First, so that the queue finds its files where they were.
+    settle_before_opening(storage, locks, &target.id, &target.folder)?;
     let mut saved = storage.read_session(&target.id, &target.folder)?;
     let state = AppState::restore(
         target.id.clone(),
@@ -341,7 +347,7 @@ fn open_exclusively(
     patience: Duration,
 ) -> Result<(), String> {
     let storage = Arc::clone(&state.storage);
-    let prepared = prepare(&storage, &state.details, target, patience)?;
+    let prepared = prepare(&storage, &state.details, &state.locks, target, patience)?;
     match put_in_place(state, prepared)? {
         Outcome::Opened(imported) => {
             imported.delete();
@@ -519,7 +525,14 @@ mod tests {
         let folder = find_folder(&state.storage, &request).unwrap();
         state.storage.flush().unwrap();
         let target = choose(&state.storage, &request, folder).unwrap();
-        prepare(&state.storage, &state.details, target, DETAILS_WAIT).unwrap()
+        prepare(
+            &state.storage,
+            &state.details,
+            &state.locks,
+            target,
+            DETAILS_WAIT,
+        )
+        .unwrap()
     }
 
     #[test]

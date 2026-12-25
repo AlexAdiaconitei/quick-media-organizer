@@ -295,6 +295,41 @@ pub enum UndoAction {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         fingerprints: Vec<Option<Fingerprint>>,
     },
+    /// Many files that were renamed, deleted or moved at once.
+    Block {
+        moves: Vec<PathPair>,
+        /// Of the file that was on screen, if it was one of them.
+        #[serde(default)]
+        focus_paths: Vec<String>,
+        /// What was done to them.
+        #[serde(default)]
+        stat_kind: UndoStatKind,
+        /// How many items they are: a Live Photo is one.
+        #[serde(default)]
+        count: u32,
+        /// Which of the files were already dealt with before.
+        #[serde(default)]
+        processed: Vec<String>,
+        /// Folders that did not exist, the outer ones first.
+        #[serde(default)]
+        created: Vec<String>,
+    },
+}
+
+impl MediaItem {
+    /// The same item under other names.
+    pub fn set_paths(&mut self, paths: Vec<String>) {
+        let shown = std::path::Path::new(&paths[0]);
+        let text = |part: Option<&std::ffi::OsStr>| {
+            let part = part.and_then(std::ffi::OsStr::to_str);
+            part.unwrap_or_default().to_string()
+        };
+        self.file_name = text(shown.file_name());
+        self.extension = text(shown.extension()).to_ascii_lowercase();
+        self.is_video = crate::media::is_video_extension(&self.extension);
+        self.id.clone_from(&paths[0]);
+        self.paths = paths;
+    }
 }
 
 impl UndoAction {
@@ -304,7 +339,8 @@ impl UndoAction {
         | Self::MoveToFolder { moves, .. }
         | Self::LegacyFlattenToRoot { moves, .. }
         | Self::TrimVideo { moves, .. }
-        | Self::ConvertMedia { moves, .. }) = self;
+        | Self::ConvertMedia { moves, .. }
+        | Self::Block { moves, .. }) = self;
         moves
     }
 
@@ -314,7 +350,8 @@ impl UndoAction {
         | Self::MoveToFolder { moves, .. }
         | Self::LegacyFlattenToRoot { moves, .. }
         | Self::TrimVideo { moves, .. }
-        | Self::ConvertMedia { moves, .. }) = self;
+        | Self::ConvertMedia { moves, .. }
+        | Self::Block { moves, .. }) = self;
         moves
     }
 }
@@ -365,4 +402,7 @@ pub struct SessionData {
     /// `None` in what older versions saved, whose videos went by another date.
     #[serde(default)]
     pub queue_order: Option<QueueOrder>,
+    /// The last block that this session knows how it ended: see `block`.
+    #[serde(default)]
+    pub last_block: Option<String>,
 }

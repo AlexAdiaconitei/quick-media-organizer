@@ -20,7 +20,7 @@ mod space;
 mod verify;
 
 pub use files::{move_to_free_name, names_beside, set_aside, Fingerprint, Publication};
-pub use names::{check_names, ChosenName};
+pub use names::{check_names, valid_stem, ChosenName};
 pub use note::{TrimNote, TrimStage};
 pub use publish::PreparedCut;
 pub use space::available as available_space;

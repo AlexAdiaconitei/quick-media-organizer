@@ -8,6 +8,9 @@ mod app_paths;
 mod armed_folder_tests;
 mod backups;
 mod batch;
+mod block;
+#[cfg(test)]
+mod block_tests;
 mod capabilities;
 mod child;
 mod commands;
@@ -49,6 +52,7 @@ use batch::checkpoint::CheckpointStore;
 use batch::desktop::{EncoderSource, JobGate, Sequence};
 use batch::JobQueue;
 use capabilities::{CapabilityStore, InstalledFfmpeg};
+use commands::organize::BlockCancel;
 use commands::StateQueue;
 use details::AlbumDetails;
 use error_log::{ErrorLog, SharedErrorLog};
@@ -95,6 +99,9 @@ macro_rules! command_handler {
             $crate::commands::organize::skip_current,
             $crate::commands::organize::go_to_file,
             $crate::commands::organize::undo_last,
+            $crate::commands::organize::preview_block,
+            $crate::commands::organize::run_block,
+            $crate::commands::organize::cancel_block,
             $crate::commands::organize::set_armed_folder,
             $crate::commands::organize::toggle_favorite_folder,
             // Video
@@ -194,6 +201,7 @@ fn manage_state<R: Runtime>(
     app.manage(SharedState::new(state));
     app.manage(Closing::default());
     app.manage(StateQueue::default());
+    app.manage(BlockCancel::default());
     app.manage(JobQueue::default());
     app.manage(Sequence::default());
     app.manage(JobGate::default());

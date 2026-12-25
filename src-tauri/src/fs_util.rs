@@ -29,6 +29,8 @@ pub fn copy_file_preserve(from: &Path, to: &Path) -> io::Result<u64> {
     if let Some(parent) = to.parent() {
         fs::create_dir_all(parent)?;
     }
+    #[cfg(test)]
+    faults::check_copy(to)?;
     let copied = fs::copy(from, to)?;
     let dated = with_write_access(to, |path| apply_timestamps(path, &snap));
     if let Err(error) = dated {
@@ -120,6 +122,8 @@ fn move_to_another_disk(from: &Path, to: &Path) -> io::Result<()> {
 pub fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
     // Windows does not rename what ffmpeg is reading for a preview.
     let _hold = crate::readers::hold(from);
+    #[cfg(test)]
+    faults::check_rename(from, to)?;
     let renamed = rename_if_free(from, to);
     #[cfg(test)]
     steps::taken(to);
@@ -157,6 +161,11 @@ pub fn is_open_elsewhere(error: &io::Error) -> bool {
 /// videos of an album when it opens, and ffprobe keeps them where they are.
 pub fn rename_once_free(from: &Path, to: &Path) -> io::Result<()> {
     while_held(is_open_elsewhere, || rename_new(from, to))
+}
+
+/// [`move_file_preserve`] for files that the app itself may still be reading.
+pub fn move_once_free(from: &Path, to: &Path) -> io::Result<()> {
+    while_held(is_open_elsewhere, || move_file_preserve(from, to))
 }
 
 #[cfg(windows)]
@@ -292,6 +301,66 @@ fn is_cross_device(err: &io::Error) -> bool {
     #[cfg(not(windows))]
     {
         matches!(err.raw_os_error(), Some(18) | Some(152))
+    }
+}
+
+/// Disks that fail, for tests.
+#[cfg(test)]
+pub mod faults {
+    use std::io;
+    use std::path::{Path, PathBuf};
+    use std::sync::Mutex;
+
+    #[derive(Clone, Copy)]
+    pub enum Fault {
+        /// The folder is on a disk of its own.
+        OtherDisk,
+        /// Nothing can be copied to it.
+        Full,
+        /// Nothing can be moved in or out.
+        Refuses(io::ErrorKind),
+    }
+
+    static ACTIVE: Mutex<Vec<(PathBuf, Fault)>> = Mutex::new(Vec::new());
+
+    /// Lasts until it is dropped.
+    pub struct Guard(PathBuf);
+
+    pub fn inject(folder: &Path, fault: Fault) -> Guard {
+        ACTIVE.lock().unwrap().push((folder.to_path_buf(), fault));
+        Guard(folder.to_path_buf())
+    }
+
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            ACTIVE.lock().unwrap().retain(|(path, _)| *path != self.0);
+        }
+    }
+
+    pub(super) fn check_rename(from: &Path, to: &Path) -> io::Result<()> {
+        for (folder, fault) in ACTIVE.lock().unwrap().iter() {
+            let (leaves, enters) = (from.starts_with(folder), to.starts_with(folder));
+            match fault {
+                Fault::OtherDisk if leaves != enters => {
+                    let code = if cfg!(windows) { 17 } else { 18 };
+                    return Err(io::Error::from_raw_os_error(code));
+                }
+                Fault::Refuses(kind) if leaves || enters => return Err((*kind).into()),
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn check_copy(to: &Path) -> io::Result<()> {
+        let active = ACTIVE.lock().unwrap();
+        let is_full = |(folder, fault): &(PathBuf, Fault)| {
+            to.starts_with(folder) && matches!(fault, Fault::Full)
+        };
+        match active.iter().any(is_full) {
+            true => Err(io::ErrorKind::StorageFull.into()),
+            false => Ok(()),
+        }
     }
 }
 

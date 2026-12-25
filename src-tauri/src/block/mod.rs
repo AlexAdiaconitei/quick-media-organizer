@@ -57,7 +57,9 @@ impl Cause {
             ErrorKind::AlreadyExists => Self::Taken(to.into()),
             ErrorKind::NotFound => Self::Missing(from.into()),
             ErrorKind::StorageFull | ErrorKind::QuotaExceeded => Self::NoSpace,
-            ErrorKind::PermissionDenied | ErrorKind::ReadOnlyFilesystem => Self::Denied(from.into()),
+            ErrorKind::PermissionDenied | ErrorKind::ReadOnlyFilesystem => {
+                Self::Denied(from.into())
+            }
             _ => Self::Failed(from.into(), error.to_string()),
         }
     }
@@ -87,7 +89,10 @@ pub enum Settled {
     Nothing,
     /// It had finished.
     WasDone,
-    Reverted { id: String, reverted: Reverted },
+    Reverted {
+        id: String,
+        reverted: Reverted,
+    },
 }
 
 /// Two spellings of a name are the same file in these systems.
@@ -120,9 +125,7 @@ pub fn run(
         reverted: Reverted::default(),
     };
     let mut note = plan(id, moves).map_err(refuse)?;
-    ledger
-        .write(&note)
-        .map_err(|_| refuse(Cause::NotSaved))?;
+    ledger.write(&note).map_err(|_| refuse(Cause::NotSaved))?;
     match carry_out(ledger, &mut note, watch) {
         Ok(()) => Ok(note.created),
         Err(cause) => {
@@ -251,12 +254,8 @@ fn revert(ledger: &Ledger, note: &mut Note) -> Reverted {
             let Some(parked) = &file.parked else {
                 continue;
             };
-            let is_placed = !is_there(parked)
-                && file.file.matches(&file.to)
-                // Already back, in a revert that was cut short.
-                && key(&file.from) != key(&file.to);
-            let is_other_spelling = key(&file.from) == key(&file.to) && !is_there(parked);
-            if (is_placed || is_other_spelling) && move_once_free(&file.to, parked).is_err() {
+            let is_placed = !is_there(parked) && file.file.matches(&file.to);
+            if is_placed && move_once_free(&file.to, parked).is_err() {
                 are_all_parked = false;
             }
         }
@@ -296,17 +295,17 @@ fn revert(ledger: &Ledger, note: &mut Note) -> Reverted {
     };
     reverted.is_postponed = missing.iter().any(is_out_of_reach)
         || waiting.iter().any(|(file, _)| is_out_of_reach(file));
-    for (file, parked) in waiting {
-        let place = settle_somewhere(file, parked);
-        reverted.remains.push(file.remain_at(&place));
-    }
-    reverted.lost = missing.iter().map(|file| file.from.clone()).collect();
     if reverted.is_postponed {
         return Reverted {
             is_postponed: true,
             ..Reverted::default()
         };
     }
+    for (file, parked) in waiting {
+        let place = settle_somewhere(file, parked);
+        reverted.remains.push(file.remain_at(&place));
+    }
+    reverted.lost = missing.iter().map(|file| file.from.clone()).collect();
     for folder in note.created.iter().rev() {
         // Refuses when something is inside.
         let _ = fs::remove_dir(folder);

@@ -121,15 +121,21 @@ impl FileLocks {
 
     /// The first of `paths` that someone uses, even just to read it.
     pub fn first_in_use<P: AsRef<Path>>(&self, paths: &[P]) -> Option<FileInUse> {
+        let used = self.in_use_among(paths).into_iter().next();
+        used.map(|index| FileInUse(paths[index].as_ref().to_path_buf()))
+    }
+
+    /// Which of `paths` someone uses, by their position.
+    pub fn in_use_among<P: AsRef<Path>>(&self, paths: &[P]) -> Vec<usize> {
         let mut identify = self.identify();
         let keys: Vec<PathBuf> = paths
             .iter()
             .map(|path| identify.key(path.as_ref()))
             .collect();
         let files = self.lock();
-        keys.iter()
-            .position(|key| files.contains_key(key))
-            .map(|index| FileInUse(paths[index].as_ref().to_path_buf()))
+        (0..keys.len())
+            .filter(|&index| files.contains_key(&keys[index]))
+            .collect()
     }
 
     pub fn is_in_use(&self, path: &Path) -> bool {
