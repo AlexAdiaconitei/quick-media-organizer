@@ -11,7 +11,7 @@
 //! <key>.light/00012.m4s
 //! ```
 
-use super::process::{background_ffmpeg, run};
+use super::process::{background_ffmpeg, give_way, prompt_ffmpeg, run};
 use super::source::Source;
 use crate::batch::video_backend::{resolve_video_encoding, VideoEncodeAttempt};
 use crate::batch::{
@@ -25,7 +25,7 @@ use serde::{Deserialize, Serialize};
 use std::cell::Cell;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Child, Command};
 
 const PLAN_FILE: &str = "light.json";
 const PLAN_VERSION: u32 = 1;
@@ -38,6 +38,8 @@ pub const TIME_OFFSET: f64 = 10.0;
 /// How many pieces are made next to the user's jobs before looking whether
 /// they are over.
 const GENTLE_PIECES: u32 = 10;
+/// The user is waiting for these, unlike the rest of a run.
+const URGENT_PIECES: u32 = 2;
 /// Where the user is going is left to the encoder when it is this close.
 const SOON: u32 = 3;
 /// Generous for 540p.
@@ -276,7 +278,11 @@ impl LightVersion {
         for name in self.names().iter().filter(|name| name.ends_with(".tmp")) {
             let _ = fs::remove_file(self.dir.join(name));
         }
-        let mut command = background_ffmpeg(tools);
+        let mut command = if turn.gentle {
+            background_ffmpeg(tools)
+        } else {
+            prompt_ffmpeg(tools)
+        };
         self.plan.arguments(&mut command, source, attempt, turn);
         command.current_dir(&self.dir);
 
@@ -291,7 +297,7 @@ impl LightVersion {
                     !on_its_way && !self.has(wanted) && wanted < self.plan.pieces
                 })
         };
-        let mut on_tick = || {
+        let mut look = || {
             let before = next.get();
             while self.has(next.get()) && next.get() < turn.gap.1 {
                 next.set(next.get() + 1);
@@ -300,8 +306,16 @@ impl LightVersion {
                 on_piece(&self.status());
             }
         };
+        let mut urgent = !turn.gentle;
+        let mut on_tick = |ffmpeg: &Child| {
+            look();
+            if urgent && next.get() >= turn.gap.0 + URGENT_PIECES {
+                urgent = false;
+                give_way(ffmpeg);
+            }
+        };
         let result = run(command, &stop, &mut on_tick, &mut |_| {});
-        on_tick();
+        look();
         result
     }
 

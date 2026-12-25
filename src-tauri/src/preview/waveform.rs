@@ -67,7 +67,7 @@ impl Waveform {
             let result = run(
                 command,
                 &|| stop() || reading.must_stop(),
-                &mut || {},
+                &mut |_| {},
                 &mut |bytes| meter.add(bytes),
             );
             drop(reading);

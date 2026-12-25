@@ -107,16 +107,15 @@ impl Strip {
 }
 
 /// A single frame, scaled down to `height`.
-pub fn one_frame(
+pub fn first_frame(
     tools: &FfmpegTools,
     source: &Path,
-    at: f64,
     height: u32,
     output: &Path,
     stop: &dyn Fn() -> bool,
 ) -> Result<(), String> {
     let grab = Grab {
-        at,
+        at: 0.0,
         height,
         keyframes_only: false,
     };
@@ -161,7 +160,7 @@ impl Grab {
             let result = run(
                 command,
                 &|| stop() || reading.must_stop(),
-                &mut || {},
+                &mut |_| {},
                 &mut |_| {},
             );
             drop(reading);

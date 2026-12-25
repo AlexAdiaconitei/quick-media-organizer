@@ -40,7 +40,7 @@ pub fn copy_to_mp4(
         let written = run(
             command,
             &|| stop() || reading.must_stop(),
-            &mut || {
+            &mut |_| {
                 let written = fs::metadata(&partial).map_or(0, |meta| meta.len());
                 on_progress((written as f64 / size as f64).min(0.99));
             },

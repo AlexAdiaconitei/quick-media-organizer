@@ -374,13 +374,13 @@ impl Copying<'_> {
         if self.stopped() {
             return Err(PreviewFailure::Cancelled);
         }
-        let source = self
-            .session
-            .source(&tools)
-            .map_err(|_| PreviewFailure::Unreadable)?;
-
         std::thread::scope(|scope| {
-            scope.spawn(|| self.poster(&tools, key, source));
+            // It waits for nothing: it is the first thing the user sees.
+            scope.spawn(|| self.poster(&tools, key));
+            let source = self
+                .session
+                .source(&tools)
+                .map_err(|_| PreviewFailure::Unreadable)?;
             let copy = self.shared.previews.path(key, COPY);
             if failed == VideoPreviewMode::Native && source.plays_in_mp4(hevc) {
                 match self.copy(&tools, source, &copy) {
@@ -397,12 +397,11 @@ impl Copying<'_> {
         })
     }
 
-    fn poster(&self, tools: &FfmpegTools, key: &str, source: &Source) {
+    fn poster(&self, tools: &FfmpegTools, key: &str) {
         let poster = self.shared.previews.path(key, POSTER);
         if !poster.is_file() {
-            let at = (source.duration / 2.0).min(0.5);
             let stop = || self.stopped();
-            let made = strip::one_frame(tools, &self.session.path, at, 540, &poster, &stop);
+            let made = strip::first_frame(tools, &self.session.path, 540, &poster, &stop);
             if made.is_err() {
                 return;
             }

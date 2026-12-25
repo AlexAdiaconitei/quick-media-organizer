@@ -3,18 +3,36 @@
 use crate::child::end_with_app;
 use crate::video::{FfmpegTools, CANCELLED};
 use std::io::{BufRead, BufReader, Read};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{sync_channel, RecvTimeoutError};
 use std::time::Duration;
 
 /// How long ffmpeg may outlive the video it was started for.
 const POLL: Duration = Duration::from_millis(40);
 
+#[cfg(windows)]
+const BELOW_NORMAL_PRIORITY_CLASS: u32 = 0x0000_4000;
+#[cfg(not(windows))]
+const BELOW_NORMAL_PRIORITY_CLASS: u32 = 0;
+
 /// For long work: it gives way to everything else on the computer.
 pub fn background_ffmpeg(tools: &FfmpegTools) -> Command {
-    const BELOW_NORMAL_PRIORITY_CLASS: u32 = 0x0000_4000;
     ffmpeg(tools, BELOW_NORMAL_PRIORITY_CLASS)
 }
+
+/// What is left of `child`'s work is not urgent any more.
+#[cfg(windows)]
+pub fn give_way(child: &Child) {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::System::Threading::SetPriorityClass;
+
+    // SAFETY: `child` keeps its handle open. If it fails, or ffmpeg has just
+    // finished, nothing is lost.
+    unsafe { SetPriorityClass(child.as_raw_handle() as _, BELOW_NORMAL_PRIORITY_CLASS) };
+}
+
+#[cfg(not(windows))]
+pub fn give_way(_: &Child) {}
 
 /// For light work that someone is waiting to see. With low priority, it would
 /// not even start while something else keeps every core busy.
@@ -40,7 +58,7 @@ fn ffmpeg(tools: &FfmpegTools, priority: u32) -> Command {
 pub fn run(
     mut command: Command,
     stop: &dyn Fn() -> bool,
-    on_tick: &mut dyn FnMut(),
+    on_tick: &mut dyn FnMut(&Child),
     on_output: &mut dyn FnMut(&[u8]),
 ) -> Result<(), String> {
     let mut child = command
@@ -100,7 +118,7 @@ pub fn run(
         } else {
             std::thread::sleep(POLL);
         }
-        on_tick();
+        on_tick(&child);
         // Not before its output has been read to the end.
         if !printing {
             match child.try_wait() {
