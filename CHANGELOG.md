@@ -14,6 +14,11 @@ entries out of `Unreleased` and into a `## [x.y.z]` section.
 - The app now remembers every folder you work on, with its position, counters and
   undo history. A folder that was moved or changed drive letter can be pointed
   to its new place without losing any of it.
+- Added Home, the list of your folders with their progress and when you last opened
+  them. From there you can open, add, pin, rename, locate, show in the file
+  explorer or remove them from the list, with the mouse or the keyboard. Folders
+  can also be dropped on it, and "← Home" goes back to it at any moment.
+- Home shows when batch work is running or was interrupted.
 - Added a "Detect again" button to the batch video settings, for when the
   graphics driver or FFmpeg has changed.
 - Added support for `.mts`, `.m2ts`, `.ts`, `.webm` and `.mpg` videos. Trimming a
@@ -31,6 +36,13 @@ entries out of `Unreleased` and into a `## [x.y.z]` section.
 
 ### Changed
 
+- The app always starts on Home instead of reopening the last folder. The last one
+  is selected, so `Enter` opens it.
+- The welcome screen appears once, only when there are no folders yet, however it
+  is closed. It is in Help afterwards.
+- The window shows the logo from its first moment instead of a white or empty
+  screen. If starting takes over 10 seconds, it offers to retry and to see the
+  log.
 - The batch grid shows thumbnails of photos, HEIC files and videos, made in the
   background, instead of loading every original. Albums with thousands of files
   scroll smoothly.
@@ -64,6 +76,10 @@ entries out of `Unreleased` and into a `## [x.y.z]` section.
 
 ### Fixed
 
+- The welcome screen no longer flashes at every start, nor comes back when "Don't
+  show again" was not ticked.
+- `Esc` closes Help and Options when they are opened from the welcome screen.
+- A message that appears twice in a short time stays as long as it should.
 - Cleaning up video previews no longer deletes the one being watched or just
   made, even when it is larger than the limit.
 - A video whose picture cannot be decoded no longer plays only its sound.

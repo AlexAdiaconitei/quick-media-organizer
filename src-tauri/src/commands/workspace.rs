@@ -92,6 +92,17 @@ pub async fn list_workspaces<R: Runtime>(app: AppHandle<R>) -> Result<Vec<Worksp
 }
 
 #[tauri::command]
+pub async fn get_workspace_cover<R: Runtime>(
+    app: AppHandle<R>,
+    id: WorkspaceId,
+) -> Result<Option<MediaItem>, String> {
+    blocking(&app, "get_workspace_cover", move |app| {
+        workspaces::cover(&app.state::<Arc<Storage>>(), &id)
+    })
+    .await
+}
+
+#[tauri::command]
 pub async fn open_workspace<R: Runtime>(
     app: AppHandle<R>,
     id: WorkspaceId,

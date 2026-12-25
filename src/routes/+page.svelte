@@ -20,7 +20,7 @@
 
   const app = new App();
   setApp(app);
-  const { folderPicker, jobs, notices, preferences, updates, workspace } = app;
+  const { folderPicker, home, jobs, notices, preferences, updates, workspace } = app;
 
   const locale = $derived(preferences.locale);
   const demoMode = !!app.screenshotMode;
@@ -38,27 +38,41 @@
   });
 </script>
 
-<div
-  class="app-shell"
-  class:layout-sidebar={app.sidebarLayout}
-  class:layout-bottom={preferences.layoutMode === "bottom" && workspace.ready}
-  class:screenshot-demo={demoMode && app.screenshotMode !== "welcome"}
-  data-screenshot-ready={app.screenshotMode ?? undefined}
->
-  <AppHeader />
-  <WorkspaceBanners />
+<svelte:window
+  onfocus={() => {
+    // A disk may have been connected or removed meanwhile.
+    if (app.started && !demoMode && app.view === "home") void home.refresh();
+  }}
+/>
 
-  {#if app.view === "home"}
-    <HomeView />
-  {:else if app.view === "workspace"}
-    <WorkspaceView />
-  {/if}
+{#if app.started}
+  <div
+    class="app-shell"
+    class:layout-sidebar={app.sidebarLayout}
+    class:layout-bottom={preferences.layoutMode === "bottom" && workspace.ready}
+    class:screenshot-demo={demoMode && app.screenshotMode !== "welcome"}
+    data-screenshot-ready={app.screenshotMode ?? undefined}
+  >
+    <AppHeader />
+    <WorkspaceBanners />
 
-  {#if !app.sidebarLayout}
-    <WorkspaceShortcutBar vertical={false} />
-  {/if}
-</div>
+    {#if app.view === "home"}
+      <HomeView />
+    {:else if app.view === "workspace"}
+      <WorkspaceView />
+    {/if}
 
+    {#if app.view === "workspace" && !app.sidebarLayout}
+      <WorkspaceShortcutBar vertical={false} />
+    {/if}
+  </div>
+
+  <!-- Errors from the backend are message keys; other text comes out as it is. -->
+  <Toast message={translate(locale, notices.message)} error={notices.isError} onDismiss={notices.dismiss} />
+{/if}
+
+<!-- Always here, closed: their key listeners have to be older than the one in
+     `onMount`, see there. -->
 <FolderPicker
   {locale}
   open={folderPicker.open}
@@ -75,6 +89,7 @@
 <OptionsPanel
   {locale}
   open={app.showOptions}
+  hasFolder={!!workspace.data.folder_path}
   bind:sortMode={workspace.data.sort_mode}
   bind:scanRecursive={workspace.data.scan_recursive}
   bind:renameMode={workspace.data.rename_mode}
@@ -103,7 +118,7 @@
   onRunningChange={(running) => (jobs.running = running)}
   onClose={() => {
     jobs.closePanel();
-    workspace.focusRename();
+    app.focusMain();
   }}
   onSessionChanged={(state) => (workspace.data = state)}
   onError={(message) => notices.fail(message)}
@@ -131,9 +146,7 @@
   {locale}
   open={!!notices.confirm}
   message={notices.confirm?.message ?? ""}
+  confirmLabel={notices.confirm?.confirmLabel}
   onConfirm={() => notices.confirm?.onConfirm()}
-  onCancel={() => (notices.confirm = null)}
+  onCancel={notices.cancelConfirm}
 />
-
-<!-- Errors from the backend are message keys; other text comes out as it is. -->
-<Toast message={translate(locale, notices.message)} error={notices.isError} onDismiss={notices.dismiss} />

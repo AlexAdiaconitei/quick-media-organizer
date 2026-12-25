@@ -37,6 +37,10 @@
       return;
     }
     if (event.key === "Enter") {
+      // Held down since before the question: that is not an answer.
+      if (event.repeat) return event.preventDefault();
+      // A focused button is what the user is choosing, Cancel included.
+      if (event.target instanceof HTMLButtonElement) return;
       event.preventDefault();
       event.stopPropagation();
       onConfirm();

@@ -70,6 +70,7 @@ macro_rules! command_handler {
             $crate::commands::workspace::open_folder,
             $crate::commands::workspace::get_bootstrap,
             $crate::commands::workspace::list_workspaces,
+            $crate::commands::workspace::get_workspace_cover,
             $crate::commands::workspace::open_workspace,
             $crate::commands::workspace::add_workspace,
             $crate::commands::workspace::update_workspace,

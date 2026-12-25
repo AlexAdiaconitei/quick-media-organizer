@@ -1,12 +1,14 @@
 import { listen } from "@tauri-apps/api/event";
-import { createContext } from "svelte";
+import { createContext, tick } from "svelte";
 
 import { initErrorReporting, invokeLogged, reportError } from "../errorReporter";
-import { t, translate } from "../i18n";
+import { translate } from "../i18n";
 import { getScreenshotMode } from "../screenshotDemo";
+import { failSplash, removeSplash } from "../splash";
 import type { Bootstrap, StorageNotice } from "../types";
 import { applyScreenshotDemo } from "./demo";
 import { FolderPickerState } from "./folderPicker.svelte";
+import { Home } from "./home.svelte";
 import { Jobs } from "./jobs.svelte";
 import { Notices } from "./notices.svelte";
 import { Preferences } from "./preferences.svelte";
@@ -23,10 +25,14 @@ export class App {
   readonly preferences = new Preferences(this.notices);
   readonly jobs = new Jobs();
   readonly workspace = new Workspace(this.preferences, this.notices, this.jobs);
+  readonly home = new Home(this.workspace, this.preferences, this.notices);
   readonly folderPicker = new FolderPickerState(this.workspace, this.preferences, this.notices);
   readonly updates = new Updates(this.notices, this.preferences);
   readonly screenshotMode = getScreenshotMode();
 
+  /// False until the backend has said what there is. Nothing is drawn before:
+  /// the splash of app.html is still on screen.
+  started = $state(false);
   showOptions = $state(false);
   showHelp = $state(false);
 
@@ -37,57 +43,87 @@ export class App {
     this.preferences.layoutMode === "sidebar" && this.workspace.ready,
   );
   readonly workspaceDisabled = $derived(!this.workspace.ready || !this.workspace.idle);
-  readonly chromeDisabled = $derived(
-    this.preferences.showWelcome || this.workspace.actionInFlight,
+  readonly chromeDisabled = $derived(this.workspace.actionInFlight);
+  /// Something is on top of the view.
+  readonly covered = $derived(
+    this.showOptions ||
+      this.showHelp ||
+      this.jobs.panelOpen ||
+      this.updates.dialogOpen ||
+      !!this.notices.confirm,
   );
 
   start() {
     initErrorReporting();
     if (this.screenshotMode) {
       applyScreenshotDemo(this, this.screenshotMode);
+      void this.#reveal();
       return;
     }
     this.#load().catch((error) => {
       void reportError(String(error), { phase: "startup" });
-      this.notices.show(t(this.preferences.locale, "startupError"), true, 8000);
+      failSplash();
     });
   }
 
   async #load() {
-    const { notices, preferences, workspace } = this;
-    const settings = await preferences.load();
+    const { home, jobs, notices, preferences, workspace } = this;
     // Before asking: from then on notices only arrive as events.
     await listen<StorageNotice>("storage-notice", ({ payload }) => this.#showNotice(payload));
     await listen("queue-dates-ready", () => void workspace.settleQueue());
     const bootstrap = await invokeLogged<Bootstrap>("get_bootstrap");
+    preferences.apply(bootstrap.settings);
     workspace.start(bootstrap.state);
-    await notices.refreshErrorLog();
-    workspace.ffmpegAvailable = await invokeLogged<boolean>("check_ffmpeg");
-
-    if (settings.last_folder_path) {
-      try {
-        await workspace.resume(settings.last_folder_path);
-      } catch (error) {
-        notices.fail(error);
-      }
+    home.show(bootstrap.workspaces);
+    if (!bootstrap.settings.first_run_completed && bootstrap.workspaces.length === 0) {
+      preferences.introduce();
     }
+    await this.#reveal();
 
-    // Last, so that resuming a folder does not cover them.
-    for (const notice of bootstrap.notices) this.#showNotice(notice);
-    // By now the user may be using something else.
-    if (document.activeElement === document.body) workspace.focusRename();
     preferences.startSaving();
+    for (const notice of bootstrap.notices) this.#showNotice(notice);
+    // None of this holds up the first screen, nor each other.
+    void home.refresh();
+    const inBackground = [
+      notices.refreshErrorLog(),
+      workspace.checkFfmpeg(),
+      home.listenForDrops(() => this.view === "home" && !this.covered),
+      home.followJob(),
+    ];
+    for (const work of inBackground) {
+      work.catch((error) => void reportError(String(error), { phase: "startup" }));
+    }
     void this.updates.scheduleCheck();
+  }
+
+  /// Swaps the splash for the first view, already drawn.
+  async #reveal() {
+    this.started = true;
+    await tick();
+    removeSplash();
+    // By now the user may be using something else.
+    if (document.activeElement === document.body) this.focusMain();
   }
 
   #showNotice({ key, args }: StorageNotice) {
     this.notices.show(translate(this.preferences.locale, key, args), true, 12000);
   }
 
-  async finishWelcome() {
-    await this.preferences.finishWelcome();
-    this.workspace.focusRename();
-  }
+  /// Puts the keyboard back on the view once nothing covers it.
+  focusMain = () => {
+    if (this.view === "home") void this.home.focus();
+    else this.workspace.focusRename();
+  };
+
+  closeWelcome = () => {
+    this.preferences.showWelcome = false;
+    this.focusMain();
+  };
+
+  goHome = async () => {
+    const id = this.workspace.data.workspace_id;
+    if (await this.workspace.close()) await this.home.enter(id);
+  };
 
   toggleMetadata = () => {
     this.preferences.showMetadata = !this.preferences.showMetadata;
@@ -99,6 +135,7 @@ export class App {
 
   closeOptions = async () => {
     this.showOptions = false;
+    this.focusMain();
     if (await this.workspace.applyOptions()) await this.preferences.save();
   };
 
@@ -108,6 +145,7 @@ export class App {
 
   closeHelp = () => {
     this.showHelp = false;
+    this.focusMain();
   };
 }
 

@@ -43,6 +43,25 @@ const isDeleteKey = (event: KeyboardEvent) =>
   !event.altKey &&
   !hasModifier(event);
 
+/// Keys of the list of folders. They also work from its search field, and
+/// from nowhere in particular.
+const inList = (name: string) => (event: KeyboardEvent) => {
+  const target = targetOf(event);
+  return (
+    event.key === name &&
+    !event.altKey &&
+    !hasModifier(event) &&
+    (target?.id === "home-search" || isRowOrPage(target))
+  );
+};
+/// Same, but in the search field they edit the text.
+const onRow = (name: string) => (event: KeyboardEvent) =>
+  event.key === name && !hasModifier(event) && isRowOrPage(targetOf(event));
+
+function isRowOrPage(target: HTMLElement | null): boolean {
+  return !target || target.tagName === "BODY" || !!target.closest(".workspace-open");
+}
+
 /// "[" and "]" by what they type, however the layout gets there: on a Spanish
 /// keyboard that is AltGr, which may look like Ctrl+Alt.
 const bracket = (char: "[" | "]") => (event: KeyboardEvent) =>
@@ -62,7 +81,7 @@ const altBracket = (char: "[" | "]") => (event: KeyboardEvent) => {
 /// Every shortcut of the app, most specific situation first: what is on top of
 /// the screen answers before what is underneath.
 export function appShortcuts(app: App): ShortcutContext[] {
-  const { folderPicker, jobs, notices, preferences, updates, workspace } = app;
+  const { folderPicker, home, jobs, notices, preferences, updates, workspace } = app;
   const actions = shortcutActions(app);
 
   /// Holding the key goes as fast as files can be shown. Queueing the repeats
@@ -94,16 +113,6 @@ export function appShortcuts(app: App): ShortcutContext[] {
       active: () => updates.dialogOpen,
       exclusive: true,
       shortcuts: [],
-    },
-    {
-      id: "welcome",
-      active: () => preferences.showWelcome,
-      exclusive: true,
-      shortcuts: [
-        { id: "welcome.help", matches: isHelpKey, run: app.openHelp },
-        { id: "welcome.options", matches: mod("o"), run: app.openOptions },
-        { id: "welcome.batch", matches: mod("b"), run: jobs.openPanel },
-      ],
     },
     {
       id: "folderPicker",
@@ -144,6 +153,18 @@ export function appShortcuts(app: App): ShortcutContext[] {
       shortcuts: [{ id: "help.close", matches: key("Escape"), run: app.closeHelp }],
     },
     {
+      // Under the dialogs, which can be opened from it.
+      id: "welcome",
+      active: () => preferences.showWelcome,
+      exclusive: true,
+      shortcuts: [
+        { id: "welcome.close", matches: key("Escape"), run: app.closeWelcome },
+        { id: "welcome.help", matches: isHelpKey, run: app.openHelp },
+        { id: "welcome.options", matches: mod("o"), run: app.openOptions },
+        { id: "welcome.batch", matches: mod("b"), run: jobs.openPanel },
+      ],
+    },
+    {
       id: "global",
       active: () => true,
       shortcuts: [
@@ -157,6 +178,61 @@ export function appShortcuts(app: App): ShortcutContext[] {
           run: (event) => {
             if (canNavigate()) skip(event);
           },
+        },
+      ],
+    },
+    {
+      id: "home",
+      active: () => app.view === "home",
+      exclusive: true,
+      shortcuts: [
+        { id: "home.previous", matches: inList("ArrowUp"), run: () => home.move("previous") },
+        { id: "home.next", matches: inList("ArrowDown"), run: () => home.move("next") },
+        { id: "home.first", matches: onRow("Home"), run: () => home.move("first") },
+        { id: "home.last", matches: onRow("End"), run: () => home.move("last") },
+        {
+          id: "home.open",
+          // A focused row or button answers to its own Enter.
+          matches: (event) => inList("Enter")(event) && !event.repeat && !isInteractive(targetOf(event)),
+          run: () => home.selected && void home.open(home.selected),
+        },
+        {
+          id: "home.remove",
+          matches: (event) => isDeleteKey(event) && onRow("Delete")(event),
+          when: () => !!home.selected,
+          run: () => home.selected && home.remove(home.selected),
+        },
+        {
+          id: "home.rename",
+          matches: onRow("F2"),
+          when: () => !!home.selected,
+          run: () => home.selected && home.startRenaming(home.selected),
+        },
+        {
+          id: "home.search",
+          matches: mod("f"),
+          when: () => !!home.searchField,
+          run: () => home.searchField?.focus(),
+        },
+        {
+          id: "home.cancelOpening",
+          matches: key("Escape"),
+          when: () => !!workspace.opening,
+          run: () => void home.cancelOpening(),
+        },
+        {
+          id: "home.clearSearch",
+          matches: key("Escape"),
+          when: () => !!home.query,
+          run: () => {
+            home.query = "";
+            void home.focus();
+          },
+        },
+        {
+          id: "home.help",
+          matches: (event) => isHelpKey(event) && !isTextField(targetOf(event)),
+          run: app.openHelp,
         },
       ],
     },

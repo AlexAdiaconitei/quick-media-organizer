@@ -43,6 +43,9 @@ export class Workspace {
   pendingTrim = $state(false);
   ffmpegAvailable = $state(true);
   actionInFlight = $state(false);
+  /// A folder is on its way. What is open is about to be replaced.
+  /// `id` is null if it is not on the list yet.
+  opening = $state.raw<{ id: string | null } | null>(null);
   /// Handles to the mounted elements, null while they are not on screen.
   renameInput = $state<HTMLInputElement | null>(null);
   video = $state<HTMLVideoElement | null>(null);
@@ -58,7 +61,7 @@ export class Workspace {
       !this.data.session_complete,
   );
   /// No action or job is holding the files.
-  readonly idle = $derived.by(() => !this.actionInFlight && !this.#jobs.running);
+  readonly idle = $derived.by(() => !this.actionInFlight && !this.opening && !this.#jobs.running);
   readonly finished = $derived(
     !!this.data.folder_path && (!!this.data.session_complete || this.data.total === 0),
   );
@@ -69,8 +72,7 @@ export class Workspace {
   /// Settles when the last call that replaces `data` has been answered.
   #lastTurn: Promise<unknown> = Promise.resolve();
   #skipsInFlight = 0;
-  /// A folder has been asked for since the app started.
-  #opened = false;
+  #openings = 0;
 
   constructor(preferences: Preferences, notices: Notices, jobs: Jobs) {
     this.#preferences = preferences;
@@ -89,28 +91,47 @@ export class Workspace {
     });
   }
 
-  /// Opens the folder of the last time, unless the user was quicker and has
-  /// already asked for one.
-  async resume(path: string) {
-    if (this.#opened) return;
-    this.#notices.show(t(this.#preferences.locale, "resumingFolder"));
-    await this.open(path);
-  }
-
   /// What the backend had when the app started. A folder asked for before the
   /// answer arrives is newer.
   start(state: FrontendState) {
-    if (!this.#opened) this.data = state;
+    if (this.#openings === 0) this.data = state;
   }
 
-  async open(path: string) {
-    this.#opened = true;
-    const state = await this.#inTurn(async () => {
-      this.data = await invokeLogged<FrontendState>("open_folder", { path });
-      return this.data;
-    });
+  /// Any folder, on the list or not. False if another opening replaced it.
+  open(path: string): Promise<boolean> {
+    return this.#open(null, "open_folder", { path });
+  }
+
+  openKnown(id: string): Promise<boolean> {
+    return this.#open(id, "open_workspace", { id });
+  }
+
+  /// Not in turn with the rest: a disk that does not answer would keep the
+  /// user from choosing another folder. The last one asked for wins, here and
+  /// in the backend.
+  async #open(
+    id: string | null,
+    command: string,
+    args: Record<string, unknown>,
+  ): Promise<boolean> {
+    const ticket = ++this.#openings;
+    this.opening = { id };
+    let state: FrontendState;
+    try {
+      await this.#lastTurn;
+      state = await invokeLogged<FrontendState>(command, args);
+    } catch (error) {
+      if (ticket !== this.#openings) return false;
+      throw error;
+    } finally {
+      if (ticket === this.#openings) this.opening = null;
+    }
+    if (ticket !== this.#openings) return false;
+
+    this.#leaveFile();
+    this.data = state;
+    this.#preferences.showWelcome = false;
     const { locale } = this.#preferences;
-    this.resumeBanner = false;
     if (state.session_reset) {
       this.#notices.show(t(locale, "sessionPositionReset"), false, 6000);
     } else if (state.resume_from && state.total > 0) {
@@ -124,18 +145,38 @@ export class Workspace {
         8000,
       );
     }
+    this.focusRename();
+    void this.#notices.refreshErrorLog();
+    return true;
+  }
+
+  /// Saves and closes, and gives up on any folder that is still opening.
+  /// False if it could not be saved: then it stays open.
+  async close(): Promise<boolean> {
+    if (this.actionInFlight) return false;
+    this.#openings += 1;
+    this.opening = null;
+    if (!(await this.#replaceState("close_workspace"))) return false;
+    this.#leaveFile();
+    return true;
+  }
+
+  #leaveFile() {
+    this.resumeBanner = false;
     this.renameValue = "";
+    this.#notices.trim = "";
+  }
+
+  async checkFfmpeg() {
+    this.ffmpegAvailable = await invokeLogged<boolean>("check_ffmpeg");
   }
 
   openDialog = async () => {
-    const folder = await invokeLogged<string | null>("pick_folder");
-    if (!folder) return;
     try {
-      await this.open(folder);
-      this.focusRename();
-      await this.#notices.refreshErrorLog();
+      const folder = await invokeLogged<string | null>("pick_folder");
+      if (folder) await this.open(folder);
     } catch (error) {
-      this.#notices.fail(error, 2200);
+      this.#notices.fail(error);
     }
   };
 

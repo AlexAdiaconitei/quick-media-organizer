@@ -39,6 +39,22 @@
   box-shadow: 0 8px 24px rgba(255, 255, 255, 0.08);
 }
 
+.app-header .brand {
+  min-width: 0;
+}
+
+.home-btn {
+  flex: none;
+  padding: 0.5rem 0.9rem;
+  font-size: 0.88rem;
+}
+
+.folder-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .progress-wrap {
   flex: 1;
   max-width: 280px;
@@ -67,6 +83,7 @@
 }
 
 .toolbar-actions {
+  flex: none;
   display: flex;
   align-items: center;
   gap: 0.5rem;

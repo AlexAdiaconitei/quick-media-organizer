@@ -18,7 +18,7 @@ import { App } from "../state/app.svelte";
 import { appShortcuts } from "./contexts";
 import { createKeyHandler } from "./registry";
 
-type Target = { id?: string; tagName: string; type?: string; chip?: boolean };
+type Target = { id?: string; tagName: string; type?: string; chip?: boolean; row?: boolean };
 
 const RENAME: Target = { id: "rename-input", tagName: "INPUT" };
 const PAGE: Target = { tagName: "BODY" };
@@ -56,7 +56,10 @@ function press(
     target: {
       id: "",
       classList: { contains: () => false },
-      closest: () => (target.chip ? {} : null),
+      closest: (selector: string) =>
+        (selector === ".kbd-chip" && target.chip) || (selector === ".workspace-open" && target.row)
+          ? {}
+          : null,
       ...target,
     },
     ...init,
@@ -68,7 +71,6 @@ beforeEach(() => {
   vi.stubGlobal("navigator", { platform: "Win32", language: "en" });
   backend.calls.length = 0;
   app = new App();
-  app.preferences.showWelcome = false;
   // An open folder on a video, saving into an armed folder.
   app.workspace.data = buildScreenshotVideoWorkspaceState();
 });
@@ -248,24 +250,93 @@ describe("while something is running", () => {
   });
 });
 
-describe("without a folder", () => {
-  it("only offers what does not need one", () => {
+describe("on Home", () => {
+  const ROW: Target = { tagName: "BUTTON", row: true };
+  const SEARCH: Target = { id: "home-search", tagName: "INPUT", type: "search" };
+  const folder = (id: string, last_opened_at: string) =>
+    ({ id, name: id, path: id, pinned: false, availability: "available", last_opened_at }) as const;
+
+  beforeEach(() => {
+    vi.stubGlobal("document", { activeElement: null });
     app.workspace.data.folder_path = null;
-    for (const combo of ["Ctrl+z", "Ctrl+d", "Ctrl+f", "Enter", "ArrowRight", "?"]) {
+    app.home.items = [folder("a", "1"), folder("b", "3"), folder("c", "2")];
+  });
+
+  it("goes through the folders, from the last one opened", async () => {
+    expect(app.home.selected?.id).toBe("b");
+    expect(press("ArrowDown", ROW)).toBe("home.next");
+    expect(press("ArrowDown", ROW)).toBe("home.next");
+    expect(app.home.selected?.id).toBe("c");
+    expect(press("Home")).toBe("home.first");
+    expect(press("ArrowUp")).toBe("home.previous");
+    expect(app.home.selected?.id).toBe("a");
+    expect(press("End")).toBe("home.last");
+    expect(press("Enter")).toBe("home.open");
+    await vi.waitFor(() => expect(backend.calls).toContain('open_workspace {"id":"c"}'));
+  });
+
+  it("removes only after asking, and renames", () => {
+    expect(press("Delete", ROW, { repeat: true })).toBeNull();
+    expect(press("Delete", ROW)).toBe("home.remove");
+    expect(app.notices.confirm).not.toBeNull();
+    expect(backend.calls).toEqual([]);
+    app.notices.confirm = null;
+    expect(press("F2", ROW)).toBe("home.rename");
+    expect(app.home.renamingId).toBe("b");
+  });
+
+  it("lets the search field edit its text and the list move", () => {
+    for (const combo of ["Delete", "Home", "End", "F2", "?"]) {
+      expect(press(combo, SEARCH), combo).toBeNull();
+    }
+    expect(press("ArrowDown", SEARCH)).toBe("home.next");
+    app.home.query = "a";
+    expect(press("Escape", SEARCH)).toBe("home.clearSearch");
+    expect(press("Enter", SEARCH)).toBe("home.open");
+    expect(press("Escape", SEARCH)).toBe("home.cancelOpening");
+  });
+
+  it("leaves other buttons and fields alone", () => {
+    for (const combo of ["Enter", "Delete", "ArrowDown", "F2"]) {
+      expect(press(combo, BUTTON), combo).toBeNull();
+      expect(press(combo, { tagName: "INPUT", type: "text" }), combo).toBeNull();
+    }
+    // The row's own click opens it.
+    expect(press("Enter", ROW)).toBeNull();
+  });
+
+  it("offers nothing that needs an open folder", () => {
+    for (const combo of ["Ctrl+z", "Ctrl+d", "Ctrl+f", "ArrowRight"]) {
       expect(press(combo), combo).toBeNull();
     }
     expect(press("Ctrl+b")).toBe("batch.open");
+    app.jobs.panelOpen = false;
+    expect(press("?")).toBe("home.help");
+  });
+
+  it("does nothing on an empty list", () => {
+    app.home.items = [];
+    for (const combo of ["Delete", "F2"]) expect(press(combo), combo).toBeNull();
+    press("Enter");
+    press("ArrowDown");
+    expect(backend.calls).toEqual([]);
   });
 });
 
 describe("with something on top", () => {
-  it("keeps the welcome screen to help, options and batch", () => {
+  it("keeps the rules to help, options and batch, each closed before them", () => {
     app.preferences.showWelcome = true;
-    expect(press("?")).toBe("welcome.help");
-    expect(press("Ctrl+o")).toBe("welcome.options");
-    expect(press("Ctrl+b")).toBe("welcome.batch");
     expect(press("Ctrl+d")).toBeNull();
     expect(press("Enter")).toBeNull();
+    expect(press("?")).toBe("welcome.help");
+    expect(press("Escape")).toBe("help.close");
+    expect(press("Ctrl+o")).toBe("welcome.options");
+    expect(press("Escape")).toBe("options.close");
+    expect(press("Ctrl+b")).toBe("welcome.batch");
+    expect(press("Escape")).toBeNull();
+    app.jobs.panelOpen = false;
+    expect(press("Escape")).toBe("welcome.close");
+    expect(app.preferences.showWelcome).toBe(false);
   });
 
   it("gives the folder picker Escape and Enter, except in its own field", () => {
