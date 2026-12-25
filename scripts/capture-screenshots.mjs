@@ -21,11 +21,11 @@ const BASE = `http://localhost:${devPort(process.env)}`;
 
 const WELCOME_VIEWPORT = { width: 880, height: 660 };
 /** Tall enough for the sidebar's tabs, metadata and shortcut bar */
-const WORKSPACE_VIEWPORT = { width: 1320, height: 1120 };
+const WORKSPACE_VIEWPORT = { width: 1320, height: 900 };
 /** The video sidebar also carries the trim panel and its notes */
-const VIDEO_VIEWPORT = { width: 1320, height: 1440 };
+const VIDEO_VIEWPORT = { width: 1320, height: 1120 };
 /** The settings are one long form: in full, it needs the room */
-const SETTINGS_VIEWPORT = { width: 1200, height: 1900 };
+const SETTINGS_VIEWPORT = { width: 1200, height: 1400 };
 
 async function waitForServer(maxMs = 45000) {
   const start = Date.now();
@@ -109,7 +109,7 @@ async function main() {
   await page.setViewportSize(WELCOME_VIEWPORT);
   await page.goto(`${BASE}/?screenshot=welcome`, { waitUntil: "networkidle" });
   await page.waitForSelector("[data-screenshot-ready='welcome']", { timeout: 15000 });
-  await page.locator(".welcome-card").screenshot({
+  await page.locator(".app-shell").screenshot({
     path: join(OUT_DIR, "welcome.png"),
   });
 

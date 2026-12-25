@@ -17,7 +17,8 @@ entries out of `Unreleased` and into a `## [x.y.z]` section.
 - Added Home, the list of your folders with their progress and when you last opened
   them. From there you can open, add, pin, rename, locate, show in the file
   explorer or remove them from the list, with the mouse or the keyboard. Folders
-  can also be dropped on it, and "← Home" goes back to it at any moment.
+  can also be dropped on it, and the arrow of the header goes back to it at any
+  moment.
 - Every screen shows how the jobs are going, in the header. It opens a list where
   each one can be followed, cancelled, tried again or have its result opened.
 - Added a "Detect again" button to the batch video settings, for when the
@@ -82,6 +83,17 @@ entries out of `Unreleased` and into a `## [x.y.z]` section.
 
 ### Changed
 
+- The whole app has a new look, the same on every screen, with icons in its buttons.
+  The keys are the same. The most used actions of Review (save, choose a folder,
+  skip, delete and undo) are now buttons too, next to the name.
+- Review says where the file will be saved, and which characters of a name will be
+  left out, before you press `Enter`. The photo arrives from the side that tells what
+  was done, and undoing brings it back from where it left.
+- The folder picker shows in grey what `Tab` will complete.
+- In the grid and in batch optimize, a button next to each day selects all of it.
+- The less used settings of batch optimize and the notes of the trim panel are folded.
+- The language is changed on Home or in the options, and no longer from the header of
+  the other screens.
 - Batch optimize is now a screen instead of a dialog with three steps. The files,
   the settings and the jobs are in sight at once, more jobs can be added while one
   runs, and you can leave at any moment.

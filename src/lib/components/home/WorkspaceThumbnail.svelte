@@ -53,8 +53,8 @@
     width: 56px;
     height: 56px;
     overflow: hidden;
-    border-radius: 10px;
-    background: rgba(255, 255, 255, 0.045);
+    border-radius: var(--radius);
+    background: var(--surface);
   }
 
   img {
@@ -64,14 +64,14 @@
   }
 
   rect {
-    fill: #1c1c21;
-    stroke: rgba(255, 255, 255, 0.2);
+    fill: var(--surface);
+    stroke: var(--control-line);
     stroke-width: 1.2;
   }
 
   .front {
-    fill: #26262c;
-    stroke: rgba(255, 255, 255, 0.32);
+    fill: var(--surface-hover);
+    stroke: var(--control-line);
   }
 
   path {

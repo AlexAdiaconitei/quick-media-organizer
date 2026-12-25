@@ -3,6 +3,7 @@
   /// closes it.
   import { t } from "../i18n";
   import { getApp } from "../state/app.svelte";
+  import Icon from "./Icon.svelte";
   import JobList from "./JobList.svelte";
 
   const app = getApp();
@@ -42,11 +43,13 @@
     {/if}
     <button
       type="button"
-      class="close"
+      class="icon-btn small"
       aria-label={t(locale, "common.close")}
       title={t(locale, "common.close")}
-      onclick={app.closeJobs}>×</button
+      onclick={app.closeJobs}
     >
+      <Icon name="close" />
+    </button>
   </header>
   <div class="list">
     {#if jobs.shown.length > 0}
@@ -62,16 +65,27 @@
   .jobs-panel {
     position: fixed;
     z-index: 40;
-    top: calc(var(--header-h) + 0.5rem);
-    right: 1rem;
+    top: calc(var(--header-h) + 8px);
+    right: 16px;
     display: flex;
     flex-direction: column;
-    width: min(480px, calc(100vw - 2rem));
-    max-height: calc(var(--window-h) - var(--header-h) - 1.5rem);
-    border: 1px solid var(--border-strong);
+    width: 480px;
+    max-width: calc(100% - 32px);
+    max-height: calc(var(--window-h) - var(--header-h) - 24px);
     border-radius: var(--radius-lg);
     background: var(--bg-elevated);
-    box-shadow: var(--shadow);
+    box-shadow:
+      inset 0 0 0 1px var(--border-strong),
+      var(--shadow);
+    transform-origin: top right;
+    animation: unfold 160ms var(--out);
+  }
+
+  @keyframes unfold {
+    from {
+      opacity: 0;
+      transform: scale(0.97);
+    }
   }
 
   .jobs-panel:focus {
@@ -81,41 +95,26 @@
   header {
     display: flex;
     align-items: center;
-    gap: 0.5rem;
-    padding: 0.75rem 0.75rem 0.6rem 1rem;
+    gap: 8px;
+    padding: 12px 12px 8px 16px;
   }
 
   h2 {
     flex: 1;
     margin: 0;
-    font-size: 1rem;
-  }
-
-  .close {
-    width: 1.9rem;
-    height: 1.9rem;
-    border: 0;
-    border-radius: 999px;
-    background: none;
-    color: var(--text);
-    font-size: 1.1rem;
-    line-height: 1;
-  }
-
-  .close:hover {
-    background: var(--surface-hover);
+    font-size: var(--size-lg);
   }
 
   .list {
     min-height: 0;
-    padding: 0 0.75rem 0.75rem;
+    padding: 0 12px 12px;
     overflow-y: auto;
   }
 
   p {
-    margin: 0.75rem 0.25rem 0;
+    margin: 12px 4px 0;
     color: var(--muted);
-    font-size: 0.78rem;
+    font-size: var(--size-sm);
     line-height: 1.45;
   }
 </style>

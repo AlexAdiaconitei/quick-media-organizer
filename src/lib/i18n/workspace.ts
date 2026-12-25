@@ -1,5 +1,12 @@
 export const workspace = {
   en: {
+    nameEmpty: "Type a name, or skip to the next one.",
+    nameKept: "Leave it empty to keep its name.",
+    nameReady: "Enter saves it and shows the next one.",
+    nameInvalid: "A name cannot have {characters}: it will be left out.",
+    sameFolder: "In this same folder",
+    changeFolder: "Choose the folder to save to",
+    leaveFolder: "Save in this same folder again",
     nameLabel: "Name",
     namePlaceholder: "Type a descriptive name…",
     armedFolder: "Save to",
@@ -11,8 +18,7 @@ export const workspace = {
     sessionReachedEnd: "You've reached the last file in this folder.",
     restartQueue: "Start over",
     continueReviewing: "Stay on last file",
-    sessionStats:
-      "{renamed} renamed · {trashed} deleted · {moved} moved · {skipped} skipped",
+    sessionStat: { renamed: "Renamed", moved: "Moved", trashed: "Deleted", skipped: "Skipped" },
     writeName: "Write a name before pressing Enter.",
     armedMoveEmpty: "Saving to folder with original filename.",
     chooseFolder: "Choose or type a folder path.",
@@ -75,7 +81,8 @@ export const workspace = {
       noMatches: "No matching folders — Enter creates a new path",
     },
     metadata: {
-      toggle: "Press {key} for details",
+      title: "Details",
+      toggle: "Show or hide the details ({key})",
       file: "File",
       date: "Date",
       size: "Size",
@@ -84,6 +91,13 @@ export const workspace = {
     },
   },
   es: {
+    nameEmpty: "Escribe un nombre, o salta al siguiente.",
+    nameKept: "Déjalo vacío para conservar su nombre.",
+    nameReady: "Enter lo guarda y muestra el siguiente.",
+    nameInvalid: "Un nombre no puede llevar {characters}: se quitará.",
+    sameFolder: "En esta misma carpeta",
+    changeFolder: "Elegir la carpeta donde guardar",
+    leaveFolder: "Volver a guardar en esta misma carpeta",
     nameLabel: "Nombre",
     namePlaceholder: "Escribe un nombre descriptivo…",
     armedFolder: "Guardar en",
@@ -95,8 +109,7 @@ export const workspace = {
     sessionReachedEnd: "Has llegado al último archivo de esta carpeta.",
     restartQueue: "Empezar de nuevo",
     continueReviewing: "Quedarme en el último",
-    sessionStats:
-      "{renamed} renombrados · {trashed} eliminados · {moved} movidos · {skipped} saltados",
+    sessionStat: { renamed: "Renombrados", moved: "Movidos", trashed: "Eliminados", skipped: "Saltados" },
     writeName: "Escribe un nombre antes de pulsar Enter.",
     armedMoveEmpty: "Guardando en carpeta con el nombre original.",
     chooseFolder: "Elige o escribe una ruta de carpeta.",
@@ -158,7 +171,8 @@ export const workspace = {
       noMatches: "Ninguna carpeta coincide — Enter crea una ruta nueva",
     },
     metadata: {
-      toggle: "Pulsa {key} para ver detalles",
+      title: "Detalles",
+      toggle: "Mostrar u ocultar los detalles ({key})",
       file: "Archivo",
       date: "Fecha",
       size: "Tamaño",

@@ -1,10 +1,15 @@
 <script lang="ts">
+  import Icon from "./Icon.svelte";
   import JobsButton from "./JobsButton.svelte";
+  import Logo from "./Logo.svelte";
+  import Segmented from "./Segmented.svelte";
   import { format, t } from "../i18n";
+  import { modLabel } from "../shortcuts";
   import { getApp } from "../state/app.svelte";
+  import type { Locale } from "../types";
 
   const app = getApp();
-  const { home, jobs, preferences, updates, workspace } = app;
+  const { home, preferences, updates, workspace } = app;
 
   const locale = $derived(preferences.locale);
   const progress = $derived(workspace.progress);
@@ -15,115 +20,158 @@
       folderPath.split(/[/\\]/).findLast(Boolean) ??
       "",
   );
+  const LANGUAGES: { value: Locale; label: string }[] = [
+    { value: "en", label: "EN" },
+    { value: "es", label: "ES" },
+  ];
 </script>
 
 <header class="app-header">
   {#if inWorkspace}
     <div class="brand">
       <button
-        class="ghost-btn home-btn"
+        type="button"
+        class="icon-btn"
+        aria-label={t(locale, "home.back")}
         title={t(locale, "home.backHint")}
         disabled={app.chromeDisabled}
         onclick={app.goHome}
       >
-        <span aria-hidden="true">←</span>
-        {t(locale, "home.back")}
+        <Icon name="back" />
       </button>
       <div class="folder-name" title={folderPath}>{folderName}</div>
     </div>
 
-    <div class="progress-wrap">
-      <div class="progress-bar">
-        <div class="progress-fill" style:width={`${progress.percent}%`}></div>
-      </div>
-      <div class="progress-label">{progress.current} / {progress.total}</div>
-    </div>
+    <Segmented
+      class="view-switch"
+      label={t(locale, "grid.switch")}
+      value={app.view === "grid" ? "grid" : "workspace"}
+      disabled={app.chromeDisabled}
+      options={[
+        {
+          value: "workspace",
+          label: t(locale, "grid.reviewTab"),
+          icon: "photo",
+          title: `${t(locale, "grid.reviewView")} (G)`,
+        },
+        {
+          value: "grid",
+          label: t(locale, "grid.title"),
+          icon: "grid",
+          title: `${t(locale, "grid.gridView")} (G)`,
+        },
+      ]}
+      onchange={(view) => (view === "grid" ? app.openGrid() : app.closeGrid())}
+    />
   {:else if app.view === "batch"}
     <div class="brand">
-      <button class="ghost-btn home-btn" title={t(locale, "batch.backHint")} onclick={app.closeBatch}>
-        <span aria-hidden="true">←</span>
-        {t(locale, "editor.back")}
+      <button
+        type="button"
+        class="icon-btn"
+        aria-label={t(locale, "editor.back")}
+        title={t(locale, "batch.backHint")}
+        onclick={app.closeBatch}
+      >
+        <Icon name="back" />
       </button>
       <h1 class="folder-name">{t(locale, "batch.title")}</h1>
     </div>
   {:else}
     <div class="brand">
-      <div class="brand-mark" aria-hidden="true">◈</div>
+      <Logo />
       <div>{t(locale, "appTitle")}</div>
     </div>
   {/if}
 
   <div class="toolbar-actions">
     {#if inWorkspace}
-      <div class="view-switch" role="group" aria-label={t(locale, "grid.switch")}>
-        <button
-          aria-pressed={app.view === "workspace"}
-          aria-label={t(locale, "grid.reviewView")}
-          title="{t(locale, 'grid.reviewView')} (G)"
-          disabled={app.chromeDisabled}
-          onclick={app.closeGrid}
-        >
-          <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="1.5" /></svg>
-        </button>
-        <button
-          aria-pressed={app.view === "grid"}
-          aria-label={t(locale, "grid.gridView")}
-          title="{t(locale, 'grid.gridView')} (G)"
-          disabled={app.chromeDisabled}
-          onclick={app.openGrid}
-        >
-          <svg viewBox="0 0 16 16" aria-hidden="true">
-            <rect x="2" y="2" width="5" height="5" rx="1" /><rect x="9" y="2" width="5" height="5" rx="1" />
-            <rect x="2" y="9" width="5" height="5" rx="1" /><rect x="9" y="9" width="5" height="5" rx="1" />
-          </svg>
-        </button>
+      <div class="progress-wrap">
+        <div class="progress-label">
+          {format(locale, "progress", { current: progress.current, total: progress.total })}
+        </div>
+        <div class="progress-bar" aria-hidden="true">
+          <div class="progress-fill" style:--done={progress.percent / 100}></div>
+        </div>
       </div>
     {/if}
     {#if app.reviewing && workspace.data.current_index > 0}
       <button
-        class="ghost-btn"
+        type="button"
+        class="icon-btn"
         aria-label={t(locale, "restartQueue")}
         title={t(locale, "restartQueue")}
         onclick={workspace.restart}
       >
-        <span class="short" aria-hidden="true">↺</span>
-        <span class="optional">{t(locale, "restartQueue")}</span>
+        <Icon name="restart" />
       </button>
     {/if}
     <JobsButton />
-    <div class="locale-switch">
-      <button class:active={locale === "en"} onclick={() => preferences.changeLocale("en")}>EN</button>
-      <button class:active={locale === "es"} onclick={() => preferences.changeLocale("es")}>ES</button>
-    </div>
     {#if updates.available}
       <button
-        class="ghost-btn update-chip"
+        type="button"
+        class="icon-btn update-chip"
         aria-label={t(locale, "update.available")}
-        onclick={() => (updates.dialogOpen = true)}
         title={format(locale, "update.versions", {
           current: updates.available.currentVersion,
           next: updates.available.version,
         })}
+        onclick={() => (updates.dialogOpen = true)}
       >
-        <span class="update-dot" aria-hidden="true"></span>
-        <span class="optional">{t(locale, "update.available")}</span>
+        <Icon name="download" />
       </button>
     {/if}
-    {#if !inWorkspace}
-      <button class="ghost-btn" onclick={app.openHelp}>{t(locale, "shortcuts.help")}</button>
+    {#if app.view === "home"}
+      <Segmented
+        class="locale-switch"
+        label={t(locale, "options.language")}
+        value={locale}
+        options={LANGUAGES}
+        onchange={(next) => void preferences.changeLocale(next)}
+      />
     {/if}
+    {#if inWorkspace || preferences.showWelcome}
+      <button
+        type="button"
+        class="icon-btn"
+        aria-label={t(locale, "openFolder")}
+        title={t(locale, "openFolder")}
+        onclick={workspace.openDialog}
+      >
+        <Icon name="folderOpen" />
+      </button>
+    {/if}
+    {#if !preferences.showWelcome && app.view !== "batch"}
+      <button
+        type="button"
+        class="icon-btn"
+        aria-label={t(locale, "batch.open")}
+        title="{t(locale, 'batch.open')} ({modLabel('B')})"
+        disabled={app.chromeDisabled}
+        onclick={app.openBatch}
+      >
+        <Icon name="compress" />
+      </button>
+    {/if}
+    <button
+      type="button"
+      class="icon-btn"
+      aria-label={t(locale, "shortcuts.help")}
+      title="{t(locale, 'shortcuts.help')} (?)"
+      onclick={app.openHelp}
+    >
+      <Icon name="help" />
+    </button>
     {#if !preferences.showWelcome}
-      {#if app.view !== "batch"}
-        <button class="ghost-btn" onclick={app.openBatch} disabled={app.chromeDisabled}>
-          {t(locale, "batch.open")}
-        </button>
-      {/if}
-      <button class="ghost-btn" onclick={app.openOptions} disabled={app.chromeDisabled}>
-        {t(locale, "shortcuts.options")}
+      <button
+        type="button"
+        class="icon-btn"
+        aria-label={t(locale, "shortcuts.options")}
+        title="{t(locale, 'shortcuts.options')} ({modLabel('O')})"
+        disabled={app.chromeDisabled}
+        onclick={app.openOptions}
+      >
+        <Icon name="settings" />
       </button>
-    {/if}
-    {#if app.view !== "batch"}
-      <button class="primary-btn" onclick={workspace.openDialog}>{t(locale, "openFolder")}</button>
     {/if}
   </div>
 </header>

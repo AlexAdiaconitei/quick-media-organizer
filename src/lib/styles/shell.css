@@ -5,48 +5,34 @@
   flex-direction: column;
 }
 
+/* --- Header ------------------------------------------------------------- */
+
 .app-header {
   flex-shrink: 0;
   height: var(--header-h);
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  padding: 0 1.25rem;
+  gap: 16px;
+  padding: 0 12px;
   border-bottom: 1px solid var(--border);
-  background: rgba(7, 7, 8, 0.72);
-  backdrop-filter: blur(20px);
 }
 
 .brand {
+  grid-column: 1;
   display: flex;
   align-items: center;
-  gap: 0.7rem;
+  gap: 8px;
+  min-width: 0;
   font-weight: 600;
-  letter-spacing: -0.03em;
-  font-size: 0.98rem;
 }
 
 .brand-mark {
-  width: 1.75rem;
-  height: 1.75rem;
-  border-radius: 0.55rem;
-  display: grid;
-  place-items: center;
-  background: linear-gradient(145deg, #ffffff, #b8b2a8);
-  color: #111;
-  font-size: 0.8rem;
-  box-shadow: 0 8px 24px rgba(255, 255, 255, 0.08);
-}
-
-.app-header .brand {
-  min-width: 0;
-}
-
-.home-btn {
   flex: none;
-  padding: 0.5rem 0.9rem;
-  font-size: 0.88rem;
+  width: 24px;
+  height: 24px;
+  margin: 0 4px;
+  color: var(--accent);
 }
 
 .folder-name {
@@ -57,131 +43,66 @@
   white-space: nowrap;
 }
 
-.progress-wrap {
-  flex: 1;
-  min-width: 3rem;
-  max-width: 280px;
-}
-
-.short {
-  display: none;
-}
-
-/* With a file on screen there is much to do from here: at the smallest size,
-   what is said in full by its tooltip keeps only its mark. */
-@media (max-width: 1080px) {
-  .app-header:has(.view-switch) .optional {
-    display: none;
-  }
-
-  .app-header:has(.view-switch) .short {
-    display: inline;
-  }
-}
-
-/* The button of an update leaves no room for the name of the folder. */
-@media (max-width: 1500px) {
-  .app-header:has(.view-switch):has(.update-chip) :not(.update-chip) > .optional {
-    display: none;
-  }
-
-  .app-header:has(.view-switch):has(.update-chip) .short {
-    display: inline;
-  }
-}
-
-.progress-bar {
-  height: 3px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.06);
-  overflow: hidden;
-}
-
-.progress-fill {
-  height: 100%;
-  background: linear-gradient(90deg, rgba(255, 255, 255, 0.45), #ffffff);
-  transition: width 220ms ease;
-}
-
-.progress-label {
-  margin-top: 0.4rem;
-  font-size: 0.72rem;
-  color: var(--muted);
-  text-align: center;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+.view-switch {
+  grid-column: 2;
 }
 
 .toolbar-actions {
-  flex: none;
+  grid-column: 3;
   display: flex;
   align-items: center;
-  gap: 0.5rem;
+  justify-content: flex-end;
+  gap: 4px;
 }
 
-.view-switch {
-  display: flex;
-  padding: 2px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-}
-
-.view-switch button {
+.progress-wrap {
   display: grid;
-  place-items: center;
-  width: 2rem;
-  height: 1.75rem;
-  border: 0;
-  border-radius: 999px;
-  background: transparent;
+  gap: 4px;
+  min-width: 88px;
+  margin-right: 8px;
+}
+
+.progress-label {
   color: var(--muted);
+  font-size: var(--size-sm);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+  white-space: nowrap;
 }
 
-.view-switch button:hover {
-  color: var(--text);
+/* What is said in full by its tooltip keeps only its icon. */
+@media (max-width: 1300px) {
+  .app-header .optional {
+    display: none;
+  }
 }
 
-.view-switch button[aria-pressed="true"] {
-  background: var(--accent-soft);
-  color: var(--text);
-}
-
-.view-switch svg {
-  width: 15px;
-  height: 15px;
-  fill: currentColor;
+@media (max-width: 1020px) {
+  .view-switch .segment-text {
+    display: none;
+  }
 }
 
 .locale-switch {
-  display: flex;
-  align-items: center;
-  gap: 0.25rem;
+  width: 88px;
 }
 
-.locale-switch button {
-  background: transparent;
-  border: 1px solid var(--border);
-  color: var(--muted);
-  border-radius: 999px;
-  padding: 0.35rem 0.65rem;
-  font-size: 0.72rem;
+.locale-switch > button {
+  padding: 0;
+  font-size: var(--size-sm);
 }
 
-.locale-switch button.active {
-  color: var(--text);
-  border-color: var(--border-strong);
-  background: var(--accent-soft);
-}
+/* --- Notices ------------------------------------------------------------ */
 
 .toast {
   display: flex;
   align-items: center;
-  gap: 0.75rem;
-  padding: 0.7rem 1rem;
-  border: 1px solid var(--border-strong);
+  gap: 12px;
+  min-height: 44px;
+  padding: 8px 16px;
   border-radius: var(--radius);
-  background: var(--bg-elevated);
-  font-size: 0.88rem;
+  background: var(--surface-hover);
+  font-size: var(--size-md);
   overflow-wrap: anywhere;
 }
 
@@ -190,43 +111,52 @@
 .notice-float {
   position: fixed;
   z-index: 100;
-  bottom: calc(var(--notice-h) + 4.75rem);
+  bottom: calc(var(--notice-h) + 76px);
   left: 50%;
   width: max-content;
-  max-width: min(420px, calc(100vw - 2rem));
+  max-width: min(440px, calc(100vw - 32px));
   transform: translateX(-50%);
   pointer-events: none;
 }
 
 .notice-float .toast {
   box-shadow: var(--shadow);
-  animation: notice-in 180ms ease;
+  animation: notice-in var(--move) var(--out);
 }
 
-.toast.warning {
-  border-color: var(--accent);
+.toast > .icon {
+  color: var(--success);
+}
+
+.toast.warning > .icon {
+  color: var(--warning);
+}
+
+.toast.error > .icon {
+  color: var(--danger);
 }
 
 /* Over the picture, away from the controls of the video. */
 .app-shell:is(.layout-sidebar, .layout-bottom) ~ .notice-float,
 .app-shell:has(.editor) ~ .notice-float {
-  top: calc(var(--header-h) + 0.75rem);
+  top: calc(var(--header-h) + 12px);
   bottom: auto;
 }
 
 .app-shell:is(.layout-sidebar, :has(.editor)) ~ .notice-float {
-  left: calc((100vw - min(22rem, 34vw)) / 2);
-  max-width: min(420px, calc(66vw - 2rem));
+  left: calc((100vw - var(--panel-w)) / 2);
+  max-width: min(440px, calc(100vw - var(--panel-w) - 32px));
 }
 
 /* Below what those lines say. */
 .app-shell:has(.armed-banner, .resume-banner) ~ .notice-float {
-  top: calc(var(--header-h) + 4.25rem);
+  top: calc(var(--header-h) + 68px);
 }
 
 @keyframes notice-in {
   from {
     opacity: 0;
+    transform: translateY(-8px);
   }
 }
 
@@ -242,9 +172,8 @@
 }
 
 .notice-dock .toast {
-  padding: 0.55rem 1.25rem;
-  border-width: 1px 0 0;
   border-radius: 0;
+  border-top: 1px solid var(--border-strong);
 }
 
 .notice-dock .toast.error {
@@ -253,103 +182,47 @@
 }
 
 .toast-dismiss {
-  flex: none;
-  width: 1.75rem;
-  height: 1.75rem;
   margin-left: auto;
-  border: 1px solid var(--border-strong);
-  border-radius: 999px;
-  background: transparent;
-  color: var(--text);
-  line-height: 1;
 }
 
-.toast-dismiss:hover {
-  background: var(--surface-hover);
-}
+/* --- Lines under the header ---------------------------------------------- */
 
-.armed-banner {
+.armed-banner,
+.resume-banner {
   flex-shrink: 0;
-  padding: 0.55rem 1rem;
-  text-align: center;
-  font-size: 0.82rem;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 4px 16px;
   border-bottom: 1px solid var(--border);
-  background: var(--accent-soft);
+  background: var(--surface);
+  font-size: var(--size-md);
+}
+
+.armed-banner > .icon {
   color: var(--accent);
+}
+
+.armed-banner > span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .resume-banner {
-  flex-shrink: 0;
-  display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  gap: 0.75rem 1rem;
-  padding: 0.65rem 1rem;
-  border-bottom: 1px solid var(--border);
-  background: var(--accent-soft);
-  color: var(--text);
-  font-size: 0.82rem;
 }
 
 .resume-banner-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.5rem;
-}
-
-.resume-banner .primary-btn,
-.resume-banner .ghost-btn {
-  padding: 0.35rem 0.75rem;
-  font-size: 0.78rem;
+  gap: 8px;
+  margin-left: auto;
 }
 
 /* --- Update notice ------------------------------------------------------ */
 
 .update-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4rem;
-  border-color: var(--accent);
-}
-
-.update-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-soft);
-}
-
-@media (max-width: 1100px) {
-  .app-header {
-    gap: 0.75rem;
-    padding: 0 1rem;
-  }
-
-  .app-header .ghost-btn,
-  .app-header .primary-btn {
-    padding: 0.5rem 0.75rem;
-    font-size: 0.84rem;
-  }
-
-  .progress-wrap {
-    min-width: 3.5rem;
-  }
-}
-
-@media (max-width: 768px) {
-  .app-header {
-    flex-wrap: wrap;
-    height: auto;
-    padding: 0.75rem 1rem;
-  }
-
-  .progress-wrap {
-    width: 100%;
-    max-width: none;
-  }
+  color: var(--accent);
 }

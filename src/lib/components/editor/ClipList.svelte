@@ -3,6 +3,7 @@
   import { duration, type FastStart } from "$lib/editor/fastCut";
   import { formatClock } from "$lib/editor/time";
   import { format, t, type Locale } from "$lib/i18n";
+  import Icon from "../Icon.svelte";
   import TimeField from "../timeline/TimeField.svelte";
 
   let {
@@ -172,9 +173,10 @@
             aria-label={isPlaying ? t(locale, "clips.stop") : format(locale, "clips.play", { number })}
             onclick={() => (isPlaying ? clips.timeline.pause() : clips.play(id))}
           >
-            <svg viewBox="0 0 12 12" aria-hidden="true">
-              <path d={isPlaying ? "M2 2h8v8H2z" : "M3 1.5v9l7-4.5z"} />
-            </svg>
+            <span class={["swap", { on: isPlaying }]}>
+              <Icon name="play" size={16} />
+              <Icon name="stop" size={16} />
+            </span>
           </button>
           <button
             type="button"
@@ -182,9 +184,7 @@
             aria-label={format(locale, "clips.duplicateOne", { number })}
             onclick={() => clips.duplicate(id)}
           >
-            <svg viewBox="0 0 12 12" aria-hidden="true">
-              <path class="line" d="M4 4h6.5v6.5H4zM1.5 8V1.5H8" />
-            </svg>
+            <Icon name="copy" size={16} />
           </button>
           <button
             type="button"
@@ -192,9 +192,7 @@
             aria-label={format(locale, "clips.removeOne", { number })}
             onclick={() => clips.remove(id)}
           >
-            <svg viewBox="0 0 12 12" aria-hidden="true">
-              <path class="line" d="M2.5 2.5l7 7M9.5 2.5l-7 7" />
-            </svg>
+            <Icon name="close" size={16} />
           </button>
         </div>
 
@@ -234,9 +232,7 @@
                 clips.finishMove();
               }}
             >
-              <svg viewBox="0 0 12 12" aria-hidden="true">
-                <path class="line" d={step < 0 ? "M2.5 7.5L6 4l3.5 3.5" : "M2.5 4.5L6 8l3.5-3.5"} />
-              </svg>
+              <Icon name={step < 0 ? "up" : "down"} size={16} />
             </button>
           {/each}
         </div>
@@ -262,10 +258,10 @@
   .summary {
     flex: none;
     display: grid;
-    gap: 0.45rem;
-    padding: 0.55rem 0.75rem;
+    gap: 8px;
+    padding: 8px 12px;
     border-bottom: 1px solid var(--border);
-    font-size: 0.8rem;
+    font-size: var(--size-sm);
     font-variant-numeric: tabular-nums;
   }
 
@@ -273,7 +269,7 @@
   .template {
     display: flex;
     align-items: center;
-    gap: 0.5rem;
+    gap: 8px;
   }
 
   .template {
@@ -283,10 +279,11 @@
   .template input,
   .name {
     flex: 1;
+    height: var(--control-h-sm);
     min-width: 0;
-    padding: 0.25rem 0.45rem;
-    border-radius: 6px;
-    font-size: 0.8rem;
+    padding: 4px 8px;
+    border-radius: var(--radius-sm);
+    font-size: var(--size-sm);
   }
 
   .scroll {
@@ -306,8 +303,8 @@
     display: grid;
     grid-template-columns: auto 1.7rem minmax(0, 1fr) auto;
     align-items: center;
-    gap: 0.3rem 0.4rem;
-    padding: 0.4rem 0.75rem;
+    gap: 4px 6px;
+    padding: 6px 12px;
     border-bottom: 1px solid var(--border);
   }
 
@@ -328,7 +325,7 @@
     grid-column: 1 / 4;
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 0.3rem;
+    gap: 4px;
   }
 
   .times :global(.time-field) {
@@ -337,9 +334,8 @@
 
   /* Three times to the thousandth have to fit side by side. */
   .times :global(.time-field input) {
-    padding: 0.2rem 0;
-    font-size: 0.7rem;
-    letter-spacing: -0.01em;
+    padding: 4px 0;
+    font-size: var(--size-xs);
   }
 
   .actions {
@@ -358,20 +354,15 @@
     height: 1.6rem;
     padding: 0;
     border: 1px solid transparent;
-    border-radius: 6px;
+    border-radius: var(--radius-sm);
     background: transparent;
     color: var(--muted);
-    font-size: 0.8rem;
+    font-size: var(--size-sm);
   }
 
   button:hover:not(:disabled) {
     border-color: var(--accent);
     color: var(--text);
-  }
-
-  button:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 1px;
   }
 
   .grip {
@@ -387,24 +378,12 @@
     cursor: grabbing;
   }
 
-  svg {
-    width: 12px;
-    height: 12px;
-    fill: currentColor;
-  }
-
-  .line {
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 1.4;
-  }
-
   .early,
   .early-room {
     grid-column: 1 / -1;
     height: 1lh;
     margin: 0;
-    font-size: 0.75rem;
+    font-size: var(--size-xs);
   }
 
   .early {
@@ -416,15 +395,15 @@
     content: "";
     display: inline-block;
     width: 0.7rem;
-    margin-right: 0.35rem;
+    margin-right: 6px;
     border-top: 2px dashed currentColor;
     vertical-align: middle;
   }
 
   .none {
-    margin: 0.9rem 0.75rem;
+    margin: 16px 12px;
     color: var(--muted);
-    font-size: 0.84rem;
+    font-size: var(--size-sm);
     line-height: 1.5;
   }
 </style>

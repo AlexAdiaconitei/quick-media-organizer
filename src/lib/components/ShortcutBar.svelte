@@ -1,6 +1,7 @@
 <script lang="ts">
+  import Icon from "./Icon.svelte";
   import Kbd from "./Kbd.svelte";
-  import { format, t, type Locale } from "../i18n";
+  import { t, type Locale } from "../i18n";
   import type { ShortcutAction, ShortcutEntry } from "../keyboard/reference";
 
   let {
@@ -8,8 +9,6 @@
     shortcuts,
     open = $bindable(true),
     actions,
-    progressCurrent,
-    progressTotal,
     activeKey = null,
     disabled = false,
     chromeDisabled = false,
@@ -20,8 +19,6 @@
     shortcuts: ShortcutEntry[];
     open?: boolean;
     actions: Record<ShortcutAction, () => void>;
-    progressCurrent: number;
-    progressTotal: number;
     activeKey?: ShortcutAction | null;
     disabled?: boolean;
     chromeDisabled?: boolean;
@@ -32,26 +29,36 @@
   /// These do not touch the current file, so a running job does not block them.
   const CHROME: ShortcutAction[] = ["folder", "help", "cancel"];
   const uid = $props.id();
+  const STEPS = [
+    { action: "previous", icon: "left", label: "shortcuts.prev" },
+    { action: "next", icon: "right", label: "shortcuts.next" },
+  ] as const;
 </script>
 
 <div class="shortcut-bar" class:shortcut-bar-vertical={vertical}>
   <div class="shortcut-head">
     <button
       type="button"
-      class="shortcut-toggle"
+      class="fold shortcut-toggle"
       aria-expanded={open}
       aria-controls={uid}
       onclick={() => (open = !open)}
     >
-      <span class="shortcut-chevron" aria-hidden="true"></span>
+      <Icon name="right" size={16} />
       {t(locale, "shortcuts.title")}
     </button>
-    <span class="shortcut-progress">
-      {format(locale, "progress", {
-        current: progressTotal === 0 ? 0 : progressCurrent,
-        total: progressTotal,
-      })}
-    </span>
+    {#each STEPS as { action, icon, label } (action)}
+      <button
+        type="button"
+        class="icon-btn small"
+        aria-label={t(locale, label)}
+        title={t(locale, label)}
+        {disabled}
+        onclick={actions[action]}
+      >
+        <Icon name={icon} />
+      </button>
+    {/each}
   </div>
   <div class="shortcut-row" id={uid} hidden={!open}>
     {#each shortcuts as { action, keys, text } (action)}

@@ -294,7 +294,7 @@ test("fits the smallest window in both languages", async () => {
       await drag(page.locator('[data-edge="end"]').nth(1), -60, { release: false });
       await shot("dragging");
       await page.mouse.up();
-      const zoomIn = page.locator(".tool", { hasText: "+" });
+      const zoomIn = page.getByRole("button", { name: locale === "en" ? "Zoom in" : "Acercar" });
       for (let i = 0; i < 7; i += 1) await zoomIn.click();
       await shot("zoomed");
       await open(`locale=${locale}&parts=50`);

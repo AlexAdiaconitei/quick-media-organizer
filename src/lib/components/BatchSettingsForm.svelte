@@ -1,8 +1,12 @@
 <script lang="ts">
+  import type { Snippet } from "svelte";
+
+  import Icon from "./Icon.svelte";
+  import Segmented from "./Segmented.svelte";
   import Select from "./Select.svelte";
   import Switch from "./Switch.svelte";
   import { format, t, type Locale } from "../i18n";
-  import { metadataFate } from "../batch";
+  import { metadataFate, presetIcon } from "../batch";
   import type {
     AudioMode,
     BatchPreset,
@@ -238,38 +242,35 @@
   {#if presets.length > 0}
     <div class="batch-presets">
       <div class="batch-preset-head">
-        <span class="field-label">{t(locale, "batch.settings.presets")}</span>
-        <span class="batch-active-preset">
-          {#if activePresetId}
-            {presets.find((preset) => preset.id === activePresetId)?.name}
-          {:else}
-            {t(locale, "batch.settings.presetCustom")}
-          {/if}
-        </span>
+        <h3>{t(locale, "batch.settings.presets")}</h3>
+        {#if !activePresetId}
+          <span class="batch-active-preset">{t(locale, "batch.settings.presetCustom")}</span>
+        {/if}
       </div>
-      <div class="batch-preset-list">
+      <div class="preset-list">
         {#each presets as preset (preset.id)}
-          <span class="batch-preset-chip" class:active={preset.id === activePresetId}>
+          <div class="preset">
             <button
               type="button"
-              class="ghost-btn"
+              class="preset-btn"
               aria-pressed={preset.id === activePresetId}
               onclick={() => onApplyPreset(preset)}
             >
-              {preset.name}
+              <Icon name={presetIcon(preset.id)} />
+              <span class="preset-name">{preset.name}</span>
             </button>
             {#if !preset.id.startsWith("builtin-")}
               <button
                 type="button"
-                class="preset-delete"
+                class="icon-btn small"
                 title={format(locale, "batch.settings.presetDelete", { name: preset.name })}
                 aria-label={format(locale, "batch.settings.presetDelete", { name: preset.name })}
                 onclick={() => onDeletePreset(preset.id)}
               >
-                ×
+                <Icon name="trash" size={16} />
               </button>
             {/if}
-          </span>
+          </div>
         {/each}
       </div>
       <div class="batch-preset-save">
@@ -288,6 +289,7 @@
             presetName = "";
           }}
         >
+          <Icon name="save" />
           {t(locale, "batch.settings.presetSave")}
         </button>
       </div>
@@ -295,14 +297,15 @@
   {/if}
 
   {#if hasVideos && hasImages}
-    <div class="batch-tabs">
-      <button type="button" aria-pressed={tab === "video"} class:active={tab === "video"} onclick={() => (tabOverride = "video")}>
-        {t(locale, "batch.settings.videoTab")}
-      </button>
-      <button type="button" aria-pressed={tab === "image"} class:active={tab === "image"} onclick={() => (tabOverride = "image")}>
-        {t(locale, "batch.settings.imageTab")}
-      </button>
-    </div>
+    <Segmented
+      label={t(locale, "batch.settingsTitle")}
+      value={tab}
+      options={[
+        { value: "video", label: t(locale, "batch.settings.videoTab"), icon: "video" },
+        { value: "image", label: t(locale, "batch.settings.imageTab"), icon: "photo" },
+      ]}
+      onchange={(next) => (tabOverride = next)}
+    />
   {/if}
 
   {#if hasVideos && (tab === "video" || !hasImages)}
@@ -357,32 +360,12 @@
         </label>
 
         <div class="field-label narrow">
-          {t(locale, "batch.settings.speed")}
-          <Select
-            value={settings.video.speed_preset}
-            options={speedOptions}
-            onchange={(speed) => (settings.video.speed_preset = speed)}
-            ariaLabel={t(locale, "batch.settings.speed")}
-          />
-        </div>
-
-        <div class="field-label narrow">
           {t(locale, "batch.settings.maxHeight")}
           <Select
             value={settings.video.max_height ?? 0}
             options={heightOptions}
             onchange={(height) => (settings.video.max_height = height || null)}
             ariaLabel={t(locale, "batch.settings.maxHeight")}
-          />
-        </div>
-
-        <div class="field-label narrow">
-          {t(locale, "batch.settings.maxFps")}
-          <Select
-            value={settings.video.max_fps ?? 0}
-            options={fpsOptions}
-            onchange={(fps) => (settings.video.max_fps = fps || null)}
-            ariaLabel={t(locale, "batch.settings.maxFps")}
           />
         </div>
 
@@ -409,16 +392,8 @@
           </label>
         {/if}
       {/if}
-
-      <Switch
-        bind:checked={settings.video.faststart}
-        label={t(locale, "batch.settings.faststart")}
-      />
-      <Switch
-        bind:checked={settings.video.keep_metadata}
-        label={t(locale, "batch.settings.keepMetadata")}
-      />
     </div>
+    {@render more(videoDetails)}
   {/if}
 
   {#if hasImages && (tab === "image" || !hasVideos)}
@@ -468,6 +443,7 @@
     </div>
   {/if}
 
+  <section class="batch-section">
   <h3 class="batch-section-title">{t(locale, "batch.settings.outputTitle")}</h3>
   <div class="options-grid">
     <label class="radio-row">
@@ -502,6 +478,7 @@
     {#if outputMode === "custom_folder"}
       <div class="field-label indented">
         <button type="button" class="ghost-btn" onclick={onPickOutputFolder}>
+          <Icon name="folder" />
           {t(locale, "batch.settings.chooseFolder")}
         </button>
         <small class="option-hint">
@@ -523,51 +500,94 @@
       />
       <span>{t(locale, "batch.settings.outputReplace")}</span>
     </label>
+  </div>
+  {@render more(outputDetails)}
+  </section>
+</div>
 
-    <label class="field-label narrow">
-      {t(locale, "batch.settings.suffix")}
-      <input
-        type="text"
-        value={settings.name_suffix ?? ""}
-        oninput={(event) => (settings.name_suffix = event.currentTarget.value || null)}
-      />
-    </label>
+{#snippet more(content: Snippet)}
+  <details class="batch-more">
+    <summary class="fold"><Icon name="right" size={16} />{t(locale, "batch.settings.more")}</summary>
+    <div class="options-grid">{@render content()}</div>
+  </details>
+{/snippet}
 
+{#snippet videoDetails()}
+  {#if settings.video.codec !== "copy"}
     <div class="field-label narrow">
-      {t(locale, "batch.settings.conflict")}
+      {t(locale, "batch.settings.speed")}
       <Select
-        value={settings.on_conflict}
-        options={conflictOptions}
-        onchange={(policy) => (settings.on_conflict = policy)}
-        ariaLabel={t(locale, "batch.settings.conflict")}
+        value={settings.video.speed_preset}
+        options={speedOptions}
+        onchange={(speed) => (settings.video.speed_preset = speed)}
+        ariaLabel={t(locale, "batch.settings.speed")}
       />
     </div>
 
-    <Switch
-      bind:checked={settings.skip_if_larger}
-      label={t(locale, "batch.settings.skipIfLarger")}
-    />
-
-    <label class="field-label">
-      {t(locale, "batch.settings.minSavings")}
-      <input
-        type="number"
-        min="0"
-        max="90"
-        value={settings.skip_if_savings_below_pct ?? 0}
-        oninput={(event) =>
-          (settings.skip_if_savings_below_pct = Number(event.currentTarget.value) || null)}
+    <div class="field-label narrow">
+      {t(locale, "batch.settings.maxFps")}
+      <Select
+        value={settings.video.max_fps ?? 0}
+        options={fpsOptions}
+        onchange={(fps) => (settings.video.max_fps = fps || null)}
+        ariaLabel={t(locale, "batch.settings.maxFps")}
       />
-    </label>
+    </div>
+  {/if}
+  <Switch
+    bind:checked={settings.video.faststart}
+    label={t(locale, "batch.settings.faststart")}
+  />
+  <Switch
+    bind:checked={settings.video.keep_metadata}
+    label={t(locale, "batch.settings.keepMetadata")}
+  />
+{/snippet}
 
-    <label class="field-label">
-      {t(locale, "batch.settings.concurrency")}
-      <input type="number" min="1" max="8" bind:value={settings.concurrency} />
-    </label>
+{#snippet outputDetails()}
+  <label class="field-label narrow">
+    {t(locale, "batch.settings.suffix")}
+    <input
+      type="text"
+      value={settings.name_suffix ?? ""}
+      oninput={(event) => (settings.name_suffix = event.currentTarget.value || null)}
+    />
+  </label>
 
-    <Switch
-      bind:checked={settings.preserve_timestamps}
-      label={t(locale, "batch.settings.preserveTimestamps")}
+  <div class="field-label narrow">
+    {t(locale, "batch.settings.conflict")}
+    <Select
+      value={settings.on_conflict}
+      options={conflictOptions}
+      onchange={(policy) => (settings.on_conflict = policy)}
+      ariaLabel={t(locale, "batch.settings.conflict")}
     />
   </div>
-</div>
+
+  <Switch
+    bind:checked={settings.skip_if_larger}
+    label={t(locale, "batch.settings.skipIfLarger")}
+  />
+
+  <label class="field-label">
+    {t(locale, "batch.settings.minSavings")}
+    <input
+      type="number"
+      min="0"
+      max="90"
+      value={settings.skip_if_savings_below_pct ?? 0}
+      oninput={(event) =>
+        (settings.skip_if_savings_below_pct = Number(event.currentTarget.value) || null)}
+    />
+  </label>
+
+  <label class="field-label">
+    {t(locale, "batch.settings.concurrency")}
+    <input type="number" min="1" max="8" bind:value={settings.concurrency} />
+  </label>
+
+  <Switch
+    bind:checked={settings.preserve_timestamps}
+    label={t(locale, "batch.settings.preserveTimestamps")}
+  />
+{/snippet}

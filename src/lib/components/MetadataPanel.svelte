@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from "./Icon.svelte";
   import { formatClock } from "../editor/time";
   import { invokeLogged } from "../errorReporter";
   import { formatBytes, formatDate } from "../utils";
@@ -45,25 +46,41 @@
     };
   });
 
+  const facts = $derived(
+    item
+      ? [
+          { label: "file", value: item.file_name },
+          { label: "date", value: formatDate(date) },
+          { label: "size", value: formatBytes(item.size_bytes) },
+          ...(width && height ? [{ label: "dimensions", value: `${width}×${height}` }] : []),
+          ...(duration ? [{ label: "duration", value: formatClock(duration) }] : []),
+        ]
+      : [],
+  );
+  const uid = $props.id();
   const toggleHint = $derived(format(locale, "metadata.toggle", { key: modLabel("M") }));
 </script>
 
-{#if visible && item}
-  <div class="metadata-panel">
-    <div class="metadata-grid">
-      <span><strong>{t(locale, "metadata.file")}:</strong> {item.file_name}</span>
-      <span><strong>{t(locale, "metadata.date")}:</strong> {formatDate(date)}</span>
-      <span><strong>{t(locale, "metadata.size")}:</strong> {formatBytes(item.size_bytes)}</span>
-      {#if width && height}
-        <span><strong>{t(locale, "metadata.dimensions")}:</strong> {width}×{height}</span>
-      {/if}
-      {#if duration}
-        <span><strong>{t(locale, "metadata.duration")}:</strong> {formatClock(duration)}</span>
-      {/if}
-    </div>
-  </div>
-{:else}
-  <button type="button" class="metadata-panel metadata-toggle" onclick={() => (visible = true)}>
-    {toggleHint}
-  </button>
+{#if item}
+  <section class="metadata-panel">
+    <button
+      type="button"
+      class="fold"
+      title={toggleHint}
+      aria-expanded={visible}
+      aria-controls={uid}
+      onclick={() => (visible = !visible)}
+    >
+      <Icon name="right" size={16} />
+      {t(locale, "metadata.title")}
+    </button>
+    <dl class="metadata-grid" id={uid} hidden={!visible}>
+      {#each facts as { label, value } (label)}
+        <div>
+          <dt>{t(locale, `metadata.${label}`)}</dt>
+          <dd title={value}>{value}</dd>
+        </div>
+      {/each}
+    </dl>
+  </section>
 {/if}

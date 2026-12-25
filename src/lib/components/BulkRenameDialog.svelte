@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from "./Icon.svelte";
   import Dialog from "./Dialog.svelte";
   import { format, t, translate, type Locale } from "../i18n";
   import type { BulkRename } from "../state/organizer.svelte";
@@ -78,7 +79,7 @@
           {#each preview.names.slice(0, LISTED) as { id, from, to } (id)}
             <li>
               <span class="from">{from}</span>
-              <span class="to"><span aria-hidden="true">→</span> {to}</span>
+              <span class="to"><Icon name="right" size={16} />{to}</span>
             </li>
           {/each}
         </ul>
@@ -98,12 +99,13 @@
     </div>
 
     <div class="modal-actions">
+      <button type="button" class="ghost-btn" onclick={onClose}>{t(locale, "common.cancel")}</button>
       <button type="submit" class="primary-btn" disabled={count === 0}>
+        <Icon name="pencil" />
         {count === 0
           ? t(locale, "bulk.rename")
           : format(locale, count === 1 ? "bulk.renameCount" : "bulk.renameCountMany", { count })}
       </button>
-      <button type="button" class="ghost-btn" onclick={onClose}>{t(locale, "common.cancel")}</button>
     </div>
   </form>
 </Dialog>
@@ -111,13 +113,13 @@
 <style>
   .fields {
     display: flex;
-    gap: 0.75rem;
+    gap: 12px;
   }
 
   .name,
   .number {
     display: grid;
-    gap: 0.35rem;
+    gap: 6px;
   }
 
   .name {
@@ -136,17 +138,17 @@
     min-height: 6rem;
     /* The list scrolls, and not the card as well. */
     max-height: max(6rem, min(40vh, var(--window-h) - 25rem));
-    margin-top: 0.85rem;
-    padding: 0.6rem 0.75rem;
+    margin-top: 12px;
+    padding: 8px 12px;
     overflow-y: auto;
-    border: 1px solid var(--border);
     border-radius: var(--radius);
-    font-size: 0.82rem;
+    background: var(--bg);
+    font-size: var(--size-sm);
   }
 
   ul {
     display: grid;
-    gap: 0.25rem;
+    gap: 4px;
     margin: 0;
     padding: 0;
     list-style: none;
@@ -155,11 +157,17 @@
   li {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 0.75rem;
+    gap: 12px;
   }
 
   li span {
+    min-width: 0;
     overflow-wrap: anywhere;
+  }
+
+  .to {
+    display: flex;
+    gap: 6px;
   }
 
   .from,
@@ -168,7 +176,7 @@
   }
 
   p {
-    margin: 0.3rem 0 0;
-    font-size: 0.8rem;
+    margin: 4px 0 0;
+    font-size: var(--size-sm);
   }
 </style>

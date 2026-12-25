@@ -106,7 +106,7 @@
     <div class="modal-actions">
       <button
         type="button"
-        class="primary-btn"
+        class="ghost-btn"
         bind:this={cancelButton}
         onclick={onCancel}
       >

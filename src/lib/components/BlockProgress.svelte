@@ -41,13 +41,13 @@
 
 <style>
   progress {
-    width: 100%;
-    accent-color: var(--accent-strong);
+    display: block;
+    margin-top: 16px;
   }
 
   .count {
-    margin: 0.4rem 0 0;
-    font-size: 0.82rem;
+    margin: 6px 0 0;
+    font-size: var(--size-sm);
     font-variant-numeric: tabular-nums;
     color: var(--muted);
   }

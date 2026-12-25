@@ -2,143 +2,234 @@
   position: fixed;
   inset: 0 0 var(--notice-h);
   z-index: 50;
-  flex: 1;
   display: grid;
   place-items: center;
-  padding: 2rem;
+  padding: 24px;
   overflow: auto;
-  background: rgba(0, 0, 0, 0.62);
+  background: var(--scrim);
+  animation: dim var(--fast) ease-out;
+}
+
+@keyframes dim {
+  from {
+    opacity: 0;
+  }
+}
+
+.modal-scrim {
+  position: absolute;
+  inset: 0;
 }
 
 .modal-card {
-  max-height: calc(var(--window-h) - 4rem);
-  overflow: auto;
-}
-
-.folder-list {
-  display: grid;
-  gap: 0.45rem;
-  margin-top: 0.75rem;
-}
-
-.folder-item {
-  text-align: left;
-  padding: 0.7rem 0.85rem;
-  border-radius: var(--radius);
-  border: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--text);
-}
-
-.folder-item.selected {
-  border-color: var(--border-strong);
-  background: var(--accent-soft);
-}
-
-.folder-picker-hint {
-  display: block;
-  margin-top: 0.35rem;
-  color: var(--muted);
-  font-size: 0.72rem;
-  letter-spacing: normal;
-  text-transform: none;
-}
-
-.folder-picker-search {
   position: relative;
-  margin-bottom: 0.5rem;
-}
-
-.folder-picker-search input {
-  width: 100%;
-  margin-top: 0.35rem;
-}
-
-.folder-suggestions-dropdown {
-  display: grid;
-  gap: 0.25rem;
-  margin-top: 0.45rem;
-  max-height: 14rem;
+  z-index: 1;
+  width: min(640px, 100%);
+  max-height: calc(var(--window-h) - 48px);
+  padding: 24px;
   overflow: auto;
-  padding: 0.35rem;
+  border-radius: var(--radius-lg);
+  background: var(--bg-elevated);
   border: 1px solid var(--border-strong);
-  border-radius: var(--radius);
-  background: var(--surface);
   box-shadow: var(--shadow);
+  animation: rise var(--move) var(--out);
 }
 
-.folder-suggestion-item {
-  text-align: left;
-  padding: 0.55rem 0.75rem;
-  border-radius: calc(var(--radius) - 2px);
-  border: 1px solid transparent;
-  background: transparent;
-  color: var(--text);
-  cursor: pointer;
-}
-
-.folder-suggestion-item:hover,
-.folder-suggestion-item.highlighted {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-}
-
-.folder-suggestion-empty {
-  padding: 0.65rem 0.75rem;
-  color: var(--muted);
-  font-size: 0.82rem;
-}
-
-.modal-actions {
-  display: flex;
-  gap: 0.75rem;
-  flex-wrap: wrap;
-  margin-top: 1rem;
-}
-
-.options-grid {
-  display: grid;
-  gap: 0.85rem;
-  margin-top: 1rem;
-}
-
-.error-log-box {
-  padding: 0.75rem 0.85rem;
-  border-radius: var(--radius);
-  border: 1px solid rgba(255, 107, 107, 0.2);
-  background: rgba(255, 107, 107, 0.06);
-  color: var(--muted);
-  font-size: 0.82rem;
-}
-
-.error-log-box strong {
-  color: var(--text);
-}
-
-.error-log-path {
-  display: block;
-  margin-top: 0.45rem;
-  font-size: 0.72rem;
-  color: var(--accent);
-  word-break: break-all;
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.985);
+  }
 }
 
 .modal-card:focus {
   outline: none;
 }
 
+.modal-card h2 {
+  margin: 0 0 16px;
+  font-size: var(--size-lg);
+  line-height: 1.35;
+}
+
+.modal-card h3 {
+  margin: 16px 0 4px;
+  font-size: var(--size-sm);
+  font-weight: 400;
+  color: var(--muted);
+}
+
+/* What closes it is always at the end, and what it is for, the last. */
+.modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 24px;
+}
+
+.modal-actions > .start {
+  margin-right: auto;
+}
+
+/* The buttons of a long dialog stay in sight. */
+.modal-card.long {
+  padding-bottom: 0;
+}
+
+.modal-card.long > .modal-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  margin: 24px -24px 0;
+  padding: 12px 24px;
+  border-top: 1px solid var(--border);
+  background: var(--bg-elevated);
+}
+
+.options-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+
+/* --- Folder picker -------------------------------------------------------- */
+
+.folder-picker-card {
+  width: min(520px, 100%);
+}
+
+.folder-picker-field {
+  position: relative;
+  display: flex;
+  align-items: center;
+  margin-top: 6px;
+}
+
+.folder-picker-field > .icon {
+  position: absolute;
+  left: 14px;
+  color: var(--muted);
+}
+
+.folder-picker-field .rename-input {
+  padding-left: 42px;
+}
+
+/* What Tab would complete, after what is typed. */
+.folder-picker-ghost {
+  position: absolute;
+  inset: 1px 13px 1px 43px;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: var(--size-lg);
+  white-space: pre;
+  pointer-events: none;
+}
+
+.folder-picker-ghost > span {
+  visibility: hidden;
+}
+
+.folder-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+}
+
+.folder-suggestions-dropdown {
+  max-height: 14rem;
+  margin-top: 8px;
+  overflow: auto;
+}
+
+.folder-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 34px;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.folder-item > .icon {
+  color: var(--muted);
+}
+
+.folder-item > .icon.filled {
+  color: var(--accent);
+}
+
+.folder-item:is(:hover, .highlighted, .selected) {
+  background: var(--surface-hover);
+}
+
+.folder-suggestion-empty {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 34px;
+  padding: 6px 12px;
+  color: var(--muted);
+}
+
+.folder-picker-hint {
+  display: block;
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: var(--size-sm);
+}
+
+/* --- Error log ------------------------------------------------------------ */
+
+.error-log-box {
+  padding: 12px 16px;
+  border-radius: var(--radius);
+  background: var(--danger-soft);
+  color: var(--text);
+  font-size: var(--size-sm);
+}
+
+.error-log-box p {
+  margin: 4px 0 0;
+}
+
+.error-log-path {
+  display: block;
+  margin-top: 6px;
+  color: var(--accent);
+  font-size: var(--size-xs);
+  word-break: break-all;
+}
+
+/* --- Each dialog ----------------------------------------------------------- */
+
 .bulk-rename-card {
-  width: min(600px, 92vw);
+  width: min(600px, 100%);
 }
 
 /* The list of profiles opens over the edge. */
 .export-card {
+  width: min(720px, 100%);
   overflow: visible;
 }
 
 .confirm-card {
-  width: min(440px, 92vw);
-  text-align: left;
+  width: min(440px, 100%);
+}
+
+.confirm-card p {
+  margin: 0;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
 }
 
 /* Also when it was opened with the mouse: it is what Enter will press. */
@@ -147,57 +238,38 @@
   outline-offset: 2px;
 }
 
-.modal-scrim {
-  position: absolute;
-  inset: 0;
-}
-
-.modal-backdrop > .modal-card {
-  position: relative;
-  z-index: 1;
-}
-
 .update-card {
-  width: min(560px, 94vw);
-  text-align: left;
+  width: min(560px, 100%);
 }
 
 .update-versions {
-  margin: 0 0 0.75rem;
-  font-weight: 600;
-}
-
-.update-notes {
-  display: flex;
-  flex-direction: column;
-  gap: 0.35rem;
-  margin-bottom: 0.75rem;
+  margin: 0 0 12px;
 }
 
 .update-notes pre {
-  margin: 0;
+  margin: 6px 0 0;
   max-height: 34vh;
   overflow: auto;
-  padding: 0.7rem;
-  border-radius: 10px;
-  border: 1px solid var(--border);
-  background: var(--surface);
-  font-size: 0.8rem;
-  line-height: 1.5;
+  padding: 12px;
+  border-radius: var(--radius);
+  background: var(--bg);
+  font-family: var(--font);
+  font-size: var(--size-sm);
   white-space: pre-wrap;
   word-break: break-word;
 }
 
 .update-progress {
-  display: flex;
-  flex-direction: column;
-  gap: 0.35rem;
-  margin-bottom: 0.5rem;
+  display: grid;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.update-progress p {
+  margin: 0;
 }
 
 /* Wide dialogs stretched these controls away from their labels. */
-.options-grid .switch-row,
-.options-grid .field-label input[type="range"],
 .batch-settings .radio-row {
   max-width: 560px;
 }

@@ -1,3 +1,4 @@
+import type { IconName } from "./components/icons";
 import { invokeLogged } from "./errorReporter";
 import { format, t, translate, type Locale } from "./i18n";
 import type {
@@ -101,6 +102,17 @@ export function builtInPresets(locale: Locale): BatchPreset[] {
     },
   ];
 }
+
+const PRESET_ICONS: Record<string, IconName> = {
+  "builtin-max-savings": "compress",
+  "builtin-balanced": "balance",
+  "builtin-remux": "bolt",
+  "builtin-heic-jpeg": "photo",
+  "builtin-web-images": "world",
+};
+
+/// Those of the user have one in common.
+export const presetIcon = (id: string): IconName => PRESET_ICONS[id] ?? "save";
 
 const VIDEO_PRESET_IDS = ["builtin-max-savings", "builtin-balanced", "builtin-remux"];
 

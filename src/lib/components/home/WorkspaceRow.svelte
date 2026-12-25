@@ -3,6 +3,7 @@
   import { format, t } from "../../i18n";
   import { getApp } from "../../state/app.svelte";
   import type { WorkspaceInfo } from "../../types";
+  import Icon from "../Icon.svelte";
   import WorkspaceThumbnail from "./WorkspaceThumbnail.svelte";
 
   let { folder }: { folder: WorkspaceInfo } = $props();
@@ -98,22 +99,28 @@
         <span class="name">
           <span class="name-text" title={folder.name}>{folder.name}</span>
           {#if folder.pinned}
-            <svg viewBox="0 0 16 16" role="img" aria-label={t(locale, "home.pinned")}>
-              <path d="M5 1.5h6l-.8 5 2.3 2.6H8.7L8 14.8 7.3 9.1H3.5l2.3-2.6z" />
-            </svg>
+            <span class="pinned" role="img" aria-label={t(locale, "home.pinned")}>
+              <Icon name="pin" size={16} filled />
+            </span>
           {/if}
         </span>
         <span class="path" title={folder.path}>{folder.path}</span>
       </span>
       <span class="state">
         <span class="status" class:done={progress?.finished && !unavailable && !job}>
-          {#if opening}<span class="spinner" aria-hidden="true"></span>{/if}
+          {#if opening}
+            <span class="spinner" aria-hidden="true"></span>
+          {:else if unavailable}
+            <Icon name="alert" size={16} />
+          {:else if progress?.finished && !job}
+            <Icon name="check" size={16} />
+          {/if}
           {status}
         </span>
         <!-- The status above says the same in words. -->
         {#if progress && !progress.finished && !unavailable}
-          <span class="bar" aria-hidden="true">
-            <span style:width={`${progress.percent}%`}></span>
+          <span class="progress-bar" aria-hidden="true">
+            <span class="progress-fill" style:--done={progress.percent / 100}></span>
           </span>
         {/if}
         <span class="opened">{openedLabel(locale, folder)}</span>
@@ -122,26 +129,25 @@
   {/if}
 
   {#if opening}
-    <button type="button" class="ghost-btn row-action" onclick={() => void home.cancelOpening()}>
+    <button type="button" class="ghost-btn small" onclick={() => void home.cancelOpening()}>
       {t(locale, "common.cancel")}
     </button>
   {:else if unavailable}
-    <button type="button" class="ghost-btn row-action" onclick={() => void home.locate(folder)}>
+    <button type="button" class="ghost-btn small" onclick={() => void home.locate(folder)}>
+      <Icon name="locate" size={16} />
       {t(locale, "home.locate")}
     </button>
   {/if}
   <button
     type="button"
-    class="more"
+    class="icon-btn more"
     {tabindex}
     aria-label={format(locale, "home.actions", { name: folder.name })}
     aria-haspopup="menu"
     aria-expanded={home.menu?.id === folder.id}
     onclick={(event) => openMenu(event, event.currentTarget)}
   >
-    <svg viewBox="0 0 16 16" aria-hidden="true">
-      <circle cx="3" cy="8" r="1.4" /><circle cx="8" cy="8" r="1.4" /><circle cx="13" cy="8" r="1.4" />
-    </svg>
+    <Icon name="more" />
   </button>
 </li>
 
@@ -149,8 +155,8 @@
   .workspace-row {
     display: flex;
     align-items: center;
-    gap: 0.5rem;
-    padding-right: 0.6rem;
+    gap: 8px;
+    padding-right: 8px;
     border: 1px solid transparent;
     border-radius: var(--radius);
   }
@@ -162,7 +168,7 @@
   .selected,
   .selected:hover {
     border-color: var(--border-strong);
-    background: var(--surface-hover);
+    background: var(--surface);
   }
 
   .workspace-open {
@@ -170,20 +176,13 @@
     min-width: 0;
     display: flex;
     align-items: center;
-    gap: 1rem;
-    padding: 0.6rem;
+    gap: 16px;
+    padding: 8px;
     border: 0;
     border-radius: var(--radius);
     background: transparent;
     color: var(--text);
     text-align: left;
-  }
-
-  .workspace-open:focus-visible,
-  .more:focus-visible,
-  .row-action:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 2px;
   }
 
   .about {
@@ -192,23 +191,21 @@
     display: grid;
     /* Without this a long name would go over what is next to it. */
     grid-template-columns: minmax(0, 1fr);
-    gap: 0.2rem;
+    gap: 4px;
   }
 
   .name {
     display: flex;
     align-items: center;
-    gap: 0.45rem;
-    font-size: 1rem;
+    gap: 8px;
+    font-size: var(--size-lg);
     font-weight: 600;
-    letter-spacing: -0.01em;
   }
 
-  .name svg {
+  .pinned {
+    display: flex;
     flex: none;
-    width: 13px;
-    height: 13px;
-    fill: var(--accent);
+    color: var(--accent);
   }
 
   .name-text,
@@ -221,22 +218,22 @@
   .path,
   .opened {
     color: var(--muted);
-    font-size: 0.8rem;
+    font-size: var(--size-sm);
   }
 
   .state {
     flex: none;
     width: 12.5rem;
     display: grid;
-    gap: 0.3rem;
-    font-size: 0.85rem;
+    gap: 4px;
+    font-size: var(--size-md);
     font-variant-numeric: tabular-nums;
   }
 
   .status {
     display: flex;
     align-items: center;
-    gap: 0.5rem;
+    gap: 8px;
   }
 
   .status:empty {
@@ -244,15 +241,7 @@
   }
 
   .done {
-    color: var(--accent);
-  }
-
-  .done::before {
-    content: "";
-    width: 7px;
-    height: 7px;
-    background: currentColor;
-    transform: rotate(45deg);
+    color: var(--success);
   }
 
   .unavailable :is(.name-text, .path, .opened) {
@@ -263,17 +252,8 @@
     color: var(--danger);
   }
 
-  .bar {
-    height: 3px;
-    overflow: hidden;
-    border-radius: 999px;
-    background: rgba(255, 255, 255, 0.12);
-  }
-
-  .bar span {
+  .progress-fill {
     display: block;
-    height: 100%;
-    background: var(--accent);
   }
 
   .spinner {
@@ -297,31 +277,4 @@
     }
   }
 
-  .row-action {
-    flex: none;
-    padding: 0.45rem 0.85rem;
-    border-color: var(--border-strong);
-    font-size: 0.82rem;
-  }
-
-  .more {
-    flex: none;
-    display: grid;
-    place-items: center;
-    width: 2.1rem;
-    height: 2.1rem;
-    border: 0;
-    border-radius: 999px;
-    background: transparent;
-  }
-
-  .more:hover,
-  .more[aria-expanded="true"] {
-    background: var(--accent-soft);
-  }
-
-  .more svg {
-    width: 16px;
-    fill: var(--muted);
-  }
 </style>

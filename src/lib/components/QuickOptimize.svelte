@@ -1,6 +1,7 @@
 <script lang="ts">
+  import Icon from "./Icon.svelte";
   import Select from "./Select.svelte";
-  import { builtInPresetsFor } from "../batch";
+  import { builtInPresetsFor, presetIcon } from "../batch";
   import { t, type Locale } from "../i18n";
   import type { BatchSettings, ImageFormat, MediaItem } from "../types";
 
@@ -42,20 +43,22 @@
 </script>
 
 <div class="quick-optimize">
-  <span class="field-label">{t(locale, "batch.settings.presets")}</span>
-  <div class="quick-preset-list">
-    {#each presets as preset (preset.id)}
-      <button
-        type="button"
-        class="quick-preset"
-        class:active={preset.id === activePresetId}
-        aria-pressed={preset.id === activePresetId}
-        {disabled}
-        onclick={() => (settings = { ...settings, ...preset.settings })}
-      >
-        {preset.name}
-      </button>
-    {/each}
+  <div>
+    <span class="field-label">{t(locale, "batch.settings.presets")}</span>
+    <div class="preset-list">
+      {#each presets as preset (preset.id)}
+        <button
+          type="button"
+          class="preset-btn"
+          aria-pressed={preset.id === activePresetId}
+          {disabled}
+          onclick={() => (settings = { ...settings, ...preset.settings })}
+        >
+          <Icon name={presetIcon(preset.id)} />
+          <span class="preset-name">{preset.name}</span>
+        </button>
+      {/each}
+    </div>
   </div>
 
   {#if isVideo}
@@ -84,9 +87,11 @@
 
   <div class="quick-actions">
     <button type="button" class="primary-btn" disabled={disabled || !item} onclick={onOptimize}>
+      <Icon name="compress" />
       {t(locale, "sidePanel.optimizeNow")}
     </button>
     <button type="button" class="ghost-btn" disabled={!item} onclick={onAdvanced}>
+      <Icon name="adjust" />
       {t(locale, "sidePanel.advanced")}
     </button>
   </div>

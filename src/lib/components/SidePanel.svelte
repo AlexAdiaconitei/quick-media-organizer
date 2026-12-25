@@ -1,14 +1,19 @@
 <script lang="ts">
+  import Icon from "./Icon.svelte";
   import MetadataPanel from "./MetadataPanel.svelte";
   import QuickOptimize from "./QuickOptimize.svelte";
   import RenameInput from "./RenameInput.svelte";
   import VideoTrimPanel from "./VideoTrimPanel.svelte";
   import WorkspaceShortcutBar from "./WorkspaceShortcutBar.svelte";
   import { t } from "../i18n";
+  import { shortcutActions } from "../keyboard/actions";
+  import { modLabel, skipModLabel } from "../shortcuts";
   import { getApp } from "../state/app.svelte";
 
   const app = getApp();
   const { batch, jobs, notices, preferences, workspace } = app;
+
+  const actions = shortcutActions(app);
 
   const locale = $derived(preferences.locale);
   const item = $derived(workspace.data.item);
@@ -29,7 +34,13 @@
 
 <aside class="side-panel">
   <div class="control-panel">
-    <div class="panel-tabs" role="tablist" aria-label={t(locale, "sidePanel.tabs")}>
+    <div
+      class="segmented panel-tabs"
+      role="tablist"
+      aria-label={t(locale, "sidePanel.tabs")}
+      style:--count={TABS.length}
+      style:--at={TABS.indexOf(workspace.panelTab)}
+    >
       {#each TABS as tab (tab)}
         <button
           type="button"
@@ -38,14 +49,15 @@
           aria-controls="{uid}-{tab}"
           aria-selected={workspace.panelTab === tab}
           tabindex={workspace.panelTab === tab ? 0 : -1}
-          class:active={workspace.panelTab === tab}
           onkeydown={onTabKeydown}
           onclick={() => (workspace.panelTab = tab)}
         >
+          <!-- A trim is waiting there. -->
+          <Icon
+            name={tab === "optimize" ? "compress" : workspace.pendingTrim ? "cut" : "pencil"}
+            size={16}
+          />
           {t(locale, tab === "rename" ? "sidePanel.tabRename" : "sidePanel.tabOptimize")}
-          {#if tab === "rename" && workspace.pendingTrim}
-            <span class="tab-dot" aria-hidden="true"></span>
-          {/if}
         </button>
       {/each}
     </div>
@@ -62,10 +74,45 @@
         bind:value={workspace.renameValue}
         bind:inputRef={workspace.renameInput}
         armedFolder={workspace.data.armed_folder}
-        compact={app.sidebarLayout}
+        extension={item?.extension}
         pendingTrim={workspace.pendingTrim}
+        disabled={app.workspaceDisabled}
+        onSave={actions.save}
+        onFolder={actions.folder}
+        onLeaveFolder={actions.cancel}
       />
-      <MetadataPanel {locale} {item} bind:visible={preferences.showMetadata} />
+      <div class="file-actions">
+        <button
+          type="button"
+          class="ghost-btn"
+          title="{t(locale, 'shortcuts.space')} ({skipModLabel()})"
+          disabled={app.workspaceDisabled}
+          onclick={actions.skip}
+        >
+          <Icon name="skip" />
+          {t(locale, "shortcuts.space")}
+        </button>
+        <button
+          type="button"
+          class="ghost-btn trash-btn"
+          title="{t(locale, 'shortcuts.delete')} ({modLabel('D')})"
+          disabled={app.workspaceDisabled}
+          onclick={actions.trash}
+        >
+          <Icon name="trash" />
+          {t(locale, "shortcuts.delete")}
+        </button>
+        <button
+          type="button"
+          class="ghost-btn"
+          title="{t(locale, 'shortcuts.undo')} ({modLabel('Z')})"
+          disabled={app.workspaceDisabled}
+          onclick={actions.undo}
+        >
+          <Icon name="undo" />
+          {t(locale, "shortcuts.undo")}
+        </button>
+      </div>
       {#if item?.is_video}
         <VideoTrimPanel
           bind:this={workspace.trimPanel}
@@ -81,6 +128,7 @@
           onOpenEditor={app.editCurrent}
         />
       {/if}
+      <MetadataPanel {locale} {item} bind:visible={preferences.showMetadata} />
     </div>
 
     <div

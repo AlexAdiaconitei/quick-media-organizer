@@ -1,6 +1,7 @@
 <script lang="ts">
   /// What the app stores, where and how much, inside the options dialog.
   import { openPath } from "@tauri-apps/plugin-opener";
+  import Icon from "./Icon.svelte";
   import { reportError } from "../errorReporter";
   import { format, t, type Locale } from "../i18n";
   import { totalBytes, type StoredFiles } from "../state/storedFiles.svelte";
@@ -29,6 +30,7 @@
     aria-label="{t(locale, 'storagePanel.openFolder')}: {label}"
     onclick={() => openFolder(path)}
   >
+    <Icon name="folderOpen" size={16} />
     {t(locale, "storagePanel.openFolder")}
   </button>
 {/snippet}
@@ -50,6 +52,7 @@
           disabled={files.busy || stored.bytes === 0}
           onclick={files.clearCache}
         >
+          <Icon name="trash" size={16} />
           {t(locale, "storagePanel.clearCache")}
         </button>
       {/if}
@@ -65,7 +68,7 @@
     aria-controls="storage-details"
     onclick={files.toggle}
   >
-    <span class="arrow" class:open={files.expanded} aria-hidden="true">▸</span>
+    <Icon name="right" />
     <span>
       <span class="title">{t(locale, "storagePanel.title")}</span>
       <span class="option-hint">{t(locale, "storagePanel.hint")}</span>
@@ -126,6 +129,7 @@
                     disabled={files.busy}
                     onclick={() => files.recover(album)}
                   >
+                    <Icon name="restore" size={16} />
                     {t(locale, "storagePanel.recover")}
                   </button>
                 </div>
@@ -154,6 +158,7 @@
                     disabled={files.busy}
                     onclick={() => files.askToDelete(album)}
                   >
+                    <Icon name="trash" size={16} />
                     {t(locale, "storagePanel.delete")}
                   </button>
                 </div>
@@ -202,59 +207,56 @@
 
 <style>
   .storage {
-    margin-top: 1rem;
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    font-size: 0.85rem;
+    margin-top: 24px;
+    border-top: 1px solid var(--border);
   }
 
   .toggle {
     display: flex;
     align-items: center;
-    gap: 0.6rem;
+    gap: 12px;
     width: 100%;
-    padding: 0.75rem 0.85rem;
-    border: none;
+    padding: 16px 0;
+    border: 0;
+    border-radius: var(--radius-sm);
     background: transparent;
     color: var(--text);
     text-align: left;
-    cursor: pointer;
   }
 
   .title {
-    font-size: 0.85rem;
+    font-size: var(--size-md);
   }
 
-  .arrow {
-    font-size: 1rem;
+  .toggle > :global(.icon) {
     color: var(--muted);
-    transition: transform 0.15s ease;
+    transition: transform var(--fast);
   }
 
-  .arrow.open {
+  .toggle[aria-expanded="true"] > :global(.icon) {
     transform: rotate(90deg);
   }
 
   .details {
     display: grid;
-    gap: 1rem;
-    padding: 0 0.85rem 0.85rem;
+    gap: 16px;
+    padding-bottom: 8px;
   }
 
   .block,
   .album {
     display: grid;
-    gap: 0.4rem;
+    gap: 6px;
     min-width: 0;
   }
 
   .block {
-    padding-top: 0.85rem;
+    padding-top: 12px;
     border-top: 1px solid var(--border);
   }
 
   .album {
-    padding: 0.7rem 0.8rem;
+    padding: 12px 12px;
     border-radius: var(--radius);
     background: var(--surface);
   }
@@ -263,25 +265,13 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 0.75rem;
+    gap: 12px;
   }
 
   .actions {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.5rem;
-  }
-
-  .small {
-    flex: none;
-    padding: 0.35rem 0.75rem;
-    font-size: 0.78rem;
-  }
-
-  .ghost-btn:disabled,
-  .primary-btn:disabled {
-    opacity: 0.45;
-    cursor: not-allowed;
+    gap: 8px;
   }
 
   .size {
@@ -294,7 +284,7 @@
   summary {
     margin: 0;
     color: var(--muted);
-    font-size: 0.78rem;
+    font-size: var(--size-sm);
     line-height: 1.45;
   }
 
@@ -308,7 +298,7 @@
 
   ul {
     max-height: 9rem;
-    margin: 0.4rem 0 0;
+    margin: 6px 0 0;
     padding: 0;
     overflow: auto;
     list-style: none;
@@ -317,9 +307,9 @@
   li {
     display: flex;
     justify-content: space-between;
-    gap: 0.75rem;
-    padding: 0.15rem 0.4rem 0.15rem 0;
-    font-size: 0.76rem;
+    gap: 12px;
+    padding: 2px 6px 2px 0;
+    font-size: var(--size-xs);
   }
 
   .name {

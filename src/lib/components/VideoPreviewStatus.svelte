@@ -1,6 +1,7 @@
 <script lang="ts">
   /// What there is to say about a video that does not play as it is: over the
   /// player, or in its place while there is nothing to play.
+  import Icon from "./Icon.svelte";
   import { format, t, type Locale } from "../i18n";
   import type { VideoPreview } from "../preview/videoPreview.svelte";
 
@@ -27,7 +28,10 @@
 </script>
 
 {#snippet retryButton(label: string)}
-  <button type="button" class="ghost-btn" onclick={() => preview.retry()}>{t(locale, label)}</button>
+  <button type="button" class="ghost-btn" onclick={() => preview.retry()}>
+    <Icon name="restart" />
+    {t(locale, label)}
+  </button>
 {/snippet}
 
 {#if preview.url}
@@ -64,6 +68,7 @@
     <div class="video-preview-actions">
       {#if preview.failure !== "unreadable"}{@render retryButton("preview.retry")}{/if}
       <button type="button" class="ghost-btn" onclick={onOpenExternal}>
+        <Icon name="external" />
         {t(locale, "preview.openExternal")}
       </button>
     </div>

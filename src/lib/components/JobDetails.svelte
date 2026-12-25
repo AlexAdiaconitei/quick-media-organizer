@@ -110,9 +110,9 @@
           {:else}
             {formatSize(item.size_before)}
             {#if item.size_after != null && item.state === "done"}→ {formatSize(item.size_after)}{/if}
-            {#if item.encoder_backend}· {BACKENDS[item.encoder_backend]}{/if}
+            {#if item.encoder_backend}({BACKENDS[item.encoder_backend]}){/if}
             {#if item.fallback_reason}
-              <span title={item.fallback_reason}>· {t(locale, "batch.run.fallbackUsed")}</span>
+              <span title={item.fallback_reason}>{t(locale, "batch.run.fallbackUsed")}</span>
             {/if}
           {/if}
         </span>
@@ -124,9 +124,9 @@
 <style>
   .job-details {
     display: grid;
-    gap: 0.5rem;
-    padding: 0.25rem 0.75rem 0.75rem;
-    font-size: 0.8rem;
+    gap: 8px;
+    padding: 4px 12px 12px;
+    font-size: var(--size-sm);
   }
 
   p {
@@ -154,10 +154,9 @@
   li {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
-    gap: 0 0.75rem;
-    padding: 0.3rem 0.45rem;
-    border-radius: 6px;
-    background: var(--surface);
+    gap: 0 12px;
+    padding: 4px 8px;
+    border-radius: var(--radius-sm);
     /* Thousands of files are fine if only those on screen are drawn. */
     content-visibility: auto;
     contain-intrinsic-block-size: auto 40px;
@@ -176,7 +175,7 @@
   .more {
     grid-column: 1 / -1;
     color: var(--muted);
-    font-size: 0.74rem;
+    font-size: var(--size-xs);
   }
 
   .why {

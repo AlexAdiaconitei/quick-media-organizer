@@ -29,7 +29,7 @@
 {#if jobs.shown.length > 0}
   <button
     type="button"
-    class="ghost-btn jobs-button"
+    class="icon-btn jobs-button"
     aria-expanded={jobs.panelOpen}
     aria-label={format(locale, "jobs.button", { state })}
     title={format(locale, "jobs.button", { state })}
@@ -54,7 +54,6 @@
         <path class="arc" d="M10 6v4.6M10 13.6v.2" />
       {/if}
     </svg>
-    <span class="optional">{t(locale, "jobs.title")}</span>
     {#if jobs.pending.length > 1}<span class="count" data-count={jobs.pending.length}></span>{/if}
     {#if problems > 0}<span class="problem-dot"></span>{/if}
   </button>
@@ -63,24 +62,15 @@
 <style>
   .jobs-button {
     position: relative;
-    display: inline-flex;
-    align-items: center;
-    gap: 0.45rem;
-    white-space: nowrap;
-  }
-
-  :global(.editor) .jobs-button {
-    padding: 0.45rem 0.9rem;
-    font-size: 0.86rem;
-  }
-
-  .jobs-button[aria-expanded="true"] {
-    background: var(--accent-soft);
+    width: auto;
+    min-width: var(--control-h);
+    padding: 0 8px;
+    gap: 6px;
   }
 
   svg {
-    width: 1.05rem;
-    height: 1.05rem;
+    width: 18px;
+    height: 18px;
     fill: none;
     stroke-width: 2.4;
     stroke-linecap: round;

@@ -17,12 +17,6 @@ export const shortcuts = {
       help: "Help",
       cancel: "Cancel folder / close",
     },
-    hints: {
-      enter: "Save",
-      enterTrimSave: "Trim and save",
-      folder: "Folder",
-      delete: "Delete",
-    },
     help: {
       title: "Keyboard shortcuts",
       faqDeleted: "Ctrl+D and Delete move files to _deleted/ inside the album (not the system Trash). Use Ctrl+Z to undo.",
@@ -47,12 +41,6 @@ export const shortcuts = {
       edit: "Editor de vídeo",
       help: "Ayuda",
       cancel: "Cancelar carpeta / cerrar",
-    },
-    hints: {
-      enter: "Guardar",
-      enterTrimSave: "Recortar y guardar",
-      folder: "Carpeta",
-      delete: "Eliminar",
     },
     help: {
       title: "Atajos de teclado",

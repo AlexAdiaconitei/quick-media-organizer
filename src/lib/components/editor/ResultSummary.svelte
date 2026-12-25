@@ -31,7 +31,7 @@
   <dd class="figures">
     <strong class="final">{formatClock(editing.finalMs)}</strong>
     <span>
-      {format(locale, "editor.about", { size: formatSize(editing.finalBytes) })} ·
+      {format(locale, "editor.about", { size: formatSize(editing.finalBytes) })},
       {count === 1
         ? t(locale, "editor.onePart")
         : format(locale, "editor.partCount", { count })}
@@ -43,11 +43,11 @@
   dl {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);
-    gap: 0.3rem 0.75rem;
+    gap: 4px 12px;
     margin: 0;
-    padding: 0.7rem 0.75rem;
+    padding: 12px 12px;
     border-bottom: 1px solid var(--border);
-    font-size: 0.8rem;
+    font-size: var(--size-sm);
     font-variant-numeric: tabular-nums;
   }
 
@@ -65,7 +65,7 @@
     display: flex;
     gap: 2px;
     height: 6px;
-    margin-top: 0.4rem;
+    margin-top: 6px;
   }
 
   .bar span {
@@ -82,7 +82,7 @@
   .figures {
     display: flex;
     justify-content: space-between;
-    gap: 0.5rem;
+    gap: 8px;
     color: var(--muted);
   }
 

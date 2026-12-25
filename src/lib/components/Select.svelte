@@ -1,4 +1,6 @@
 <script lang="ts" generics="T extends string | number">
+  import Icon from "./Icon.svelte";
+
   /// The native dropdown list is drawn by the OS and cannot be themed, so the
   /// options are rendered as a listbox instead.
   let {
@@ -114,7 +116,7 @@
     onkeydown={handleKeydown}
   >
     <span class="select-value">{selectedLabel}</span>
-    <span class="select-chevron" aria-hidden="true"></span>
+    <Icon name="down" size={16} />
   </button>
 
   {#if open}
@@ -132,7 +134,9 @@
             onclick={() => choose(index)}
             onmouseenter={() => (highlighted = index)}
           >
-            <span class="select-check" aria-hidden="true"></span>
+            <span class="select-check">
+              {#if option.value === value}<Icon name="check" size={16} />{/if}
+            </span>
             <span>{option.label}</span>
           </button>
         </li>

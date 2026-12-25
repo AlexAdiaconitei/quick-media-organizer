@@ -24,7 +24,9 @@ test("two instances with their own data do not affect each other", async ({
   const secondSettings = await readFile(join(second.dataDir, "settings.json"), "utf8");
   const secondFiles = await readdir(otherAlbum);
 
-  await first.page.getByRole("button", { name: "ES", exact: true }).click();
+  await first.page.getByRole("button", { name: "Options", exact: true }).click();
+  await first.page.getByRole("button", { name: "Español", exact: true }).click();
+  await first.page.keyboard.press("Escape");
   await expect.poll(async () => (await first.settings()).locale).toBe("es");
   await first.page.locator("#rename-input").fill("only first");
   await first.page.locator("#rename-input").press("Enter");

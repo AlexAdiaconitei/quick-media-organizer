@@ -76,16 +76,17 @@
     position: relative;
     display: inline-flex;
     align-items: center;
-    gap: 0.4rem;
+    gap: 6px;
     color: var(--muted);
-    font-size: 0.78rem;
+    font-size: var(--size-sm);
   }
 
   .time-field input {
     width: var(--time-field-width, 7.6rem);
-    padding: 0.3rem 0.5rem;
-    border-radius: 8px;
-    font-size: 0.85rem;
+    height: var(--control-h-sm);
+    padding: 4px 8px;
+    border-radius: var(--radius);
+    font-size: var(--size-md);
     font-variant-numeric: tabular-nums;
     text-align: center;
   }
@@ -99,8 +100,8 @@
     top: calc(100% + 4px);
     right: 0;
     z-index: 5;
-    padding: 0.2rem 0.5rem;
-    border-radius: 6px;
+    padding: 4px 8px;
+    border-radius: var(--radius-sm);
     background: var(--bg-elevated);
     border: 1px solid var(--danger);
     color: var(--text);

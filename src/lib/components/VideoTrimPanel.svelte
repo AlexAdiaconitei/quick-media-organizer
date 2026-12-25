@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from "./Icon.svelte";
   import { format, t, type Locale } from "../i18n";
   import { altLabel, ffmpegInstallCommand, modLabel } from "../shortcuts";
 
@@ -182,7 +183,7 @@
   </div>
 
   {#if notice}
-    <p class="trim-applied">{notice}</p>
+    <p class="trim-applied"><Icon name="check" /><span>{notice}</span></p>
   {/if}
 
   {#if !ffmpegAvailable}
@@ -239,39 +240,47 @@
 
   <div class="trim-actions">
     <button type="button" class="ghost-btn" disabled={disabled} onclick={setStartToPlayhead}>
+      <Icon name="cutStart" size={16} />
       {t(locale, "trim.setStart")}
     </button>
     <button type="button" class="ghost-btn" disabled={disabled} onclick={setEndToPlayhead}>
+      <Icon name="cutEnd" size={16} />
       {t(locale, "trim.setEnd")}
     </button>
     <button type="button" class="ghost-btn" disabled={disabled} onclick={resetTrim}>
+      <Icon name="restore" size={16} />
       {t(locale, "trim.reset")}
     </button>
     <button type="button" class="primary-btn" disabled={!canApply} onclick={applyTrim}>
+      <Icon name="cut" size={16} />
       {t(locale, "trim.apply")}
     </button>
   </div>
 
   <button type="button" class="ghost-btn trim-editor" {disabled} onclick={onOpenEditor}>
+    <Icon name="adjust" />
     {t(locale, "trim.openEditor")}
   </button>
 
-  <p class="trim-hint">
-    {format(locale, "trim.hint", {
-      startKey: "[",
-      endKey: "]",
-      startAlt: altLabel("["),
-      endAlt: altLabel("]"),
-    })}
-  </p>
   {#if pendingTrim}
     <p class="trim-enter-note">{t(locale, "trim.enterSavesToo")}</p>
   {/if}
-  <p class="trim-note">{t(locale, "trim.keyframeNote")}</p>
-  <p class="trim-note trim-destructive-note">
-    {format(locale, "trim.replacesOriginal", {
-      folder: ".quick-media-organizer/backups/",
-      key: modLabel("Z"),
-    })}
-  </p>
+  <details class="trim-notes">
+    <summary class="fold"><Icon name="right" size={16} />{t(locale, "trim.howItWorks")}</summary>
+    <p>
+      {format(locale, "trim.hint", {
+        startKey: "[",
+        endKey: "]",
+        startAlt: altLabel("["),
+        endAlt: altLabel("]"),
+      })}
+    </p>
+    <p>{t(locale, "trim.keyframeNote")}</p>
+    <p>
+      {format(locale, "trim.replacesOriginal", {
+        folder: ".quick-media-organizer/backups/",
+        key: modLabel("Z"),
+      })}
+    </p>
+  </details>
 </div>

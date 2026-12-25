@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from "./Icon.svelte";
   import { LINKS, openExternal } from "../links";
   import { t, type Locale } from "../i18n";
 
@@ -19,33 +20,37 @@
   <div class="support-actions">
     <button
       type="button"
-      class="support-btn support-btn-primary"
+      class="ghost-btn"
       onclick={() => void openExternal(LINKS.buyMeACoffee)}
     >
-      ☕ {t(locale, "support.coffee")}
+      <Icon name="coffee" />
+      {t(locale, "support.coffee")}
     </button>
     {#if !compact}
       <button
         type="button"
-        class="support-btn"
+        class="ghost-btn"
         onclick={() => void openExternal(LINKS.email)}
       >
+        <Icon name="mail" />
         {t(locale, "support.email")}
       </button>
       <button
         type="button"
-        class="support-btn"
+        class="ghost-btn"
         onclick={() => void openExternal(LINKS.linkedIn)}
       >
+        <Icon name="external" />
         {t(locale, "support.linkedin")}
       </button>
     {/if}
     {#if repositoryUrl}
       <button
         type="button"
-        class="support-btn"
+        class="ghost-btn"
         onclick={() => void openExternal(repositoryUrl)}
       >
+        <Icon name="external" />
         {t(locale, "support.github")}
       </button>
     {/if}

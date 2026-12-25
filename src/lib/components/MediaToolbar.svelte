@@ -2,6 +2,7 @@
   import type { GalleryKind, GallerySort, GalleryStatus } from "../gallery";
   import { t, type Locale } from "../i18n";
   import { LARGEST_TILE, SMALLEST_TILE, type MediaBrowser } from "../state/mediaBrowser.svelte";
+  import Icon from "./Icon.svelte";
   import Select from "./Select.svelte";
 
   /// What a grid shows, in which order and how large.
@@ -26,19 +27,21 @@
 </script>
 
 <div class="media-toolbar" role="toolbar" aria-label={t(locale, "grid.toolbar")}>
-  <input
-    class="search"
-    type="search"
-    placeholder={t(locale, "grid.search")}
-    aria-label={t(locale, "grid.search")}
-    bind:value={browser.query}
-    bind:this={browser.searchField}
-  />
+  <div class="search-field">
+    <Icon name="search" size={16} />
+    <input
+      type="search"
+      placeholder={t(locale, "grid.search")}
+      aria-label={t(locale, "grid.search")}
+      bind:value={browser.query}
+      bind:this={browser.searchField}
+    />
+  </div>
   <Select
     value={browser.kind}
     options={options("kind", kinds)}
     ariaLabel={t(locale, "grid.kindLabel")}
-    width="9.4rem"
+    width="10.5rem"
     onchange={(kind) => (browser.kind = kind)}
   />
   {#if status}
@@ -46,7 +49,7 @@
       value={browser.status}
       options={options("status", statuses)}
       ariaLabel={t(locale, "grid.statusLabel")}
-      width="9.2rem"
+      width="10.5rem"
       onchange={(next) => (browser.status = next)}
     />
   {/if}
@@ -55,17 +58,17 @@
       value={browser.sort}
       options={options("sort", sorts)}
       ariaLabel={t(locale, "grid.sortLabel")}
-      width="9.6rem"
+      width="11rem"
       onchange={(sort) => browser.setSort(sort)}
     />
     <button
       type="button"
-      class="ghost-btn direction"
+      class="icon-btn"
       title={direction}
       aria-label={direction}
       onclick={() => browser.setSort(browser.sort, !browser.descending)}
     >
-      <span aria-hidden="true">{browser.descending ? "↓" : "↑"}</span>
+      <Icon name={browser.descending ? "sortDown" : "sortUp"} />
     </button>
   </div>
   <input
@@ -86,23 +89,17 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 0.5rem;
+    gap: 8px;
   }
 
-  .search {
+  .search-field {
     flex: 1 1 9rem;
-    width: auto;
     min-width: 8rem;
   }
 
   .order {
     display: flex;
-    gap: 0.25rem;
-  }
-
-  .direction {
-    width: 2.3rem;
-    padding: 0;
+    gap: 4px;
   }
 
   .tile-size {
@@ -112,7 +109,7 @@
   }
 
   /* Next to other things it would take a row for itself. */
-  @container (max-width: 40rem) {
+  @container (max-width: 640px) {
     .tile-size {
       display: none;
     }

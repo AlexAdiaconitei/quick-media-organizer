@@ -4,6 +4,7 @@
   import { complement } from "$lib/editor/segments";
   import { formatClock } from "$lib/editor/time";
   import { format, t, type Locale } from "$lib/i18n";
+  import Icon from "../Icon.svelte";
   import TimeField from "../timeline/TimeField.svelte";
 
   let {
@@ -92,7 +93,7 @@
           aria-label={format(locale, "editor.removePart", { number })}
           onclick={() => editor.removePart(id)}
         >
-          ×
+          <Icon name="close" size={16} />
         </button>
         {#if start}
           {@const text = start.gapStays ? "editor.gapStays" : "editor.startsEarlier"}
@@ -115,6 +116,7 @@
           })}
           onclick={() => editor.restore(startMs)}
         >
+          <Icon name="restore" size={16} />
           {t(locale, "editor.restore")}
         </button>
       </li>
@@ -132,19 +134,19 @@
     display: grid;
     grid-template-columns: 1.6rem repeat(3, minmax(0, 1fr)) 1.6rem;
     align-items: center;
-    gap: 0.3rem;
-    padding: 0.2rem 0.75rem;
+    gap: 4px;
+    padding: 4px 12px;
   }
 
   .heads {
     color: var(--muted);
-    font-size: 0.72rem;
+    font-size: var(--size-xs);
     text-align: center;
   }
 
   ol {
     margin: 0;
-    padding: 0 0 0.5rem;
+    padding: 0 0 8px;
     list-style: none;
   }
 
@@ -154,8 +156,8 @@
 
   /* Three times to the thousandth have to fit side by side. */
   .part :global(.time-field input) {
-    padding-inline: 0.15rem;
-    font-size: 0.78rem;
+    padding-inline: 2px;
+    font-size: var(--size-sm);
   }
 
   .part :global(.time-field) {
@@ -164,13 +166,15 @@
 
   .number,
   .remove {
+    display: grid;
+    place-items: center;
     height: 1.6rem;
     padding: 0;
     border: 1px solid transparent;
-    border-radius: 6px;
+    border-radius: var(--radius-sm);
     background: transparent;
     color: var(--muted);
-    font-size: 0.8rem;
+    font-size: var(--size-sm);
   }
 
   .number {
@@ -185,16 +189,12 @@
     color: var(--text);
   }
 
-  .remove {
-    font-size: 1rem;
-  }
-
   .early,
   .early-room {
     grid-column: 2 / -1;
     height: 1lh;
-    margin: 0 0 0.15rem;
-    font-size: 0.75rem;
+    margin: 0 0 2px;
+    font-size: var(--size-xs);
   }
 
   .early {
@@ -206,7 +206,7 @@
     content: "";
     display: inline-block;
     width: 0.7rem;
-    margin-right: 0.35rem;
+    margin-right: 6px;
     border-top: 2px dashed currentColor;
     vertical-align: middle;
   }
@@ -215,9 +215,9 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 0.1rem 0.75rem 0.1rem 2.65rem;
+    padding: 2px 12px 2px 44px;
     color: var(--muted);
-    font-size: 0.75rem;
+    font-size: var(--size-xs);
     font-variant-numeric: tabular-nums;
     background: repeating-linear-gradient(
       -45deg,
@@ -227,27 +227,24 @@
   }
 
   .gap button {
-    padding: 0.2rem 0.5rem;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 24px;
+    padding: 0 8px;
     border: 0;
-    border-radius: 6px;
+    border-radius: var(--radius-sm);
     background: transparent;
     color: var(--text);
-    text-decoration: underline;
-    text-underline-offset: 3px;
   }
 
   .gap button:hover {
     background: var(--surface-hover);
   }
 
-  button:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 1px;
-  }
-
   .nothing {
-    margin: 0.5rem 0.75rem;
+    margin: 8px 12px;
     color: var(--muted);
-    font-size: 0.82rem;
+    font-size: var(--size-sm);
   }
 </style>

@@ -24,8 +24,6 @@
   {shortcuts}
   bind:open={preferences.showShortcuts}
   {actions}
-  progressCurrent={workspace.progress.current}
-  progressTotal={workspace.progress.total}
   activeKey={notices.activeKey}
   {vertical}
   pendingTrim={workspace.pendingTrim}

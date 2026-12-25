@@ -153,6 +153,28 @@ export class MediaBrowser {
     this.selected = new Set([...this.selected, ...ids]);
   }
 
+  isSectionSelected(section: number): boolean {
+    return this.#idsOf(section).every((id) => this.selected.has(id));
+  }
+
+  /// Ticks a whole day, or takes it out if it is already in.
+  toggleSection(section: number) {
+    const ids = this.#idsOf(section);
+    const next = new Set(this.selected);
+    const removes = ids.every((id) => next.has(id));
+    for (const id of ids) {
+      if (removes) next.delete(id);
+      else next.add(id);
+    }
+    this.selected = next;
+  }
+
+  #idsOf(section: number): string[] {
+    const start = this.sections.slice(0, section).reduce((sum, { count }) => sum + count, 0);
+    const { count } = this.sections[section];
+    return this.shown.slice(start, start + count).map((item) => item.id);
+  }
+
   /// `base` is what stays selected whatever the box touches.
   selectBox(indexes: number[], base: ReadonlySet<string>) {
     const touched = indexes.map((index) => this.shown[index].id);

@@ -85,9 +85,8 @@
   .extension::before {
     content: attr(data-extension);
     color: var(--muted);
-    font-size: 13px;
+    font-size: var(--size-sm);
     font-weight: 600;
-    text-transform: uppercase;
   }
 
   .loading .extension {
@@ -96,7 +95,7 @@
 
   .problem {
     padding: 0 6px;
-    font-size: 10px;
+    font-size: var(--size-xs);
     line-height: 1.2;
     text-align: center;
     color: var(--muted);

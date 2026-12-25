@@ -3,6 +3,7 @@ export const grid = {
     grid: {
       title: "Grid",
       switch: "View",
+      reviewTab: "Review",
       reviewView: "Review one by one",
       gridView: "See the whole folder",
       files: "Files",
@@ -32,6 +33,7 @@ export const grid = {
       someShown: "{shown} of {total} files",
       selected: "{count} selected · {size}",
       outOfSight: "({count} hidden by the filters)",
+      selectDay: "Select this day, or leave it out",
       selectAll: "All",
       selectNone: "None",
       edit: "Edit video",
@@ -44,6 +46,7 @@ export const grid = {
     grid: {
       title: "Cuadrícula",
       switch: "Vista",
+      reviewTab: "Revisar",
       reviewView: "Revisar uno a uno",
       gridView: "Ver toda la carpeta",
       files: "Archivos",
@@ -73,6 +76,7 @@ export const grid = {
       someShown: "{shown} de {total} archivos",
       selected: "{count} seleccionados · {size}",
       outOfSight: "({count} ocultos por los filtros)",
+      selectDay: "Seleccionar este día, o quitarlo",
       selectAll: "Todos",
       selectNone: "Ninguno",
       edit: "Editar vídeo",

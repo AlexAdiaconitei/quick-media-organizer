@@ -1,5 +1,6 @@
 <script lang="ts">
   import Dialog from "../Dialog.svelte";
+  import Icon from "../Icon.svelte";
   import { formatSize } from "$lib/batch";
   import { formatClock } from "$lib/editor/time";
   import { invokeLogged } from "$lib/errorReporter";
@@ -203,6 +204,7 @@
           {#if exporting.destination === "folder"}
             <div class="indented">
               <button type="button" class="ghost-btn small" onclick={chooseFolder}>
+                <Icon name="folder" size={16} />
                 {t(locale, "editor.chooseFolder")}
               </button>
               <p class="option-hint">{exporting.folder ?? t(locale, "editor.noFolder")}</p>
@@ -290,6 +292,7 @@
         {t(locale, "common.cancel")}
       </button>
       <button type="submit" class="primary-btn" disabled={!ready}>
+        <Icon name="export" />
         {t(locale, replaces ? "editor.exportReplace" : "editor.exportNow")}
       </button>
     </div>
@@ -297,31 +300,26 @@
 </Dialog>
 
 <style>
-  h2 {
-    margin: 0 0 1rem;
-    font-size: 1.15rem;
-  }
-
   .columns {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 1.75rem;
+    gap: 28px;
   }
 
   .column {
     display: flex;
     flex-direction: column;
-    gap: 1.1rem;
+    gap: 16px;
   }
 
   .field {
     display: grid;
-    gap: 0.4rem;
+    gap: 6px;
   }
 
   fieldset {
     display: grid;
-    gap: 0.6rem;
+    gap: 8px;
     min-width: 0;
     margin: 0;
     padding: 0;
@@ -331,11 +329,11 @@
   .legend {
     padding: 0;
     color: var(--muted);
-    font-size: 0.8rem;
+    font-size: var(--size-sm);
   }
 
   legend.legend {
-    margin-bottom: 0.5rem;
+    margin-bottom: 8px;
   }
 
   .top {
@@ -344,7 +342,7 @@
 
   .top input {
     flex: none;
-    margin-top: 0.2rem;
+    margin-top: 4px;
   }
 
   .option-hint {
@@ -354,24 +352,19 @@
   }
 
   .indented {
-    margin: 0 0 0 1.5rem;
+    margin: 0 0 0 24px;
   }
 
   .compress .indented {
-    margin-top: 0.6rem;
-  }
-
-  .small {
-    padding: 0.4rem 0.9rem;
-    font-size: 0.82rem;
+    margin-top: 8px;
   }
 
   .names {
     max-height: 7rem;
-    margin-top: 1rem;
+    margin-top: 16px;
     overflow-y: auto;
     color: var(--muted);
-    font-size: 0.82rem;
+    font-size: var(--size-sm);
     line-height: 1.5;
     overflow-wrap: anywhere;
   }
@@ -382,7 +375,7 @@
   }
 
   .names ul {
-    padding-left: 1.2rem;
+    padding-left: 20px;
   }
 
   .names .warning {
@@ -390,22 +383,22 @@
   }
 
   .error {
-    margin: 1rem 0 0;
+    margin: 16px 0 0;
     color: var(--danger);
-    font-size: 0.85rem;
+    font-size: var(--size-md);
   }
 
   .footer {
     display: flex;
     align-items: center;
-    gap: 0.6rem;
-    margin-top: 1.4rem;
+    gap: 8px;
+    margin-top: 24px;
   }
 
   .footer p {
     margin: 0 auto 0 0;
     color: var(--muted);
-    font-size: 0.88rem;
+    font-size: var(--size-md);
     font-variant-numeric: tabular-nums;
   }
 </style>
