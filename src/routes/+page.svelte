@@ -95,6 +95,8 @@
   bind:renameMode={workspace.data.rename_mode}
   bind:layoutMode={preferences.layoutMode}
   bind:videoWithSound={preferences.videoWithSound}
+  previewCacheGb={preferences.previewCacheGb}
+  onPreviewCacheChange={preferences.changePreviewCache}
   repositoryUrl={updates.repositoryUrl}
   errorLogCount={notices.errorLogCount}
   errorLogPath={notices.errorLogPath}

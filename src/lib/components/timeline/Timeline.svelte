@@ -2,15 +2,30 @@
   import type { TimelineEditor } from "$lib/editor/editor.svelte";
   import { TimelineDrag } from "$lib/editor/drag";
   import { pxToTime, rulerTicks, timeToPx } from "$lib/editor/scale";
+  import type { TimelineFrame, TimelineSound } from "$lib/editor/backdrop";
   import { complement, segmentAt, type Edge } from "$lib/editor/segments";
   import { formatClock, formatPrecise } from "$lib/editor/time";
   import { format, t, type Locale } from "$lib/i18n";
 
+  import TimelineBackdrop from "./TimelineBackdrop.svelte";
   import TimelineMinimap from "./TimelineMinimap.svelte";
   import TimelinePart from "./TimelinePart.svelte";
   import TimelineToolbar from "./TimelineToolbar.svelte";
 
-  let { locale, editor }: { locale: Locale; editor: TimelineEditor } = $props();
+  let {
+    locale,
+    editor,
+    frames = [],
+    sound = null,
+  }: {
+    locale: Locale;
+    editor: TimelineEditor;
+    /// Pictures of the video, in order. They may arrive little by little.
+    frames?: TimelineFrame[];
+    sound?: TimelineSound | null;
+  } = $props();
+
+  const pictured = $derived(frames.length > 0 || !!sound?.peaks.length);
 
   const MIN_RESTORE_PX = 34;
 
@@ -139,7 +154,11 @@
       {/each}
     </div>
 
-    <div class="track">
+    <div class={["track", { pictured }]}>
+      {#if pictured}
+        <TimelineBackdrop scale={editor.scale} {frames} {sound} />
+      {/if}
+
       {#each gaps as gap (gap.startMs)}
         <div class="gap" style:left="{gap.left}px" style:width="{gap.width}px">
           {#if gap.width >= MIN_RESTORE_PX}
@@ -273,6 +292,17 @@
     overflow: clip;
   }
 
+  /* The parts let the pictures through, and what is removed is dimmed. */
+  .track.pictured {
+    --part: transparent;
+    --part-selected: rgba(245, 243, 239, 0.12);
+    --part-label-shadow: 0 0 3px #000, 0 0 6px #000;
+  }
+
+  .pictured .gap {
+    background-color: rgba(10, 10, 10, 0.78);
+  }
+
   .gap,
   .marked {
     position: absolute;
@@ -282,7 +312,7 @@
   .gap {
     display: grid;
     place-items: center;
-    background: repeating-linear-gradient(
+    background-image: repeating-linear-gradient(
       -45deg,
       transparent 0 6px,
       var(--surface-hover) 6px 7px

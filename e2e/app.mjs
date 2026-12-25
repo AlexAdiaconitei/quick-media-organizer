@@ -27,10 +27,10 @@ async function debuggerAddress(profile) {
 /** One running copy of the real binary with its own data folder. */
 export class App {
   /**
-   * @param {{ dataDir: string, settings?: object, env?: Record<string, string> }} options
+   * @param {{ dataDir: string, settings?: object, env?: Record<string, string>, browserArguments?: string }} options
    * `settings` is written before the start, as settings.json.
    */
-  static async launch({ dataDir, settings, env = {} }) {
+  static async launch({ dataDir, settings, env = {}, browserArguments = "" }) {
     const executable = process.env.QMO_E2E_EXE;
     if (!executable) throw new Error("QMO_E2E_EXE is not set; run the tests with pnpm test:e2e.");
 
@@ -49,7 +49,7 @@ export class App {
         WEBVIEW2_USER_DATA_FOLDER: "",
         ...env,
         QMO_DATA_DIR: dataDir,
-        WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=0",
+        WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=0 ${browserArguments}`,
       },
       stdio: ["ignore", "ignore", "pipe"],
     });

@@ -23,6 +23,11 @@ entries out of `Unreleased` and into a `## [x.y.z]` section.
   graphics driver or FFmpeg has changed.
 - Added support for `.mts`, `.m2ts`, `.ts`, `.webm` and `.mpg` videos. Trimming a
   camera stream saves it as `.mp4`, or as `.mkv` when MP4 cannot hold it.
+- Videos this computer cannot play directly, such as HEVC without its Windows
+  extension, now play in a light 540p version. It starts playing while the rest
+  is being made, and it can be cancelled and continued.
+- Added a setting for how much disk space video previews may use (5 GB unless
+  changed).
 - Added `Alt+[` and `Alt+]` to set the video trim points from any focus,
   including the name field.
 - HEIC and TIFF photos are now shown on Windows, through a JPEG copy in the cache
@@ -52,6 +57,8 @@ entries out of `Unreleased` and into a `## [x.y.z]` section.
   moved the first time each folder is opened. Only `_deleted` and the backups
   of replaced files stay in the album.
 - Video previews moved from the roaming profile to the local cache folder.
+- The preview always tries the original video first, then a copy in another
+  container, and then the light version. A failed preview now says why.
 - The window no longer freezes while a folder is scanned, a video is trimmed or
   previewed, or FFmpeg is checked.
 - Starting the app no longer runs test encodes. Video encoders are checked the
@@ -73,6 +80,10 @@ entries out of `Unreleased` and into a `## [x.y.z]` section.
   show again" was not ticked.
 - `Esc` closes Help and Options when they are opened from the welcome screen.
 - A message that appears twice in a short time stays as long as it should.
+- Cleaning up video previews no longer deletes the one being watched or just
+  made, even when it is larger than the limit.
+- A video whose picture cannot be decoded no longer plays only its sound.
+- Leaving a video, or closing the app, now stops the FFmpeg work started for it.
 - While the app was still starting, it could take the keyboard away from an open
   dialog, so a folder being typed ended up as the file name, and could replace the
   folder you had just opened with the last one.
