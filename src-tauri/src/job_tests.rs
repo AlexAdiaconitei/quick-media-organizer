@@ -154,7 +154,14 @@ impl Bench {
     }
 
     fn finalize(&self, id: &str) -> Value {
-        self.ok("finalize_batch_job", json!({ "jobId": id }))
+        let mut answer = self.ok("finalize_batch_job", json!({ "jobId": id }));
+        assert_eq!(answer["notice"], Value::Null);
+        answer["state"].take()
+    }
+
+    /// Returns its identifier.
+    fn open_album(&self, album: &Path) -> Value {
+        self.ok("open_folder", json!({ "path": album }))["workspace_id"].clone()
     }
 }
 
@@ -178,6 +185,10 @@ fn subfolder() -> Value {
 
 fn replace() -> Value {
     json!({ "mode": "replace_original", "backup": true, "confirmed": true })
+}
+
+fn replace_with_cut() -> Value {
+    json!({ "mode": "replace_original", "confirmed": true })
 }
 
 /// The files, with a content that no result has. Sorted by name.
@@ -363,8 +374,7 @@ fn a_cut_that_replaces_its_video_can_be_undone() {
     let bench = Bench::open(&dir.path().join("data"), &album);
     let unconfirmed = cut_request(&files[0], json!({ "mode": "replace_original" }));
     bench.error("start_cut_job", json!({ "request": unconfirmed }));
-    let destination = json!({ "mode": "replace_original", "confirmed": true });
-    let job = bench.cut(&files[0], destination);
+    let job = bench.cut(&files[0], replace_with_cut());
     bench.wait_for_start();
     bench.release();
     bench.wait_for_end(&job);
@@ -429,10 +439,9 @@ fn a_cut_that_was_already_in_place_is_not_cut_again() {
     let (album, files) = album(dir.path(), &["a.mp4"]);
     let original = fs::read(&files[0]).unwrap();
     let before = Bench::open(&data, &album);
-    let destination = json!({ "mode": "replace_original", "confirmed": true });
-    let job = before.cut(&files[0], destination.clone());
+    let job = before.cut(&files[0], replace_with_cut());
     before.wait_for_start();
-    let request = serde_json::from_value(cut_request(&files[0], destination)).unwrap();
+    let request = serde_json::from_value(cut_request(&files[0], replace_with_cut())).unwrap();
     let backups = album.join(".quick-media-organizer/trim-backups");
     let cut = PreparedCut::fake(&request, b"cut", "mp4", &backups);
     cut.publish().unwrap();
@@ -481,7 +490,144 @@ fn a_result_never_lands_on_a_file_that_appeared_meanwhile() {
     let theirs = album.join("_optimized/a.jpg");
     fs::write(&theirs, b"theirs").unwrap();
     bench.release();
-    assert_eq!(bench.wait_for_end(&job)["items"][0]["state"], "failed");
+    let item = bench.wait_for_end(&job)["items"][0].clone();
+    assert_eq!(item["state"], "done");
     assert_eq!(fs::read(&theirs).unwrap(), b"theirs");
-    assert_eq!(names(&album.join("_optimized")), ["a.jpg"]);
+    let ours = album.join("_optimized").join("a (2).jpg");
+    assert_eq!(item["output_path"], json!(ours));
+    assert_eq!(fs::read(&ours).unwrap(), b"small");
+}
+
+/// Two workspaces with a job each, and a third one open when they end.
+#[test]
+fn each_job_is_recorded_in_its_own_workspace() {
+    let dir = tempfile::tempdir().unwrap();
+    let (first, photos) = album(&dir.path().join("1"), &["a.jpg", "b.jpg"]);
+    let (second, videos) = album(&dir.path().join("2"), &["a.jpg", "b.mts", "c.jpg"]);
+    let (third, _) = album(&dir.path().join("3"), &["x.jpg", "y.jpg"]);
+    let photo = fs::read(&photos[0]).unwrap();
+    let video = fs::read(&videos[1]).unwrap();
+    let bench = Bench::new(&dir.path().join("data"));
+
+    let first_id = bench.open_album(&first);
+    let conversion = bench.convert(&[&photos[0]], replace());
+    let second_id = bench.open_album(&second);
+    let options = json!({
+        "sortMode": "file_name", "scanRecursive": false, "renameMode": "free"
+    });
+    bench.ok("set_options", options);
+    bench.ok("skip_current", json!({ "delta": 1 }));
+    let cut = bench.cut(&videos[1], replace_with_cut());
+    bench.open_album(&third);
+    bench.ok("skip_current", json!({ "delta": 1 }));
+    assert_eq!(bench.job(&conversion)["workspace_id"], first_id);
+    assert_eq!(bench.job(&cut)["workspace_id"], second_id);
+    assert_eq!(bench.job(&cut)["workspace_root"], json!(second));
+
+    for id in [&conversion, &cut] {
+        bench.wait_for_start();
+        let state = bench.finish(id);
+        assert_eq!(state["folder_path"], json!(third));
+        assert_eq!(
+            (&state["total"], &state["current_index"]),
+            (&json!(2), &json!(1))
+        );
+    }
+    assert_eq!(bench.error("undo_last", json!({})), "Nothing to undo");
+    assert_eq!(fs::read(&photos[0]).unwrap(), b"small");
+    assert!(!videos[1].exists());
+
+    let state = bench.ok("open_workspace", json!({ "id": second_id }));
+    assert_eq!(state["item"]["file_name"], "b.mp4", "still on that video");
+    assert_eq!(bench.ok("undo_last", json!({}))["success"], true);
+    assert_eq!(fs::read(&videos[1]).unwrap(), video);
+    assert_eq!(names(&second), ["a.jpg", "b.mts", "c.jpg"]);
+    assert_eq!(bench.error("undo_last", json!({})), "Nothing to undo");
+    bench.ok("open_workspace", json!({ "id": first_id }));
+    assert_eq!(bench.ok("undo_last", json!({}))["success"], true);
+    assert_eq!(fs::read(&photos[0]).unwrap(), photo);
+}
+
+#[test]
+fn a_workspace_with_jobs_stays_on_the_list_and_where_it_is() {
+    let dir = tempfile::tempdir().unwrap();
+    let (first, files) = album(&dir.path().join("1"), &["a.jpg"]);
+    let (second, others) = album(&dir.path().join("2"), &["b.jpg"]);
+    let bench = Bench::new(&dir.path().join("data"));
+    let first_id = bench.open_album(&first);
+    bench.convert(&[&files[0]], subfolder());
+    let second_id = bench.open_album(&second);
+    let queued = bench.convert(&[&others[0]], replace());
+    bench.open_album(&first);
+    bench.wait_for_start();
+    let elsewhere = dir.path().join("elsewhere");
+    fs::create_dir(&elsewhere).unwrap();
+
+    let refuses = || {
+        for confirmed in [false, true] {
+            let args = json!({ "id": second_id, "confirmed": confirmed });
+            let error = bench.error("remove_workspace", args);
+            assert_eq!(error, "storage.unfinishedJobs");
+            let args = json!({ "id": second_id, "path": elsewhere, "confirmed": confirmed });
+            let error = bench.error("relocate_workspace", args);
+            assert_eq!(error, "storage.unfinishedJobs");
+        }
+        let listed = bench.ok("list_workspaces", json!({}));
+        assert_eq!(listed.as_array().unwrap().len(), 2);
+    };
+    refuses();
+    bench.release();
+    assert_eq!(bench.wait_for_start(), "b.jpg");
+    bench.release();
+    assert_eq!(bench.wait_for_end(&queued)["done"], 1);
+    // It still has to be recorded.
+    refuses();
+    bench.finalize(&queued);
+    bench.ok("remove_workspace", json!({ "id": second_id }));
+    let listed = bench.ok("list_workspaces", json!({}));
+    assert_eq!(listed[0]["id"], first_id);
+    assert_eq!(listed.as_array().unwrap().len(), 1);
+}
+
+/// Neither its checkpoint, nor its note, nor its files are let go.
+#[test]
+fn a_job_is_not_over_until_its_undo_is_saved() {
+    use crate::storage::json::faults::{inject, Fault};
+
+    for is_open in [true, false] {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("data");
+        let (album, files) = album(dir.path(), &["a.mp4"]);
+        let original = fs::read(&files[0]).unwrap();
+        let backups = album.join(".quick-media-organizer/trim-backups");
+        let before = Bench::new(&data);
+        let id = before.open_album(&album);
+        let job = before.cut(&files[0], replace_with_cut());
+        before.wait_for_start();
+        before.release();
+        before.wait_for_end(&job);
+        if !is_open {
+            before.ok("close_workspace", json!({}));
+        }
+
+        let session = data.join("workspaces").join(id.as_str().unwrap());
+        let fault = inject(&session.join("session.json"), Fault::Fails);
+        before.error("finalize_batch_job", json!({ "jobId": job }));
+        assert_eq!(before.job(&job)["finalized"], false);
+        assert_eq!(fs::read_dir(&backups).unwrap().count(), 2, "with its note");
+        let checkpoint = data.join("jobs").join(format!("{job}.json"));
+        assert!(checkpoint.exists());
+        let locks = before.app.app.state::<crate::file_locks::FileLocks>();
+        assert!(locks.is_in_use(&files[0]));
+        drop(fault);
+
+        // Either now or after a restart.
+        let after = if is_open { before } else { Bench::new(&data) };
+        after.finalize(&job);
+        assert!(!checkpoint.exists());
+        assert_eq!(fs::read_dir(&backups).unwrap().count(), 1);
+        after.open_album(&album);
+        assert_eq!(after.ok("undo_last", json!({}))["success"], true);
+        assert_eq!(fs::read(&files[0]).unwrap(), original);
+    }
 }

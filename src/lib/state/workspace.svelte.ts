@@ -1,7 +1,7 @@
 import { invokeLogged, reportError } from "../errorReporter";
 import { format, t, translate } from "../i18n";
 import { modLabel } from "../shortcuts";
-import type { ActionResult, BatchJobStatus, FrontendState } from "../types";
+import type { ActionResult, BatchJobStatus, FinalizedBatch, FrontendState } from "../types";
 import { formatBytes } from "../utils";
 import type { Jobs } from "./jobs.svelte";
 import type { Notices } from "./notices.svelte";
@@ -61,6 +61,7 @@ export class Workspace {
     !!this.data.folder_path && (!!this.data.session_complete || this.data.total === 0),
   );
 
+  #jobs: Jobs;
   #preferences: Preferences;
   #notices: Notices;
   /// Settles when the last call that replaces `data` has been answered.
@@ -70,6 +71,7 @@ export class Workspace {
   constructor(preferences: Preferences, notices: Notices, jobs: Jobs) {
     this.#preferences = preferences;
     this.#notices = notices;
+    this.#jobs = jobs;
     jobs.finalize = (job) => this.#finalizeJob(job);
   }
 
@@ -82,6 +84,8 @@ export class Workspace {
       this.data = await invokeLogged<FrontendState>("open_folder", { path });
       return this.data;
     });
+    // Opening a folder can repair what kept its jobs from being recorded.
+    void this.#jobs.recordFinished();
     const { locale } = this.#preferences;
     this.resumeBanner = false;
     if (state.session_reset) {
@@ -223,8 +227,19 @@ export class Workspace {
   /// Records what a job did, so that it can be undone, and shows its files.
   async #finalizeJob(job: BatchJobStatus) {
     const shown = this.data.item;
-    const args = { jobId: job.job_id };
-    if (!(await this.#replaceState("finalize_batch_job", args))) return;
+    try {
+      await this.#inTurn(async () => {
+        const { state, notice } = await invokeLogged<FinalizedBatch>("finalize_batch_job", {
+          jobId: job.job_id,
+        });
+        this.data = state;
+        if (notice) this.#notices.showStorage(this.#preferences.locale, notice);
+      });
+    } catch (error) {
+      // It is tried again later: see `Jobs.recordFinished`.
+      this.#notices.fail(error);
+      return;
+    }
     job.finalized = true;
     const replaced = job.replacements.some((done) => shown?.paths.includes(done.original_path));
     if (replaced) this.#reloadTrimmedVideo();

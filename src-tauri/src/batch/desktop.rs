@@ -21,7 +21,7 @@ use super::runner::{
 use super::video_backend::resolve_video_encoding;
 use super::{
     BatchItemState, BatchItemStatus, BatchJobStatus, BatchMediaType, BatchProgressSummary,
-    BatchSettings, ImageFormat, ItemUpdate, JobKind, OutputMode,
+    BatchReplacement, BatchSettings, ImageFormat, ItemUpdate, JobKind, OutputMode,
 };
 use crate::app_paths;
 use crate::capabilities::CapabilityStore;
@@ -29,6 +29,8 @@ use crate::cut::{CutDestination, CutRequest};
 use crate::file_locks::{FileClaim, FileInUse, FileLocks, ItemClaims};
 use crate::models::FrontendState;
 use crate::state::SharedState;
+use crate::storage::{Notice, WorkspaceId, UNFINISHED_JOBS};
+use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
@@ -311,12 +313,17 @@ pub fn start_job<R: Runtime>(
         Some(ItemPlan::Encode(plan)) => folder_of(&plan.final_output),
         _ => None,
     });
-    let status = new_job_status(
-        app.state::<JobQueue>().next_job_id(),
-        statuses(&planned),
-        output_dir,
-        matches!(settings.output, OutputMode::ReplaceOriginal { .. }),
-    );
+    let (workspace_id, workspace_root) = open_workspace(app)?;
+    let status = BatchJobStatus {
+        workspace_id,
+        workspace_root,
+        ..new_job_status(
+            app.state::<JobQueue>().next_job_id(),
+            statuses(&planned),
+            output_dir,
+            matches!(settings.output, OutputMode::ReplaceOriginal { .. }),
+        )
+    };
     if let Ok(mut guard) = app.state::<SharedState>().lock() {
         let _ = guard.remember_batch_settings(&settings);
     }
@@ -336,14 +343,10 @@ pub fn start_cut<R: Runtime>(
 
     let gate = app.state::<JobGate>();
     let _turn = gate.enter();
-    let album = app
-        .state::<SharedState>()
-        .lock()
-        .map_err(|error| error.to_string())?
-        .folder_path
-        .clone();
+    let (workspace_id, workspace_root) = open_workspace(app)?;
+    let album = workspace_root.as_deref().map(Path::new);
     let job_id = app.state::<JobQueue>().next_job_id();
-    let mut planned = cutting::plan(request, album.as_deref(), &job_id).map_err(|error| {
+    let mut planned = cutting::plan(request, album, &job_id).map_err(|error| {
         error
             .message_key()
             .map_or(error.to_string(), str::to_string)
@@ -356,9 +359,23 @@ pub fn start_cut<R: Runtime>(
     let replaces = matches!(request.destination, CutDestination::ReplaceOriginal { .. });
     let status = BatchJobStatus {
         kind: JobKind::Cut,
+        workspace_id,
+        workspace_root,
         ..new_job_status(job_id, statuses(&planned), output_dir, replaces)
     };
     add_job(app, status, one_at_a_time(), planned, claims)
+}
+
+/// Where a job that starts now is recorded when it ends, whatever is open by
+/// then.
+fn open_workspace<R: Runtime>(
+    app: &AppHandle<R>,
+) -> Result<(Option<WorkspaceId>, Option<String>), String> {
+    let state = app.state::<SharedState>();
+    let state = state.lock().map_err(|error| error.to_string())?;
+    let root = state.folder_path.as_ref();
+    let root = root.map(|path| path.to_string_lossy().into_owned());
+    Ok((state.workspace_id.clone(), root))
 }
 
 /// A cut already uses the whole disk, or the whole encoder.
@@ -439,9 +456,18 @@ fn enqueue<R: Runtime>(
     });
 }
 
-/// Closes a finished job: registers the undo entry for replaced originals and
-/// brings the new files into the queue. Safe to call twice.
-pub fn finalize_job<R: Runtime>(app: &AppHandle<R>, job_id: &str) -> Result<FrontendState, String> {
+#[derive(Serialize)]
+pub struct FinalizedJob {
+    pub state: FrontendState,
+    /// Something the user has to know, like where the originals were kept.
+    pub notice: Option<Notice>,
+}
+
+/// Closes a finished job: registers the undo entry for replaced originals in
+/// the workspace it was started in, and brings the new files into the queue.
+/// If that cannot be saved the job stays pending, with its checkpoint, its
+/// notes and its files. Safe to call twice.
+pub fn finalize_job<R: Runtime>(app: &AppHandle<R>, job_id: &str) -> Result<FinalizedJob, String> {
     let gate = app.state::<JobGate>();
     let _turn = gate.enter();
     let job = app
@@ -455,23 +481,54 @@ pub fn finalize_job<R: Runtime>(app: &AppHandle<R>, job_id: &str) -> Result<Fron
 
     let state = app.state::<SharedState>();
     let mut guard = state.lock().map_err(|e| e.to_string())?;
+    let mut undoable = true;
     if !status.finalized {
-        guard.record_job(&status)?;
+        undoable = guard.record_batch(&status)?;
         job.status().finalized = true;
         // From here on it can be undone, which is what the rest was for.
         if let Err(error) = app.state::<CheckpointStore>().close(job_id) {
             eprintln!("[QMO][batch] {error}");
         }
-        for note in status
-            .replacements
-            .iter()
-            .filter_map(|done| done.note.as_ref())
-        {
+        let notes = status.replacements.iter().filter_map(|done| {
+            // Without undo, they are all that tells where the original is.
+            done.note.as_ref().filter(|_| undoable)
+        });
+        for note in notes {
             let _ = std::fs::remove_file(note);
         }
         job.claims.release_all();
     }
-    Ok(guard.to_frontend_state())
+    Ok(FinalizedJob {
+        state: guard.to_frontend_state(),
+        notice: (!undoable).then(|| backups_notice(&status.replacements)),
+    })
+}
+
+/// Runs `change`, which takes a workspace off the list or moves it, unless one
+/// of its jobs is not over: there would be nowhere to record it. No job is
+/// added meanwhile.
+pub fn without_jobs<R: Runtime, T>(
+    app: &AppHandle<R>,
+    workspace: &WorkspaceId,
+    change: impl FnOnce() -> Result<T, String>,
+) -> Result<T, String> {
+    let gate = app.state::<JobGate>();
+    let _turn = gate.enter();
+    if app.state::<JobQueue>().is_busy(workspace) {
+        return Err(UNFINISHED_JOBS.into());
+    }
+    change()
+}
+
+fn backups_notice(replacements: &[BatchReplacement]) -> Notice {
+    let folder = replacements
+        .first()
+        .and_then(|replaced| Path::new(&replaced.backup_path).parent())
+        .unwrap_or_else(|| Path::new(""));
+    Notice::new(
+        "storage.batchNotUndoable",
+        &[("path", folder.display().to_string())],
+    )
 }
 
 /// Every job that is waiting, running or not recorded yet, and the last ones

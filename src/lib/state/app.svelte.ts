@@ -1,9 +1,10 @@
+import { listen } from "@tauri-apps/api/event";
 import { createContext } from "svelte";
 
 import { initErrorReporting, invokeLogged, reportError } from "../errorReporter";
 import { t } from "../i18n";
 import { getScreenshotMode } from "../screenshotDemo";
-import type { FrontendState } from "../types";
+import type { Bootstrap, StorageNotice } from "../types";
 import { applyScreenshotDemo } from "./demo";
 import { FolderPickerState } from "./folderPicker.svelte";
 import { Jobs } from "./jobs.svelte";
@@ -65,7 +66,10 @@ export class App {
   async #load() {
     const { notices, preferences, workspace } = this;
     const settings = await preferences.load();
-    workspace.data = await invokeLogged<FrontendState>("get_state");
+    // Before asking: from then on notices only arrive as events.
+    await listen<StorageNotice>("storage-notice", ({ payload }) => this.#showNotice(payload));
+    const bootstrap = await invokeLogged<Bootstrap>("get_bootstrap");
+    workspace.data = bootstrap.state;
     await notices.refreshErrorLog();
     workspace.ffmpegAvailable = await invokeLogged<boolean>("check_ffmpeg");
 
@@ -78,9 +82,15 @@ export class App {
       }
     }
 
+    // Last, so that resuming a folder does not cover them.
+    for (const notice of bootstrap.notices) this.#showNotice(notice);
     workspace.focusRename();
     preferences.startSaving();
     void this.updates.scheduleCheck();
+  }
+
+  #showNotice(notice: StorageNotice) {
+    this.notices.showStorage(this.preferences.locale, notice);
   }
 
   async finishWelcome() {

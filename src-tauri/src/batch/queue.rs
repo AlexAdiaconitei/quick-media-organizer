@@ -5,6 +5,7 @@
 
 use super::BatchJobStatus;
 use crate::file_locks::ItemClaims;
+use crate::storage::WorkspaceId;
 use std::collections::VecDeque;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -111,6 +112,13 @@ impl JobQueue {
     pub fn list(&self) -> Vec<BatchJobStatus> {
         let jobs: Vec<Job> = self.lock().all.iter().map(|(_, job)| job.clone()).collect();
         jobs.iter().map(Job::snapshot).collect()
+    }
+
+    /// Whether a job of that workspace is waiting, running or not recorded.
+    pub fn is_busy(&self, workspace: &WorkspaceId) -> bool {
+        let jobs = self.list();
+        let mut unfinished = jobs.iter().filter(|job| !job.finalized);
+        unfinished.any(|job| job.workspace_id.as_ref() == Some(workspace))
     }
 
     /// The others go on as if nothing had happened.

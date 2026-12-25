@@ -79,6 +79,12 @@ export class Jobs {
   async refresh() {
     const known = await listJobs();
     this.list = known;
+    await this.recordFinished();
+  }
+
+  /// A job whose undo could not be saved keeps its files until it can. Called
+  /// again whenever the reason may be gone.
+  async recordFinished() {
     for (const job of this.list) {
       if (shouldFinalizeRecoveredJob(job)) await this.finalize(job);
     }
@@ -108,6 +114,7 @@ export class Jobs {
     this.items = null;
     this.autoStart = false;
     this.panelOpen = true;
+    void this.recordFinished();
   };
 
   /// "Advanced options" hands the current file and the quick settings over to

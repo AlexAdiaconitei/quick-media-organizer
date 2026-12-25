@@ -8,7 +8,9 @@ const backend = vi.hoisted(() => ({
 vi.mock("../errorReporter", () => ({
   invokeLogged: async (command: string, args?: { jobId?: string }) => {
     backend.calls.push(args?.jobId ? `${command} ${args.jobId}` : command);
-    return backend.answers[command];
+    const answer = backend.answers[command];
+    if (answer instanceof Error) throw answer.message;
+    return answer;
   },
   reportError: async () => {},
   getErrorLog: async () => [],
@@ -34,7 +36,10 @@ beforeEach(() => {
   app.preferences.showWelcome = false;
   app.workspace.data = buildScreenshotWorkspaceState();
   backend.answers = {
-    finalize_batch_job: { ...buildScreenshotWorkspaceState(), total: 999 },
+    finalize_batch_job: {
+      state: { ...buildScreenshotWorkspaceState(), total: 999 },
+      notice: null,
+    },
   };
 });
 
@@ -62,6 +67,27 @@ describe("the queue of jobs", () => {
     expect(app.workspace.data.total).toBe(999);
     expect(app.workspace.renameValue).toBe("half a name");
     expect(app.jobs.pending.map((one) => one.job_id)).toEqual(["b"]);
+  });
+
+  it("keeps a job whose undo could not be saved, and tries again", async () => {
+    const recorded = backend.answers.finalize_batch_job;
+    backend.answers.finalize_batch_job = new Error("storage.saveFailed");
+    await app.jobs.applyDone(job("a", true));
+    expect(app.notices.message).toBe("storage.saveFailed");
+    expect(app.jobs.find("a")?.finalized).toBe(false);
+
+    backend.answers.finalize_batch_job = recorded;
+    app.jobs.openPanel();
+    await vi.waitFor(() => expect(app.jobs.find("a")?.finalized).toBe(true));
+  });
+
+  it("says where the originals are when a job cannot be undone", async () => {
+    backend.answers.finalize_batch_job = {
+      state: buildScreenshotWorkspaceState(),
+      notice: { key: "storage.batchNotUndoable", args: { path: "D:/backups" } },
+    };
+    await app.jobs.applyDone(job("a", true));
+    expect(app.notices.message).toContain("D:/backups");
   });
 
   it("finds out about jobs it had not seen", async () => {

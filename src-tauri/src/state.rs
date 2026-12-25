@@ -1,7 +1,7 @@
-use crate::batch::{BatchItemState, BatchJobStatus, BatchReplacement};
-use crate::cut::{move_without_replacing, set_aside, CutReport, CutWarning, Fingerprint};
+use crate::batch::{BatchItemState, BatchItemStatus, BatchJobStatus, BatchReplacement};
+use crate::cut::{CutReport, CutWarning, Fingerprint};
 use crate::file_locks::{FileInUse, FileLocks};
-use crate::fs_util::{execute_moves, move_file_preserve};
+use crate::fs_util::execute_moves;
 use crate::media::{
     build_media_item_from_paths, count_root_subfolder_media, enrich_item_metadata, list_subfolders,
     prepare_sorted_items, refresh_item_size, scan_folder, sort_items,
@@ -15,16 +15,31 @@ use crate::rename::{
     extensions_for_paths, resolve_group_names, resolve_group_original_names,
     resolve_group_trash_names, sanitize_with_feedback,
 };
-use crate::session::{load_app_settings, load_session, save_app_settings, save_session};
+use crate::storage::json::SCHEMA_VERSION;
+use crate::storage::{
+    is_inside, rebase, same_path, Folder, Identity, Match, Snapshot, Storage, Workspace,
+    WorkspaceId, WorkspaceSummary, UNAVAILABLE,
+};
+use crate::undo::{are_all_gone, pending, restore, InTheWay, RestoreError, Written};
+use crate::workspaces::Request;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 const MAX_UNDO: usize = 100;
 
 pub struct AppState {
-    /// Every action claims the files it is going to touch.
+    /// Every action claims the files it is going to touch. The same ones for
+    /// every workspace: a job goes on after its own is closed.
     pub locks: FileLocks,
+    pub storage: Arc<Storage>,
+    pub workspace_id: Option<WorkspaceId>,
+    /// Goes up with every request to open or close, so that a slow one cannot
+    /// replace what was asked for later.
+    pub(crate) open_requests: u64,
+    /// What the last of those requests asked to open.
+    pub(crate) opening: Option<Request>,
+    folder_identity: Identity,
     pub folder_path: Option<PathBuf>,
     pub items: Vec<MediaItem>,
     pub current_index: usize,
@@ -37,7 +52,8 @@ pub struct AppState {
     pub armed_folder: Option<String>,
     pub stats: SessionStats,
     pub app_settings: AppSettings,
-    pub app_data_dir: PathBuf,
+    /// Where the queue was, while its files are out of sight.
+    position_without_items: Vec<String>,
     undo_overflow_notified: bool,
     session_complete: bool,
     processed_paths: HashSet<String>,
@@ -50,9 +66,20 @@ pub struct AppState {
 
 impl AppState {
     pub fn new(app_data_dir: PathBuf) -> Self {
-        let app_settings = load_app_settings(&app_data_dir);
+        let storage = Arc::new(Storage::new(app_data_dir));
+        let app_settings = storage.load_settings();
+        storage.prepare_registry(app_settings.last_folder_path.as_deref());
+        Self::closed(storage, app_settings)
+    }
+
+    fn closed(storage: Arc<Storage>, app_settings: AppSettings) -> Self {
         Self {
             locks: FileLocks::default(),
+            storage,
+            workspace_id: None,
+            open_requests: 0,
+            opening: None,
+            folder_identity: Identity::default(),
             folder_path: None,
             items: Vec::new(),
             current_index: 0,
@@ -65,7 +92,7 @@ impl AppState {
             armed_folder: None,
             stats: SessionStats::default(),
             app_settings,
-            app_data_dir,
+            position_without_items: Vec::new(),
             undo_overflow_notified: false,
             session_complete: false,
             processed_paths: HashSet::new(),
@@ -77,103 +104,116 @@ impl AppState {
         }
     }
 
-    pub fn open_folder(&mut self, folder: PathBuf) -> Result<(), String> {
-        self.transient_session_reset = false;
-        self.transient_resume_from = None;
-        self.transient_subfolder_media = None;
+    /// Builds the state of a workspace without touching the one that is open.
+    /// `session` already has its paths under `folder`.
+    pub(crate) fn restore(
+        id: WorkspaceId,
+        folder: &Folder,
+        session: Option<SessionData>,
+        storage: Arc<Storage>,
+    ) -> Result<Self, String> {
+        let mut state = Self::closed(storage, AppSettings::default());
+        state.workspace_id = Some(id);
+        state.folder_identity = folder.identity.clone();
+        let folder = folder.path.as_path();
+        state.folder_path = Some(folder.to_path_buf());
 
-        let session = load_session(&folder);
         let mut saved_paths: Vec<String> = Vec::new();
-
-        if let Some(session) = &session {
-            self.sort_mode = session.sort_mode;
-            self.scan_recursive = session.scan_recursive;
-            self.rename_mode = session.rename_mode;
-            saved_paths = session.current_item_paths.clone();
-        } else {
-            self.counter_map.clear();
-            self.undo_stack.clear();
-            self.stats = SessionStats::default();
-            self.current_index = 0;
-            self.armed_folder = None;
-            self.recent_folders.clear();
-            self.processed_paths.clear();
-        }
-
-        let mut items = scan_folder(&folder, self.scan_recursive)?;
-        if items.is_empty() && !self.scan_recursive {
-            let recursive_items = scan_folder(&folder, true)?;
-            if !recursive_items.is_empty() {
-                self.scan_recursive = true;
-                items = recursive_items;
-            }
-        }
-        if items.is_empty() {
-            return Err("No photos or videos found in this folder.".into());
-        }
-
-        let subfolder_media = count_root_subfolder_media(&folder);
-
+        let mut saved_index = 0;
         if let Some(session) = session {
-            self.counter_map = session.counter_map;
-            if session.stats.moved == 0 && !session.recent_folders.is_empty() {
-                // Sessions saved before recents were scoped per album could inherit
-                // another folder's list; drop them until the user saves here.
-                self.recent_folders.clear();
-            } else {
-                self.recent_folders = session.recent_folders;
+            state.sort_mode = session.sort_mode;
+            state.scan_recursive = session.scan_recursive;
+            state.rename_mode = session.rename_mode;
+            state.counter_map = session.counter_map;
+            // Sessions saved before recents were scoped per album could inherit
+            // another folder's list; drop them until the user saves here.
+            if session.stats.moved > 0 {
+                state.recent_folders = session.recent_folders;
             }
-            self.armed_folder = session.armed_folder;
-            self.undo_stack = session.undo_stack;
-            self.stats = session.stats;
-            self.processed_paths = session.processed_paths.into_iter().collect();
-            if saved_paths.is_empty() {
-                self.current_index = session.current_index.min(items.len().saturating_sub(1));
-            }
+            state.armed_folder = session.armed_folder;
+            state.undo_stack = session.undo_stack;
+            state.stats = session.stats;
+            state.processed_paths = session.processed_paths.into_iter().collect();
+            saved_index = session.current_index;
+            saved_paths = session.current_item_paths;
         }
 
-        prepare_sorted_items(&mut items, self.sort_mode);
-        if !saved_paths.is_empty() {
-            if let Some(idx) = self.find_item_index_by_paths(&saved_paths, &items) {
-                self.current_index = idx;
-            } else if let Some(idx) = session_index_fallback(&saved_paths, &items) {
-                self.current_index = idx;
-            } else {
-                // Last saved file is gone (renamed outside the app, deleted, etc.)
-                self.current_index = 0;
-                self.transient_session_reset = true;
-            }
+        let mut items = scan_album(folder, state.scan_recursive)?;
+        if items.is_empty() && !state.scan_recursive {
+            items = scan_album(folder, true)?;
+            state.scan_recursive = !items.is_empty();
+        }
+        prepare_sorted_items(&mut items, state.sort_mode);
+
+        if saved_paths.is_empty() {
+            state.current_index = saved_index.min(items.len().saturating_sub(1));
+        } else if items.is_empty() {
+            state.position_without_items = saved_paths;
+        } else if let Some(index) = state.find_item_index_by_paths(&saved_paths, &items) {
+            state.current_index = index;
+        } else {
+            // Last saved file is gone (renamed outside the app, deleted, etc.)
+            state.transient_session_reset = true;
         }
 
-        self.folder_path = Some(folder.clone());
-        self.items = items;
-        self.drop_legacy_undo_entries();
-        if let Some(item) = self.current_item() {
-            if self.is_item_processed(item) {
-                let start = (self.current_index + 1).min(self.items.len().saturating_sub(1));
-                if let Some(next) = self.find_next_unprocessed_from(start) {
-                    self.current_index = next;
-                } else if let Some(next) = self.find_next_unprocessed_from(0) {
-                    self.current_index = next;
-                }
-            }
+        state.items = items;
+        state.drop_legacy_undo_entries();
+        if state
+            .current_item()
+            .is_some_and(|item| state.is_item_processed(item))
+        {
+            let next = state
+                .find_next_unprocessed_from(state.current_index)
+                .or_else(|| state.find_next_unprocessed_from(0));
+            state.current_index = next.unwrap_or(state.current_index);
         }
+        state.session_complete = state.pending_items() == 0;
 
-        if !self.scan_recursive && subfolder_media > 0 {
-            self.transient_subfolder_media = Some(subfolder_media);
+        if !state.scan_recursive {
+            let subfolder_media = count_root_subfolder_media(folder);
+            state.transient_subfolder_media = (subfolder_media > 0).then_some(subfolder_media);
         }
-
-        if self.current_index > 0 && !self.transient_session_reset {
-            self.transient_resume_from = Some(self.current_index + 1);
+        if state.current_index > 0 && !state.transient_session_reset && !state.session_complete {
+            state.transient_resume_from = Some(state.current_index + 1);
         }
+        state.refresh_subfolders_cache();
+        Ok(state)
+    }
 
-        self.session_complete = false;
-        self.app_settings.last_folder_path = Some(folder.to_string_lossy().to_string());
-        save_app_settings(&self.app_data_dir, &self.app_settings)?;
-        self.subfolders_dirty = true;
-        self.refresh_subfolders_cache();
-        self.persist_session_best_effort();
-        Ok(())
+    /// Replaces what is open. The caller has saved it first.
+    pub(crate) fn replace_with(&mut self, mut next: Self) {
+        next.locks = self.locks.clone();
+        next.app_settings = std::mem::take(&mut self.app_settings);
+        next.open_requests = self.open_requests;
+        next.opening = self.opening.take();
+        *self = next;
+    }
+
+    /// Leaves no workspace open. The caller has saved it first.
+    pub(crate) fn clear_workspace(&mut self) {
+        self.replace_with(Self::closed(
+            Arc::clone(&self.storage),
+            AppSettings::default(),
+        ));
+    }
+
+    /// Kept for 0.2.0, in case the user goes back to it. The folder is open by
+    /// now, so not being able to remember it is only worth a notice.
+    pub(crate) fn remember_last_folder(&mut self) {
+        self.app_settings.last_folder_path = self
+            .folder_path
+            .as_ref()
+            .map(|path| path.to_string_lossy().to_string());
+        if let Err(error) = self.storage.save_settings(&self.app_settings) {
+            eprintln!("[QMO] Could not remember the last folder: {error}");
+        }
+    }
+
+    fn pending_items(&self) -> usize {
+        self.items
+            .iter()
+            .filter(|item| !self.is_item_processed(item))
+            .count()
     }
 
     // Takes `&mut self` on purpose: rendering the state is also when the
@@ -194,6 +234,7 @@ impl AppState {
         }
 
         FrontendState {
+            workspace_id: self.workspace_id.as_ref().map(|id| id.as_str().to_string()),
             folder_path,
             current_index: self.current_index,
             total: self.items.len(),
@@ -236,7 +277,7 @@ impl AppState {
         if delta > 0 {
             if self.current_index as i32 >= len - 1 {
                 self.session_complete = true;
-                self.persist_session_best_effort();
+                self.save_soon();
                 return Ok(());
             }
 
@@ -251,19 +292,19 @@ impl AppState {
         }
 
         self.session_complete = false;
-        self.persist_session_best_effort();
+        self.save_soon();
         Ok(())
     }
 
     pub fn dismiss_session_complete(&mut self) -> Result<(), String> {
         self.session_complete = false;
-        self.persist_session_best_effort();
+        self.save_soon();
         Ok(())
     }
 
     pub fn restart_queue(&mut self) -> Result<(), String> {
         let folder = self.folder_path.clone().ok_or("No folder open")?;
-        self.items = scan_folder(&folder, self.scan_recursive)?;
+        self.items = scan_album(&folder, self.scan_recursive)?;
         prepare_sorted_items(&mut self.items, self.sort_mode);
         self.current_index = 0;
         self.session_complete = false;
@@ -271,7 +312,7 @@ impl AppState {
         self.counter_map.clear();
         self.processed_paths.clear();
         self.subfolders_dirty = true;
-        self.persist_session_best_effort();
+        self.save();
         Ok(())
     }
 
@@ -400,7 +441,6 @@ impl AppState {
         if let Some(used) = self.locks.first_in_use(&item.paths) {
             return Ok(self.in_use(&used));
         }
-        std::fs::create_dir_all(&dest_dir).map_err(|e| e.to_string())?;
 
         let sources: Vec<PathBuf> = item.paths.iter().map(PathBuf::from).collect();
         let extensions = extensions_for_paths(&sources);
@@ -487,11 +527,12 @@ impl AppState {
                 focus_paths,
                 stat_kind: UndoStatKind::None,
                 remove_paths: vec![trimmed],
-                trimmed: fingerprint,
+                fingerprints: vec![fingerprint],
             }
         });
-        if self.persist_session().is_ok() {
-            // From here on, the session knows as much as the note.
+        // Failing to save is only a notice for the user, but the note has to
+        // stay until the session knows as much.
+        if self.save() {
             if let Some(note) = &report.note {
                 let _ = std::fs::remove_file(note);
             }
@@ -566,53 +607,31 @@ impl AppState {
             Err(used) => return Ok(self.in_use(&used)),
         };
 
-        // Move converted files aside before restoring backups. This also
-        // handles same-extension replacements on Windows, where rename does
-        // not overwrite an existing destination. Keeping the converted files
-        // until every backup is restored makes a failed undo reversible.
-        let (removable, kept) =
-            files_in_the_way(&action).map_err(|error| format!("Undo failed: {error}"))?;
-        let put_back_kept = || {
-            if let Some((original, place)) = &kept {
-                let _ = move_without_replacing(place, original);
-            }
+        let written = written_by(&action);
+        let remaining = pending(&moves, written.as_deref().unwrap_or_default());
+        let resumed = remaining.len() < moves.len();
+        if !remaining.is_empty() && self.are_gone(moves.iter().map(|pair| pair.from.as_str())) {
+            // It would stand in the way of the older ones forever.
+            self.undo_stack.pop();
+            self.save();
+            return Ok(self.fail("action.undoGone"));
+        }
+        let in_the_way = match &written {
+            Some(results) => InTheWay::MakesWay(results),
+            None => InTheWay::Blocks,
         };
-        let mut displaced_conversions: Vec<(PathBuf, PathBuf)> = Vec::new();
-        for converted in removable {
-            if !converted.exists() {
-                continue;
+        let kept = match restore(&remaining, in_the_way) {
+            Ok(kept) => kept,
+            Err(RestoreError::Taken(path)) => {
+                let args = vec![("name", file_name(&path))];
+                return Ok(self.result(false, "action.undoBlocked", args));
             }
-            let displaced = undo_displaced_path(&converted);
-            if let Err(error) = std::fs::rename(&converted, &displaced) {
-                for (original, staged) in displaced_conversions.iter().rev() {
-                    let _ = std::fs::rename(staged, original);
-                }
-                put_back_kept();
-                return Err(format!("Undo failed: {error}"));
+            Err(RestoreError::Missing(path)) => {
+                let args = vec![("name", file_name(&path))];
+                return Ok(self.result(false, "action.undoMissing", args));
             }
-            displaced_conversions.push((converted, displaced));
-        }
-
-        let mut reverted: Vec<PathPair> = Vec::new();
-        for pair in &moves {
-            match move_file_preserve(Path::new(&pair.from), Path::new(&pair.to)) {
-                Ok(()) => reverted.push(pair.clone()),
-                Err(err) => {
-                    for done in reverted.iter().rev() {
-                        let _ = move_file_preserve(Path::new(&done.to), Path::new(&done.from));
-                    }
-                    for (original, staged) in displaced_conversions.iter().rev() {
-                        let _ = std::fs::rename(staged, original);
-                    }
-                    put_back_kept();
-                    return Err(format!("Undo failed: {err}"));
-                }
-            }
-        }
-
-        for (_, staged) in &displaced_conversions {
-            let _ = std::fs::remove_file(staged);
-        }
+            Err(RestoreError::Failed(error)) => return Err(error),
+        };
 
         self.undo_stack.pop();
         self.revert_stat(stat_kind);
@@ -623,15 +642,21 @@ impl AppState {
         }
         self.session_complete = false;
         self.apply_undo_to_queue(&action, &focus_paths, &moves);
-        if kept.is_some() {
+        if resumed || !kept.is_empty() {
             self.rescan_preserving_position(&focus_paths);
         }
-        self.persist_session_best_effort();
-        let Some((_, place)) = kept else {
-            return Ok(self.ok("action.undone"));
-        };
-        let name = place.file_name().unwrap_or_default().to_string_lossy();
-        Ok(self.ok_with("action.undoneKept", vec![("name", name.into_owned())]))
+        self.save();
+        Ok(match kept.as_slice() {
+            [] => self.ok("action.undone"),
+            [place] => self.ok_with("action.undoneKept", vec![("name", file_name(place))]),
+            [first, ..] => self.ok_with(
+                "action.undoneKeptMany",
+                vec![
+                    ("count", kept.len().to_string()),
+                    ("name", file_name(first)),
+                ],
+            ),
+        })
     }
 
     fn find_item_index_by_paths(&self, paths: &[String], items: &[MediaItem]) -> Option<usize> {
@@ -720,48 +745,114 @@ impl AppState {
         self.items.clone()
     }
 
-    /// Takes in what a finished job did: replaced originals can be undone, and
-    /// new files join the queue without moving it from where it is. Doing it
-    /// again changes nothing.
-    pub fn record_job(&mut self, job: &BatchJobStatus) -> Result<(), String> {
-        let replacements = &job.replacements;
-        if !replacements.is_empty() && !has_conversion(&self.undo_stack, replacements) {
-            self.push_undo(conversion(replacements));
-            for done in replacements {
-                // The same file, maybe under another name.
-                if self.processed_paths.contains(&done.original_path) {
-                    self.processed_paths.insert(done.converted_path.clone());
-                }
+    /// Takes in what a finished job did, in the workspace it was started in,
+    /// open or not: replaced originals can be undone from there. New files also
+    /// join the open queue, without moving it from where it is.
+    ///
+    /// `false` if there is no workspace to keep the undo: the user has to be
+    /// told, because only the backups are left. After an error nothing may be
+    /// taken for finished; doing it again is safe, even once it was undone.
+    pub fn record_batch(&mut self, job: &BatchJobStatus) -> Result<bool, String> {
+        let mut job = job.clone();
+        if job.replacements.is_empty() && !job.replaces_originals {
+            self.take_in(&job, &[]);
+            self.storage.flush()?;
+            return Ok(true);
+        }
+        let mut registered = self.storage.workspaces()?.into_iter();
+        let owner = registered.find(|entry| Some(&entry.id) == job.workspace_id.as_ref());
+        let Some(owner) = owner else {
+            self.take_in(&job, &renames(&job));
+            return Ok(job.replacements.is_empty());
+        };
+
+        let is_open = self.workspace_id.as_ref() == Some(&owner.id);
+        let root = match &self.folder_path {
+            Some(folder) if is_open => folder.clone(),
+            _ => PathBuf::from(&owner.path),
+        };
+        if let Some(old_root) = job.workspace_root.take() {
+            for path in paths_of(&mut job) {
+                *path = rebase(&old_root, &root, path);
             }
+        }
+        let renamed = renames(&job);
+        let replacements = &job.replacements;
+        let backups = replacements.iter().map(|item| item.backup_path.as_str());
+        // Already undone, or the user deleted them.
+        let is_over =
+            !replacements.is_empty() && is_present(&owner) && are_all_gone(&root, backups);
+        if !is_over && is_open {
+            if !replacements.is_empty() && !has_conversion(&self.undo_stack, replacements) {
+                self.push_undo(conversion(replacements));
+            }
+        } else if !is_over && !(replacements.is_empty() && renamed.is_empty()) {
+            self.storage.change_session(&owner.id, |session| {
+                if !replacements.is_empty() && !has_conversion(&session.undo_stack, replacements) {
+                    push_capped(&mut session.undo_stack, conversion(replacements));
+                }
+                follow_renames(session, &renamed);
+            })?;
+        }
+        // The open queue can show some of those files too.
+        self.take_in(&job, &renamed);
+        // Saving is retried on its own, but here it has to have worked.
+        self.storage.flush()?;
+        Ok(true)
+    }
+
+    /// Shows in the open queue the files that `job` wrote. `renamed` are the
+    /// ones it left under another name.
+    fn take_in(&mut self, job: &BatchJobStatus, renamed: &[(String, String)]) {
+        let is_here = |path: &str| {
+            let album = self.folder_path.as_deref();
+            album.is_some_and(|album| is_inside(album, path))
+        };
+        let replaced = job.replacements.iter().map(|done| &done.converted_path);
+        if !outputs(job).chain(replaced).any(|path| is_here(path)) {
+            return;
         }
 
-        let outputs = job.items.iter().filter_map(|item| {
-            (item.state == BatchItemState::Done)
-                .then_some(item.output_path.as_ref())
-                .flatten()
-        });
-        let in_album = |path: &String| {
-            let album = self.folder_path.as_deref();
-            album.is_some_and(|album| Path::new(path).starts_with(album))
-        };
-        if outputs.into_iter().any(in_album) {
-            let was_complete = self.session_complete;
-            let current = self.current_item().map(|item| item.paths.clone());
-            let current: Vec<String> = current
-                .unwrap_or_default()
-                .into_iter()
-                .map(|path| {
-                    let done = replacements.iter().find(|done| done.original_path == path);
-                    done.map_or(path, |done| done.converted_path.clone())
-                })
-                .collect();
-            self.rescan_preserving_position(&current);
-            if was_complete {
-                // Unless the job brought something to review.
-                self.session_complete = self.find_next_unprocessed_from(0).is_none();
+        for (from, to) in renamed {
+            if self.processed_paths.contains(from) {
+                self.processed_paths.insert(to.clone());
             }
         }
-        self.persist_session()
+        let current = self.current_item().map(|item| item.paths.clone());
+        let mut focus = current.unwrap_or_default();
+        for (from, to) in renamed {
+            if focus.contains(from) {
+                focus.push(to.clone());
+            }
+        }
+        let was_complete = self.session_complete;
+        let known: HashSet<String> = self
+            .items
+            .iter()
+            .flat_map(|item| item.paths.iter())
+            .chain(renamed.iter().map(|(_, to)| to))
+            .cloned()
+            .collect();
+        self.rescan_preserving_position(&focus);
+        if was_complete {
+            // Unless the job brought something to review.
+            self.session_complete = self.items.iter().all(|item| {
+                self.is_item_processed(item) || item.paths.iter().any(|path| known.contains(path))
+            });
+        }
+        self.save();
+    }
+
+    /// Whether none of `files` of the open album exists any more.
+    fn are_gone<'a>(&self, files: impl IntoIterator<Item = &'a str>) -> bool {
+        let workspace = self
+            .workspace_id
+            .as_ref()
+            .and_then(|id| self.storage.workspace(id).ok());
+        match (&self.folder_path, workspace) {
+            (Some(album), Some(workspace)) => is_present(&workspace) && are_all_gone(album, files),
+            _ => false,
+        }
     }
 
     /// Re-scans the open folder and keeps the queue on `focus_paths` when it
@@ -771,7 +862,7 @@ impl AppState {
             return;
         };
         let previous_index = self.current_index;
-        let Ok(mut items) = scan_folder(&folder, self.scan_recursive) else {
+        let Ok(mut items) = scan_album(&folder, self.scan_recursive) else {
             return;
         };
         prepare_sorted_items(&mut items, self.sort_mode);
@@ -806,7 +897,7 @@ impl AppState {
         } else {
             self.app_settings.batch_presets.push(preset);
         }
-        save_app_settings(&self.app_data_dir, &self.app_settings)?;
+        self.storage.save_settings(&self.app_settings)?;
         Ok(self.app_settings.batch_presets.clone())
     }
 
@@ -815,7 +906,7 @@ impl AppState {
         id: &str,
     ) -> Result<Vec<crate::batch::BatchPreset>, String> {
         self.app_settings.batch_presets.retain(|p| p.id != id);
-        save_app_settings(&self.app_data_dir, &self.app_settings)?;
+        self.storage.save_settings(&self.app_settings)?;
         Ok(self.app_settings.batch_presets.clone())
     }
 
@@ -834,7 +925,7 @@ impl AppState {
             stored.output = crate::batch::OutputMode::default();
         }
         self.app_settings.last_batch_settings = Some(stored);
-        save_app_settings(&self.app_data_dir, &self.app_settings)
+        self.storage.save_settings(&self.app_settings)
     }
 
     pub fn set_armed_folder(&mut self, folder: Option<String>) -> Result<(), String> {
@@ -845,7 +936,7 @@ impl AppState {
         } else {
             self.armed_folder = None;
         }
-        self.persist_session_best_effort();
+        self.save_soon();
         Ok(())
     }
 
@@ -861,7 +952,7 @@ impl AppState {
         } else {
             self.app_settings.favorite_folders.push(folder);
         }
-        save_app_settings(&self.app_data_dir, &self.app_settings)?;
+        self.storage.save_settings(&self.app_settings)?;
         Ok(())
     }
 
@@ -878,13 +969,18 @@ impl AppState {
         let recursive_changed = self.scan_recursive != scan_recursive;
         let sort_changed = self.sort_mode != sort_mode;
 
+        // First, because it can fail and nothing may have changed then.
+        let rescanned = match &self.folder_path {
+            Some(folder) if recursive_changed => Some(scan_album(folder, scan_recursive)?),
+            _ => None,
+        };
         self.sort_mode = sort_mode;
         self.scan_recursive = scan_recursive;
         self.rename_mode = rename_mode;
 
-        if let Some(folder) = self.folder_path.clone() {
-            if recursive_changed {
-                self.items = scan_folder(&folder, self.scan_recursive)?;
+        if self.folder_path.is_some() {
+            if let Some(items) = rescanned {
+                self.items = items;
                 prepare_sorted_items(&mut self.items, self.sort_mode);
                 self.subfolders_dirty = true;
             } else if sort_changed {
@@ -902,13 +998,13 @@ impl AppState {
                 self.current_index = self.current_index.min(self.items.len().saturating_sub(1));
             }
         }
-        self.persist_session_best_effort();
+        self.save();
         Ok(())
     }
 
     pub fn set_locale(&mut self, locale: String) -> Result<(), String> {
         self.app_settings.locale = locale;
-        save_app_settings(&self.app_data_dir, &self.app_settings)?;
+        self.storage.save_settings(&self.app_settings)?;
         Ok(())
     }
 
@@ -921,13 +1017,13 @@ impl AppState {
         self.app_settings.layout_mode = layout_mode;
         self.app_settings.show_metadata = show_metadata;
         self.app_settings.video_with_sound = video_with_sound;
-        save_app_settings(&self.app_data_dir, &self.app_settings)?;
+        self.storage.save_settings(&self.app_settings)?;
         Ok(self.app_settings.clone())
     }
 
     pub fn complete_first_run(&mut self) -> Result<(), String> {
         self.app_settings.first_run_completed = true;
-        save_app_settings(&self.app_data_dir, &self.app_settings)
+        self.storage.save_settings(&self.app_settings)
     }
 
     fn remember_folder(&mut self, folder: &str) {
@@ -949,7 +1045,7 @@ impl AppState {
             self.advance_after_processing(index, false);
         }
 
-        self.persist_session_best_effort();
+        self.save();
         Ok(())
     }
 
@@ -961,7 +1057,7 @@ impl AppState {
         if self.items.is_empty() {
             self.current_index = 0;
             self.session_complete = true;
-            self.persist_session_best_effort();
+            self.save();
             return Ok(());
         }
 
@@ -977,7 +1073,7 @@ impl AppState {
         };
 
         self.advance_after_processing(advance_from, true);
-        self.persist_session_best_effort();
+        self.save();
         Ok(())
     }
 
@@ -1083,10 +1179,7 @@ impl AppState {
     }
 
     fn push_undo(&mut self, action: UndoAction) {
-        self.undo_stack.push(action);
-        if self.undo_stack.len() > MAX_UNDO {
-            let overflow = self.undo_stack.len() - MAX_UNDO;
-            self.undo_stack.drain(0..overflow);
+        if push_capped(&mut self.undo_stack, action) {
             self.undo_overflow_notified = true;
         }
     }
@@ -1128,20 +1221,22 @@ impl AppState {
         }
     }
 
-    fn persist_session(&self) -> Result<(), String> {
-        let Some(folder) = &self.folder_path else {
-            return Ok(());
-        };
-
-        let current_item_paths = self
-            .current_item()
-            .map(|item| item.paths.clone())
-            .unwrap_or_default();
-
+    /// What is open, as it has to be saved. `None` with nothing open.
+    pub(crate) fn snapshot(&self) -> Option<Snapshot> {
+        let id = self.workspace_id.clone()?;
+        let folder = self.folder_path.as_ref()?;
+        let mut processed_paths: Vec<String> = self.processed_paths.iter().cloned().collect();
+        processed_paths.sort_unstable();
         let session = SessionData {
+            schema_version: SCHEMA_VERSION,
+            saved_at: None,
             folder_path: folder.to_string_lossy().to_string(),
+            identity: self.folder_identity.clone(),
             current_index: self.current_index,
-            current_item_paths,
+            current_item_paths: self.current_item().map_or_else(
+                || self.position_without_items.clone(),
+                |item| item.paths.clone(),
+            ),
             sort_mode: self.sort_mode,
             scan_recursive: self.scan_recursive,
             rename_mode: self.rename_mode,
@@ -1150,14 +1245,32 @@ impl AppState {
             armed_folder: self.armed_folder.clone(),
             undo_stack: self.undo_stack.clone(),
             stats: self.stats.clone(),
-            processed_paths: self.processed_paths.iter().cloned().collect(),
+            processed_paths,
         };
-
-        save_session(folder, &session)
+        let summary = WorkspaceSummary {
+            total: self.items.len(),
+            pending: self.pending_items(),
+            stats: self.stats.clone(),
+        };
+        Some(Snapshot {
+            id,
+            session,
+            summary,
+        })
     }
 
-    fn persist_session_best_effort(&self) {
-        let _ = self.persist_session();
+    /// For anything that moved files or changed the history.
+    /// `false` if it could not be written yet, which the user already knows.
+    fn save(&self) -> bool {
+        self.snapshot()
+            .is_none_or(|snapshot| self.storage.save_now(snapshot))
+    }
+
+    /// For moving through the queue, where only the position can be lost.
+    fn save_soon(&self) {
+        if let Some(snapshot) = self.snapshot() {
+            self.storage.save_soon(snapshot);
+        }
     }
 
     fn claim_moves(
@@ -1208,101 +1321,160 @@ impl AppState {
     }
 }
 
-/// The undo entry of files that a job replaced.
+/// The files that `job` wrote.
+fn outputs(job: &BatchJobStatus) -> impl Iterator<Item = &String> {
+    let is_done = |item: &&BatchItemStatus| item.state == BatchItemState::Done;
+    let done = job.items.iter().filter(is_done);
+    done.filter_map(|item| item.output_path.as_ref())
+}
+
+/// The files that `job` left under another name, such as a photo that changed
+/// format, and that name.
+fn renames(job: &BatchJobStatus) -> Vec<(String, String)> {
+    if !job.replaces_originals {
+        return Vec::new();
+    }
+    let done = |item: &&BatchItemStatus| item.state == BatchItemState::Done;
+    job.items
+        .iter()
+        .filter(done)
+        .filter_map(|item| Some((item.source_path.clone(), item.output_path.clone()?)))
+        .filter(|(from, to)| from != to)
+        .collect()
+}
+
+fn paths_of(job: &mut BatchJobStatus) -> impl Iterator<Item = &mut String> {
+    let replaced = job.replacements.iter_mut().flat_map(|done| {
+        [
+            &mut done.backup_path,
+            &mut done.original_path,
+            &mut done.converted_path,
+        ]
+    });
+    let items = job
+        .items
+        .iter_mut()
+        .flat_map(|item| std::iter::once(&mut item.source_path).chain(&mut item.output_path));
+    replaced.chain(items)
+}
+
+/// Keeps the place and the progress of a session whose files got other names.
+fn follow_renames(session: &mut SessionData, renamed: &[(String, String)]) {
+    for (from, to) in renamed {
+        if session.processed_paths.contains(from) && !session.processed_paths.contains(to) {
+            session.processed_paths.push(to.clone());
+        }
+        if session.current_item_paths.contains(from) && !session.current_item_paths.contains(to) {
+            session.current_item_paths.push(to.clone());
+        }
+    }
+}
+
+/// Whether the album itself is there, and not another disk with its path.
+fn is_present(workspace: &Workspace) -> bool {
+    Folder::probe(Path::new(&workspace.path))
+        .is_ok_and(|folder| workspace.is_at(&folder) == Match::Same)
+}
+
+/// Returns whether the oldest actions had to go.
+fn push_capped(stack: &mut Vec<UndoAction>, action: UndoAction) -> bool {
+    stack.push(action);
+    let overflow = stack.len().saturating_sub(MAX_UNDO);
+    stack.drain(0..overflow);
+    overflow > 0
+}
+
+/// The files that `action` left in the place of the originals. `None` for the
+/// actions that only move files.
+fn written_by(action: &UndoAction) -> Option<Vec<Written>> {
+    match action {
+        // The trimmed video has the name of the original.
+        UndoAction::TrimVideo { moves, trimmed, .. } => Some(
+            moves
+                .iter()
+                .map(|pair| Written {
+                    path: PathBuf::from(&pair.to),
+                    fingerprint: *trimmed,
+                })
+                .collect(),
+        ),
+        UndoAction::ConvertMedia {
+            remove_paths,
+            fingerprints,
+            ..
+        } => Some(
+            remove_paths
+                .iter()
+                .enumerate()
+                .map(|(index, path)| Written {
+                    path: PathBuf::from(path),
+                    fingerprint: fingerprints.get(index).copied().flatten(),
+                })
+                .collect(),
+        ),
+        _ => None,
+    }
+}
+
+fn file_name(path: &Path) -> String {
+    path.file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned()
+}
+
+/// The undo entry for files a batch replaced.
 fn conversion(replacements: &[BatchReplacement]) -> UndoAction {
     let mut remove_paths: Vec<String> = Vec::new();
-    for done in replacements {
-        if !remove_paths.contains(&done.converted_path) {
-            remove_paths.push(done.converted_path.clone());
+    let mut fingerprints = Vec::new();
+    for replaced in replacements {
+        if !remove_paths.contains(&replaced.converted_path) {
+            remove_paths.push(replaced.converted_path.clone());
+            fingerprints.push(replaced.converted_file);
         }
     }
     UndoAction::ConvertMedia {
         moves: replacements
             .iter()
-            .map(|done| PathPair {
-                from: done.backup_path.clone(),
-                to: done.original_path.clone(),
+            .map(|replaced| PathPair {
+                from: replaced.backup_path.clone(),
+                to: replaced.original_path.clone(),
             })
             .collect(),
         focus_paths: replacements
             .iter()
-            .map(|done| done.original_path.clone())
+            .map(|replaced| replaced.original_path.clone())
             .collect(),
         stat_kind: UndoStatKind::None,
         remove_paths,
-        trimmed: match replacements {
-            [only] => only.converted_file,
-            _ => None,
-        },
+        fingerprints,
     }
 }
 
-/// Backups have unique names, so one of them is enough to tell.
-fn has_conversion(undo_stack: &[UndoAction], replacements: &[BatchReplacement]) -> bool {
-    undo_stack.iter().any(|action| {
-        let UndoAction::ConvertMedia { moves, .. } = action else {
-            return false;
-        };
-        moves.first().map(|pair| &pair.from) == replacements.first().map(|done| &done.backup_path)
+/// Backups have unique names, so they are enough to recognise a batch.
+fn has_conversion(stack: &[UndoAction], replacements: &[BatchReplacement]) -> bool {
+    stack.iter().any(|action| {
+        matches!(action, UndoAction::ConvertMedia { moves, .. }
+        if moves.len() == replacements.len()
+            && moves
+                .iter()
+                .zip(replacements)
+                .all(|(pair, replaced)| same_path(&pair.from, &replaced.backup_path)))
     })
 }
 
-/// Makes room to undo `action`. Returns the files it can delete and, if
-/// something else was in the place of the original, where that was and where
-/// it is now.
-///
-/// Only a trimmed video that is still as it was left can be deleted. Someone
-/// may have edited it, or saved another file under either name.
-#[allow(clippy::type_complexity)]
-fn files_in_the_way(
-    action: &UndoAction,
-) -> std::io::Result<(Vec<PathBuf>, Option<(PathBuf, PathBuf)>)> {
-    let (moves, result, trimmed) = match action {
-        UndoAction::TrimVideo { moves, trimmed, .. } => {
-            (moves, moves.first().map(|pair| &pair.to), trimmed)
-        }
-        UndoAction::ConvertMedia {
-            moves,
-            remove_paths,
-            trimmed: trimmed @ Some(_),
-            ..
-        } => (moves, remove_paths.first(), trimmed),
-        UndoAction::ConvertMedia { remove_paths, .. } => {
-            return Ok((remove_paths.iter().map(PathBuf::from).collect(), None))
-        }
-        _ => return Ok((Vec::new(), None)),
-    };
-    let (Some(pair), Some(result)) = (moves.first(), result.map(PathBuf::from)) else {
-        return Ok((Vec::new(), None));
-    };
-    let is_ours = trimmed.is_some_and(|trimmed| trimmed.matches(&result));
-    let original = PathBuf::from(&pair.to);
-    let is_taken = original.exists() && !(is_ours && original == result);
-    let kept = if is_taken && Path::new(&pair.from).exists() {
-        let place = set_aside(&original)?;
-        Some((original, place))
-    } else {
-        None
-    };
-    Ok((if is_ours { vec![result] } else { Vec::new() }, kept))
-}
-
-fn undo_displaced_path(path: &Path) -> PathBuf {
-    let dir = path.parent().unwrap_or_else(|| Path::new("."));
-    let name = path
-        .file_name()
-        .and_then(|value| value.to_str())
-        .unwrap_or("media");
-    let stamp = chrono::Local::now().format("%Y%m%d_%H%M%S_%f");
-    dir.join(format!(".qmo-undo-{stamp}-{name}"))
-}
-
-fn session_index_fallback(saved_paths: &[String], items: &[MediaItem]) -> Option<usize> {
-    items.iter().position(|item| {
-        saved_paths
-            .iter()
-            .any(|path| item.paths.iter().any(|p| p == path))
-    })
+/// An album whose disk went away looks empty, and must not be taken for one.
+fn scan_album(folder: &Path, recursive: bool) -> Result<Vec<MediaItem>, String> {
+    scan_folder(folder, recursive)
+        .and_then(|items| {
+            std::fs::read_dir(folder)
+                .map(|_| items)
+                .map_err(|error| error.to_string())
+        })
+        .map_err(|error| {
+            eprintln!("[QMO] {} could not be read: {error}", folder.display());
+            UNAVAILABLE.to_string()
+        })
 }
 
 pub type SharedState = Mutex<AppState>;

@@ -115,9 +115,9 @@ fn take_up_again(
             }
         },
         (ItemPlan::Encode(plan), None) => {
-            let _ = fs::remove_file(&plan.temp_output);
             // One that never started cannot be halfway.
             let state = was_running.then(|| runner::take_up_again(plan, size_before));
+            let _ = fs::remove_file(&plan.temp_output);
             match state {
                 None | Some(Interrupted::StartOver) => Vec::new(),
                 Some(Interrupted::Finished(done)) => done,
@@ -357,6 +357,7 @@ mod tests {
         let mut loaded = store.load();
 
         assert_eq!(loaded.len(), 1);
+        assert_eq!(loaded[0].job.workspace_id, None);
         let planned = loaded[0].prepare_resume();
         let states: Vec<_> = planned.iter().map(|item| item.status.state).collect();
         assert_eq!(
@@ -520,5 +521,43 @@ mod tests {
         assert!(resumed[0].plan.is_none());
         assert_eq!(resumed[0].status.state, BatchItemState::Failed);
         assert_eq!(fs::read(&photo).unwrap(), b"converted");
+    }
+
+    /// The app died with the original hidden, and something else has the name
+    /// that the result was going to have.
+    #[test]
+    fn a_file_that_took_the_name_is_not_taken_for_the_result() {
+        for name in ["a".to_string(), "n".repeat(245)] {
+            let dir = tempfile::tempdir().unwrap();
+            let photo = dir.path().join(format!("{name}.png"));
+            fs::write(&photo, b"the original photo").unwrap();
+            let mut settings = BatchSettings {
+                output: crate::batch::OutputMode::ReplaceOriginal {
+                    backup: true,
+                    confirmed: true,
+                },
+                ..BatchSettings::default()
+            };
+            settings.image.format = crate::batch::ImageFormat::Jpeg;
+            let paths = [photo.to_string_lossy().to_string()];
+            let mut planned = runner::plan_items(&paths, &settings);
+            planned[0].status.state = BatchItemState::Running;
+            let plan = planned[0].plan.as_ref().unwrap().encode().clone();
+            let backup = runner::backup_path_for(&photo);
+            crate::fs_util::copy_file_preserve(&photo, &backup).unwrap();
+            fs::rename(&photo, runner::displaced_path_for(&photo)).unwrap();
+            fs::write(&plan.temp_output, b"converted").unwrap();
+            fs::write(&plan.final_output, b"theirs").unwrap();
+            let statuses = vec![planned[0].status.clone()];
+            let job = new_job_status("job".into(), statuses, None, true);
+            let mut checkpoint = BatchCheckpoint::new(job, settings, &planned);
+
+            let resumed = checkpoint.prepare_resume();
+
+            assert!(resumed[0].plan.is_some(), "it starts over");
+            assert_eq!(fs::read(&photo).unwrap(), b"the original photo");
+            assert_eq!(fs::read(&plan.final_output).unwrap(), b"theirs");
+            assert!(checkpoint.job.replacements.is_empty());
+        }
     }
 }

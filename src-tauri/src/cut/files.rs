@@ -1,6 +1,7 @@
-//! Renames that never overwrite, and how to tell one version of a file from
-//! another.
+//! Free names, and how to tell one version of a file from another.
 
+use crate::fs_util::rename_new;
+use crate::path_util::shorten_stem;
 use filetime::FileTime;
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -49,7 +50,7 @@ pub fn numbered_names(folder: &Path, stem: &str, extension: &str) -> impl Iterat
 /// Moves `from` to the first of `names` that nobody has.
 pub fn move_to_free_name(from: &Path, names: impl Iterator<Item = PathBuf>) -> io::Result<PathBuf> {
     for name in names {
-        match move_without_replacing(from, &name) {
+        match rename_new(from, &name) {
             Ok(()) => return Ok(name),
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
             Err(error) => return Err(error),
@@ -61,65 +62,21 @@ pub fn move_to_free_name(from: &Path, names: impl Iterator<Item = PathBuf>) -> i
     ))
 }
 
-/// Gets whatever is at `path` out of the way without losing it.
-pub fn set_aside(path: &Path) -> io::Result<PathBuf> {
+/// `match (2).mp4`, `match (3).mp4`... for when `path` is taken.
+pub fn names_beside(path: &Path) -> impl Iterator<Item = PathBuf> {
+    /// Room for ` (9999)` and the dot.
+    const ENDING: usize = 8;
     let text =
         |part: Option<&std::ffi::OsStr>| part.unwrap_or_default().to_string_lossy().into_owned();
     let folder = path.parent().unwrap_or(Path::new("."));
-    let names = numbered_names(folder, &text(path.file_stem()), &text(path.extension()));
-    move_to_free_name(path, names.skip(1))
+    let (stem, extension) = (text(path.file_stem()), text(path.extension()));
+    let stem = shorten_stem(&stem, extension.len() + ENDING);
+    numbered_names(folder, stem, &extension).skip(1)
 }
 
-/// A rename in the same volume that fails with `AlreadyExists` when `to` is
-/// taken, even if that happened an instant ago.
-#[cfg(windows)]
-pub fn move_without_replacing(from: &Path, to: &Path) -> io::Result<()> {
-    use std::os::windows::ffi::OsStrExt;
-    use windows_sys::Win32::Storage::FileSystem::MoveFileExW;
-
-    /// The form without the limit of 260 characters.
-    fn wide(path: &Path) -> io::Result<Vec<u16>> {
-        let path = std::path::absolute(path)?;
-        let units: Vec<u16> = path.as_os_str().encode_wide().collect();
-        let slashes: Vec<u16> = r"\\".encode_utf16().collect();
-        let (prefix, rest) = if units.starts_with(&r"\\?\".encode_utf16().collect::<Vec<_>>()) {
-            ("", &units[..])
-        } else if units.starts_with(&slashes) {
-            (r"\\?\UNC\", &units[2..])
-        } else {
-            (r"\\?\", &units[..])
-        };
-        Ok(prefix
-            .encode_utf16()
-            .chain(rest.iter().copied())
-            .chain([0])
-            .collect())
-    }
-
-    let (from, to) = (wide(from)?, wide(to)?);
-    // SAFETY: both strings end in zero and outlive the call.
-    if unsafe { MoveFileExW(from.as_ptr(), to.as_ptr(), 0) } == 0 {
-        return Err(io::Error::last_os_error());
-    }
-    Ok(())
-}
-
-#[cfg(not(windows))]
-pub fn move_without_replacing(from: &Path, to: &Path) -> io::Result<()> {
-    match fs::hard_link(from, to) {
-        Ok(()) => fs::remove_file(from).inspect_err(|_| {
-            let _ = fs::remove_file(to);
-        }),
-        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => Err(error),
-        // Volumes without hard links: keep the name with an empty file for the
-        // instant until the rename.
-        Err(_) => {
-            fs::File::create_new(to)?;
-            fs::rename(from, to).inspect_err(|_| {
-                let _ = fs::remove_file(to);
-            })
-        }
-    }
+/// Gets whatever is at `path` out of the way without losing it.
+pub fn set_aside(path: &Path) -> io::Result<PathBuf> {
+    move_to_free_name(path, names_beside(path))
 }
 
 /// Fails when another program keeps the file from being renamed.
@@ -164,7 +121,7 @@ mod tests {
         // A folder takes a name too.
         fs::create_dir(dir.path().join("match_cut (2).mp4")).unwrap();
 
-        let error = move_without_replacing(&new, &taken).unwrap_err();
+        let error = rename_new(&new, &taken).unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
         let names = numbered_names(dir.path(), "match_cut", "mp4");
         let free = move_to_free_name(&new, names).unwrap();

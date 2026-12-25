@@ -5,7 +5,7 @@ use crate::batch::{BatchEstimate, BatchJobStatus, BatchPreset, BatchSettings, Jo
 use crate::capabilities::CapabilityStore;
 use crate::cut::CutRequest;
 use crate::media::{IMAGE_EXTENSIONS, VIDEO_EXTENSIONS};
-use crate::models::{FrontendState, MediaItem};
+use crate::models::MediaItem;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use tauri::{AppHandle, Manager, Runtime, State};
@@ -149,12 +149,13 @@ pub fn cancel_batch_job(jobs: State<'_, JobQueue>, job_id: String) -> Result<(),
     jobs.cancel(&job_id)
 }
 
-/// Applies a finished job to the open session. Safe to call twice.
+/// Applies a finished job to the workspace it was started in. Safe to call
+/// twice.
 #[tauri::command]
 pub async fn finalize_batch_job<R: Runtime>(
     app: AppHandle<R>,
     job_id: String,
-) -> Result<FrontendState, String> {
+) -> Result<desktop::FinalizedJob, String> {
     blocking(&app, "finalize_batch_job", move |app| {
         desktop::finalize_job(app, &job_id)
     })

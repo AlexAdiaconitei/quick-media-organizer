@@ -31,11 +31,14 @@ use super::{
     VideoBackend, VideoBackendCapability,
 };
 use crate::cut::{
-    self, move_without_replacing, CutContext, CutError, CutRequest, Fingerprint, PreparedCut,
+    self, move_to_free_name, names_beside, CutContext, CutError, CutRequest, Fingerprint,
+    PreparedCut,
 };
-use crate::fs_util::{apply_timestamps, copy_file_preserve, read_timestamps};
-use crate::path_util::{is_path_inside_root, APP_FOLDER_NAME};
-use crate::video::{EncodeRequest, FfmpegTools, CANCELLED};
+use crate::fs_util::{
+    apply_timestamps, copy_file_preserve, read_timestamps, remove_file, rename_new,
+};
+use crate::path_util::{is_path_inside_root, prefixed_name, APP_FOLDER_NAME};
+use crate::video::{backup_file_name, EncodeRequest, FfmpegTools, CANCELLED};
 
 const PROGRESS_EVENT_INTERVAL: Duration = Duration::from_millis(250);
 
@@ -132,8 +135,9 @@ pub struct EncodePlan {
     pub media_type: BatchMediaType,
     pub replace_original: bool,
     pub backup: bool,
-    /// A different file already occupying `final_output`. Overwrite is allowed
-    /// only after this file has its own backup and rollback path.
+    /// A different file already occupying `final_output`, which the user chose
+    /// to overwrite. When replacing originals, only after it has its own backup
+    /// and rollback path. A file that arrives later is never overwritten.
     pub overwritten_target: Option<PathBuf>,
     /// `input` and `overwritten_target` when this was planned. They tell, after
     /// a crash, whether they were already replaced. 0.2.0 did not write them.
@@ -366,7 +370,10 @@ fn build_plan(
             else {
                 return Ok(PlanOutcome::Skip("A converted file already exists.".into()));
             };
-            (resolved, false, false, None)
+            let overwritten = (settings.on_conflict == ConflictPolicy::Overwrite
+                && resolved.exists())
+            .then(|| resolved.clone());
+            (resolved, false, false, overwritten)
         }
     };
 
@@ -540,7 +547,7 @@ fn process_one<E: MediaEncoder + ?Sized, V: BatchEvents>(
     let (outcome, temporary) = match plan {
         ItemPlan::Encode(plan) => (
             encode(index, plan, context, &on_progress)
-                .and_then(|()| finalize_output(plan, context)),
+                .and_then(|original| finalize_output(plan, original, context)),
             Some(&plan.temp_output),
         ),
         // It deletes its own.
@@ -583,12 +590,19 @@ fn process_one<E: MediaEncoder + ?Sized, V: BatchEvents>(
 }
 
 /// Writes the temporary file, with as many attempts as the plan allows.
+/// Returns the file it was made from.
 fn encode<E: MediaEncoder + ?Sized, V: BatchEvents>(
     index: usize,
     plan: &EncodePlan,
     context: &ProcessContext<'_, E, V>,
     on_progress: &(dyn Fn(f32) + Sync),
-) -> Result<(), String> {
+) -> Result<Fingerprint, String> {
+    let original = Fingerprint::of(&plan.input)
+        .map_err(|error| format!("Could not read the original: {error}"))?;
+    // It is how a restart recognises the original, wherever it is by then.
+    if plan.input_file.is_some_and(|planned| planned != original) {
+        return Err(ORIGINAL_CHANGED.into());
+    }
     let duration = match plan.media_type {
         BatchMediaType::Video => context.encoder.probe_duration(&plan.input),
         BatchMediaType::Image => None,
@@ -635,7 +649,7 @@ fn encode<E: MediaEncoder + ?Sized, V: BatchEvents>(
         drop(gate);
 
         let Err(error) = result else {
-            return Ok(());
+            return Ok(original);
         };
         attempted.insert(current);
         let next = video_plan
@@ -681,6 +695,7 @@ pub(super) enum ItemOutcome {
 /// The original is only removed once the replacement is proven good.
 fn finalize_output<E: MediaEncoder + ?Sized, V>(
     plan: &EncodePlan,
+    original: Fingerprint,
     context: &ProcessContext<'_, E, V>,
 ) -> Result<ItemOutcome, String> {
     let (settings, encoder) = (context.settings, context.encoder);
@@ -723,19 +738,26 @@ fn finalize_output<E: MediaEncoder + ?Sized, V>(
         }
     }
 
+    let has_changed = |target: &PathBuf| {
+        let planned = plan.overwritten_file;
+        target.exists() && planned.is_some_and(|planned| !planned.matches(target))
+    };
+    if plan.overwritten_target.as_ref().is_some_and(has_changed) {
+        return Err("The file to overwrite has changed, so it was left as it is.".into());
+    }
+
     // Before anyone else can reach it.
     let converted_file = Fingerprint::of(&plan.temp_output).ok();
     if !plan.replace_original {
-        // The name was free when the job was added. By now someone may have
-        // saved something there.
-        let publish: fn(&Path, &Path) -> std::io::Result<()> = match settings.on_conflict {
-            ConflictPolicy::Overwrite => |from, to| fs::rename(from, to),
-            _ => move_without_replacing,
+        let published = if plan.overwritten_target.is_some() {
+            fs::rename(&plan.temp_output, &plan.final_output).map(|()| plan.final_output.clone())
+        } else {
+            move_to_name(&plan.temp_output, &plan.final_output)
         };
-        publish(&plan.temp_output, &plan.final_output)
+        let output = published
             .map_err(|e| format!("Could not write {}: {e}", plan.final_output.display()))?;
         return Ok(ItemOutcome::Done {
-            output_path: plan.final_output.to_string_lossy().to_string(),
+            output_path: output.to_string_lossy().to_string(),
             size_after,
             notes: Vec::new(),
         });
@@ -778,65 +800,76 @@ fn finalize_output<E: MediaEncoder + ?Sized, V>(
     // file is in place there has to be a copy on disk to put back. Deleting
     // first left a window where a failing rename lost the file for good.
     let displaced = displaced_path_for(&plan.input);
-    if let Err(error) = fs::rename(&plan.input, &displaced) {
-        let _ = fs::remove_file(&plan.temp_output);
-        if let Some(backup) = &backup_path {
-            let _ = fs::remove_file(backup);
+    let give_up = |error: String| {
+        for leftover in [
+            Some(&plan.temp_output),
+            backup_path.as_ref(),
+            target_backup_path.as_ref(),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            let _ = remove_file(leftover);
         }
-        if let Some(backup) = &target_backup_path {
-            let _ = fs::remove_file(backup);
-        }
-        return Err(format!("Could not move the original aside: {error}"));
+        error
+    };
+    if let Err(error) = rename_new(&plan.input, &displaced) {
+        return Err(give_up(format!(
+            "Could not move the original aside: {error}"
+        )));
+    }
+    // From here on the original has to return whatever happens.
+    let put_back = |displaced: &Path, place: &Path, reason: String| {
+        move_to_name(displaced, place).map_err(|error| {
+            format!(
+                "{reason} The file could not go back either ({error}). It is in {}.",
+                displaced.display()
+            )
+        })?;
+        Ok::<String, String>(reason)
+    };
+    if !original.matches(&displaced) {
+        let reason = put_back(&displaced, &plan.input, ORIGINAL_CHANGED.into())?;
+        return Err(give_up(reason));
     }
 
     let displaced_target = if let Some(target) = &plan.overwritten_target {
         let displaced_target = displaced_path_for(target);
-        if let Err(error) = fs::rename(target, &displaced_target) {
-            let _ = fs::rename(&displaced, &plan.input);
-            let _ = fs::remove_file(&plan.temp_output);
-            if let Some(backup) = &backup_path {
-                let _ = fs::remove_file(backup);
-            }
-            if let Some(backup) = &target_backup_path {
-                let _ = fs::remove_file(backup);
-            }
-            return Err(format!("Could not move the existing output aside: {error}"));
+        if let Err(error) = rename_new(target, &displaced_target) {
+            let reason = format!("Could not move the existing output aside: {error}");
+            let reason = put_back(&displaced, &plan.input, reason)?;
+            return Err(give_up(reason));
         }
         Some(displaced_target)
     } else {
         None
     };
 
-    if let Err(error) = fs::rename(&plan.temp_output, &plan.final_output) {
-        // Put the original back before reporting the failure.
-        if let (Some(target), Some(displaced_target)) =
-            (&plan.overwritten_target, &displaced_target)
-        {
-            let _ = fs::rename(displaced_target, target);
+    let output = match move_to_name(&plan.temp_output, &plan.final_output) {
+        Ok(output) => output,
+        Err(error) => {
+            let mut reason = format!("Could not replace the original: {error}");
+            if let (Some(target), Some(displaced_target)) =
+                (&plan.overwritten_target, &displaced_target)
+            {
+                reason = put_back(displaced_target, target, reason)?;
+            }
+            let reason = put_back(&displaced, &plan.input, reason)?;
+            return Err(give_up(reason));
         }
-        let _ = fs::rename(&displaced, &plan.input);
-        if let Some(backup) = &backup_path {
-            let _ = fs::remove_file(backup);
-        }
-        if let Some(backup) = &target_backup_path {
-            let _ = fs::remove_file(backup);
-        }
-        let _ = fs::remove_file(&plan.temp_output);
-        return Err(format!("Could not replace the original: {error}"));
-    }
+    };
 
-    let _ = fs::remove_file(&displaced);
+    let _ = remove_file(&displaced);
     if let Some(displaced_target) = &displaced_target {
-        let _ = fs::remove_file(displaced_target);
+        let _ = remove_file(displaced_target);
     }
 
-    let of_the_original =
-        backup_path.map(|backup| replacement(&backup, &plan.input, &plan.final_output));
+    let of_the_original = backup_path.map(|backup| replacement(&backup, &plan.input, &output));
     let of_the_target = plan
         .overwritten_target
         .as_ref()
         .zip(target_backup_path)
-        .map(|(target, backup)| replacement(&backup, target, target));
+        .map(|(target, backup)| replacement(&backup, target, &output));
     let replacements = of_the_original.into_iter().chain(of_the_target);
     context.add_replacements(replacements.map(|done| BatchReplacement {
         converted_file,
@@ -844,7 +877,7 @@ fn finalize_output<E: MediaEncoder + ?Sized, V>(
     }));
 
     Ok(ItemOutcome::Done {
-        output_path: plan.final_output.to_string_lossy().to_string(),
+        output_path: output.to_string_lossy().to_string(),
         size_after,
         notes: Vec::new(),
     })
@@ -883,12 +916,17 @@ pub fn take_up_again(plan: &EncodePlan, size_before: u64) -> Interrupted {
         return Interrupted::StartOver;
     }
 
-    let is_in_place = plan.final_output.is_file() && !is_old_target(&plan.final_output);
+    // Until it takes the place of the original, the result is in the temporary
+    // file, and what has the final name is something else.
+    let is_in_place = plan.final_output.is_file()
+        && !is_old_target(&plan.final_output)
+        && !plan.temp_output.exists();
     if is_in_place {
         let Some(backup) = find_backup(&plan.input, is_original) else {
             return Interrupted::SourceChanged;
         };
-        let converted_file = Fingerprint::of(&plan.final_output).ok();
+        // `converted_file` stays unknown: the result may have ended under
+        // another name, and undo must not delete a file that is not ours.
         let of_the_target = plan.overwritten_target.as_ref().and_then(|target| {
             find_backup(target, is_old_target).map(|backup| replacement(&backup, target, target))
         });
@@ -896,10 +934,6 @@ pub fn take_up_again(plan: &EncodePlan, size_before: u64) -> Interrupted {
         return Interrupted::Finished(
             std::iter::once(of_the_original)
                 .chain(of_the_target)
-                .map(|done| BatchReplacement {
-                    converted_file,
-                    ..done
-                })
                 .collect(),
         );
     }
@@ -915,11 +949,11 @@ pub fn take_up_again(plan: &EncodePlan, size_before: u64) -> Interrupted {
     }
 }
 
-/// Never on top of another file.
+/// Never on top of another file: beside it, if the name was taken.
 fn put_back(original: &Path, is_it: impl Fn(&Path) -> bool) {
     let displaced = find_displaced(original, &is_it);
     if let Some(copy) = displaced.or_else(|| find_backup(original, &is_it)) {
-        if let Err(error) = move_without_replacing(&copy, original) {
+        if let Err(error) = move_to_name(&copy, original) {
             eprintln!(
                 "[QMO][batch] Could not put {} back: {error}",
                 original.display()
@@ -929,17 +963,36 @@ fn put_back(original: &Path, is_it: impl Fn(&Path) -> bool) {
 }
 
 fn find_displaced(original: &Path, is_it: impl Fn(&Path) -> bool) -> Option<PathBuf> {
-    let suffix = format!("-{}", original.file_name()?.to_string_lossy());
     find_file(original.parent()?, |name, path| {
-        name.starts_with(DISPLACED_PREFIX) && name.ends_with(&suffix) && is_it(path)
+        let rest = name
+            .strip_prefix(DISPLACED_PREFIX)
+            .and_then(|rest| rest.get(STAMP_LENGTH..)?.strip_prefix('-'));
+        rest.is_some_and(|rest| is_named_after(&stem_of(Path::new(rest)), path, original))
+            && is_it(path)
     })
 }
 
 fn find_backup(original: &Path, is_it: impl Fn(&Path) -> bool) -> Option<PathBuf> {
-    let prefix = format!("{}_", original.file_stem()?.to_string_lossy());
-    find_file(backup_path_for(original).parent()?, |name, path| {
-        name.starts_with(&prefix) && path.extension() == original.extension() && is_it(path)
+    find_file(backup_path_for(original).parent()?, |_, path| {
+        let stem = stem_of(path);
+        let end = stem.len().checked_sub(STAMP_LENGTH + 1);
+        let stem = end.and_then(|end| stem.get(..end));
+        stem.is_some_and(|stem| is_named_after(stem, path, original)) && is_it(path)
     })
+}
+
+/// `stem` is what the name of `copy` says about its original. Very long ones
+/// were shortened to make room for the date.
+fn is_named_after(stem: &str, copy: &Path, original: &Path) -> bool {
+    const LONG: usize = 100;
+    let whole = stem_of(original);
+    copy.extension() == original.extension()
+        && (stem == whole || (stem.len() >= LONG && whole.starts_with(stem)))
+}
+
+fn stem_of(path: &Path) -> String {
+    let stem = path.file_stem().unwrap_or_default();
+    stem.to_string_lossy().into_owned()
 }
 
 fn find_file(folder: &Path, is_it: impl Fn(&str, &Path) -> bool) -> Option<PathBuf> {
@@ -948,6 +1001,13 @@ fn find_file(folder: &Path, is_it: impl Fn(&str, &Path) -> bool) -> Option<PathB
         .filter_map(Result::ok)
         .find(|entry| is_it(&entry.file_name().to_string_lossy(), &entry.path()))
         .map(|entry| entry.path())
+}
+
+/// Something may have taken the name while ffmpeg worked. Then the file gets a
+/// free one. Returns where it is.
+fn move_to_name(from: &Path, wanted: &Path) -> std::io::Result<PathBuf> {
+    let names = std::iter::once(wanted.to_path_buf()).chain(names_beside(wanted));
+    move_to_free_name(from, names)
 }
 
 fn savings_rejection(
@@ -973,17 +1033,19 @@ fn savings_rejection(
 }
 
 const DISPLACED_PREFIX: &str = ".qmo-replacing-";
+/// Of the date in the names of backups and displaced files.
+const STAMP_LENGTH: usize = "20260827_100000_000000000".len();
+const ORIGINAL_CHANGED: &str =
+    "The original changed while it was being converted, so it was left as it is.";
 
 /// Hidden sibling that holds the original while its replacement is put in
 /// place. Same folder, so the move is a rename and cannot half-succeed.
-fn displaced_path_for(source: &Path) -> PathBuf {
-    let dir = source.parent().unwrap_or_else(|| Path::new("."));
-    let name = source
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or("media");
+pub(super) fn displaced_path_for(source: &Path) -> PathBuf {
     let stamp = chrono::Local::now().format("%Y%m%d_%H%M%S_%f");
-    dir.join(format!("{DISPLACED_PREFIX}{stamp}-{name}"))
+    source.with_file_name(prefixed_name(
+        &format!("{DISPLACED_PREFIX}{stamp}-"),
+        source,
+    ))
 }
 
 pub fn backup_path_for(source: &Path) -> PathBuf {
@@ -992,13 +1054,7 @@ pub fn backup_path_for(source: &Path) -> PathBuf {
         .unwrap_or_else(|| Path::new("."))
         .join(APP_FOLDER_NAME)
         .join("batch-backups");
-    let stem = source
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .unwrap_or("media");
-    let ext = source.extension().and_then(|e| e.to_str()).unwrap_or("bin");
-    let stamp = chrono::Local::now().format("%Y%m%d_%H%M%S_%f");
-    dir.join(format!("{stem}_{stamp}.{ext}"))
+    dir.join(backup_file_name(source))
 }
 
 fn update_item<F>(job: &Mutex<BatchJobStatus>, index: usize, apply: F) -> Option<BatchItemStatus>
@@ -1150,6 +1206,8 @@ pub fn new_job_status(
         items,
         replacements: Vec::new(),
         finalized: false,
+        workspace_id: None,
+        workspace_root: None,
     }
 }
 
@@ -1432,8 +1490,12 @@ mod tests {
         assert_eq!(fs::metadata(&source).unwrap().len(), 200);
         let backup_times = read_timestamps(Path::new(&job.replacements[0].backup_path)).unwrap();
         assert_eq!(backup_times.modified, original_time);
-        state.record_job(&job).unwrap();
-        state.record_job(&job).unwrap();
+        let job = BatchJobStatus {
+            workspace_id: state.workspace_id.clone(),
+            ..job
+        };
+        assert_eq!(state.record_batch(&job), Ok(true));
+        assert_eq!(state.record_batch(&job), Ok(true));
         assert_eq!(state.undo_stack.len(), 1);
         state.undo_last().unwrap();
 
@@ -1522,6 +1584,153 @@ mod tests {
             .find(|replacement| replacement.original_path.ends_with("photo.jpg"))
             .expect("the overwritten target has its own undo record");
         assert_eq!(fs::metadata(&target_backup.backup_path).unwrap().len(), 700);
+    }
+
+    #[test]
+    fn a_file_that_changed_while_it_waited_is_left_alone() {
+        let settings = image_settings(OutputMode::ReplaceOriginal {
+            backup: true,
+            confirmed: true,
+        });
+        let dir = tempfile::tempdir().unwrap();
+        let source = write_source(dir.path(), "a.jpg", 1000);
+        let plans = plan_items(std::slice::from_ref(&source), &settings);
+        fs::write(&source, "edited meanwhile").unwrap();
+        let items = plans.iter().map(|plan| plan.status.clone()).collect();
+        let job = new_job_status("job".into(), items, None, true);
+        let job = Arc::new(Mutex::new(job));
+        run_job(
+            Arc::clone(&job),
+            plans,
+            settings,
+            Arc::new(FakeEncoder::new(10)),
+            Arc::new(CollectedEvents::default()),
+            Arc::default(),
+        );
+        assert_eq!(job.lock().unwrap().failed, 1);
+        assert_eq!(fs::read_to_string(&source).unwrap(), "edited meanwhile");
+        assert!(no_temp_files(dir.path()));
+    }
+
+    /// Something else writes to `arrives_at` while the encoder works.
+    struct SharedFolder {
+        arrives_at: PathBuf,
+    }
+
+    impl MediaEncoder for SharedFolder {
+        fn cut(&self, _: &CutRequest, _: CutWork<'_>) -> Result<PreparedCut, CutError> {
+            unimplemented!()
+        }
+
+        fn probe_duration(&self, _path: &Path) -> Option<f64> {
+            Some(1.0)
+        }
+
+        fn encode(&self, request: EncodeRequest<'_>) -> Result<(), String> {
+            fs::write(request.output, "converted").unwrap();
+            fs::write(&self.arrives_at, "arrived meanwhile").unwrap();
+            Ok(())
+        }
+    }
+
+    fn run_in_a_shared_folder(
+        source: &str,
+        settings: BatchSettings,
+        arrives_at: &Path,
+    ) -> BatchJobStatus {
+        let encoder = SharedFolder {
+            arrives_at: arrives_at.to_path_buf(),
+        };
+        let plans = plan_items(&[source.to_string()], &settings);
+        let items = plans.iter().map(|plan| plan.status.clone()).collect();
+        let job = new_job_status("job".into(), items, None, true);
+        let job = Arc::new(Mutex::new(job));
+        run_job(
+            Arc::clone(&job),
+            plans,
+            settings,
+            Arc::new(encoder),
+            Arc::new(CollectedEvents::default()),
+            Arc::default(),
+        );
+        let job = job.lock().unwrap().clone();
+        job
+    }
+
+    #[test]
+    fn a_file_that_takes_the_name_meanwhile_is_kept() {
+        for replaces in [true, false] {
+            for policy in [ConflictPolicy::Rename, ConflictPolicy::Overwrite] {
+                let dir = tempfile::tempdir().unwrap();
+                let source = write_source(dir.path(), "a.png", 5000);
+                let mut settings = image_settings(if replaces {
+                    OutputMode::ReplaceOriginal {
+                        backup: true,
+                        confirmed: true,
+                    }
+                } else {
+                    OutputMode::CustomFolder {
+                        path: dir.path().join("out").to_string_lossy().into_owned(),
+                    }
+                });
+                settings.image.format = ImageFormat::Jpeg;
+                settings.on_conflict = policy;
+                let folder = dir.path().join(if replaces { "" } else { "out" });
+                let wanted = folder.join("a.jpg");
+
+                let job = run_in_a_shared_folder(&source, settings, &wanted);
+
+                assert_eq!(job.done, 1, "{:?}", job.items[0].error);
+                let read = |path: &Path| fs::read_to_string(path).unwrap();
+                assert_eq!(read(&wanted), "arrived meanwhile");
+                let output = folder.join("a (2).jpg");
+                assert_eq!(read(&output), "converted");
+                let output = output.to_string_lossy().into_owned();
+                assert_eq!(job.items[0].output_path.as_ref(), Some(&output));
+                if replaces {
+                    assert_eq!(job.replacements[0].converted_path, output);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_file_that_was_there_is_overwritten_only_if_the_user_chose_to() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = write_source(dir.path(), "a.png", 1000);
+        let out = dir.path().join("out");
+        fs::create_dir(&out).unwrap();
+        write_source(&out, "a.jpg", 700);
+        let mut settings = image_settings(OutputMode::CustomFolder {
+            path: out.to_string_lossy().into_owned(),
+        });
+        settings.image.format = ImageFormat::Jpeg;
+        settings.on_conflict = ConflictPolicy::Overwrite;
+        let (job, _) = run(
+            vec![source],
+            settings,
+            FakeEncoder::new(200),
+            Arc::default(),
+        );
+        assert_eq!(job.done, 1);
+        assert_eq!(fs::metadata(out.join("a.jpg")).unwrap().len(), 200);
+        assert_eq!(fs::read_dir(out).unwrap().count(), 1);
+    }
+
+    /// Without a backup there would be no copy of the new contents.
+    #[test]
+    fn an_original_that_changes_meanwhile_is_not_replaced() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = write_source(dir.path(), "a.jpg", 5000);
+        let mut settings = image_settings(OutputMode::ReplaceOriginal {
+            backup: false,
+            confirmed: true,
+        });
+        settings.image.format = ImageFormat::Jpeg;
+        let job = run_in_a_shared_folder(&source, settings, Path::new(&source));
+        assert_eq!(job.failed, 1);
+        assert_eq!(fs::read_to_string(source).unwrap(), "arrived meanwhile");
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
     }
 
     #[test]
