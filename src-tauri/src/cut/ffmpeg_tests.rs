@@ -212,6 +212,19 @@ fn two_pieces_of_h264_with_reordered_frames() {
     assert!(info.video.has_b_frames);
 }
 
+/// The editor asks for a name. It is never taken from another file.
+#[test]
+fn the_name_of_the_first_piece_names_the_joined_result() {
+    let Some(fixture) = Fixture::plain("match.mp4") else {
+        return;
+    };
+    let mut request = fixture.request(TWO);
+    request.keep[0].name = Some("final: home".into());
+    let names = [(); 2].map(|()| fixture.cut(&request).outputs[0].clone());
+    let names = names.map(|path| path.file_name().unwrap().to_string_lossy().into_owned());
+    assert_eq!(names, ["final home.mp4", "final home (2).mp4"]);
+}
+
 #[test]
 fn five_pieces() {
     let args: Vec<&str> = [

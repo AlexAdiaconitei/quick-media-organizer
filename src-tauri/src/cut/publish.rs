@@ -253,9 +253,9 @@ impl PreparedCut {
         let source = source.to_string_lossy();
         let source = shorten_stem(&source, NAME_ENDING);
         match (self.output, chosen) {
-            (CutOutput::Separate, Some(name)) => shorten_stem(&name, NAME_ENDING).to_string(),
+            (_, Some(name)) => shorten_stem(&name, NAME_ENDING).to_string(),
             (CutOutput::Separate, None) => format!("{source}_{:02}", index + 1),
-            (CutOutput::Joined, _) => format!("{source}_cut"),
+            (CutOutput::Joined, None) => format!("{source}_cut"),
         }
     }
 
