@@ -393,6 +393,7 @@ pub fn start_job<R: Runtime>(
     let status = BatchJobStatus {
         workspace_id,
         workspace_root,
+        settings: Some(settings.clone()),
         ..new_job_status(
             app.state::<JobQueue>().next_job_id(),
             statuses(&planned),

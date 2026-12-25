@@ -18,7 +18,8 @@ entries out of `Unreleased` and into a `## [x.y.z]` section.
   them. From there you can open, add, pin, rename, locate, show in the file
   explorer or remove them from the list, with the mouse or the keyboard. Folders
   can also be dropped on it, and "← Home" goes back to it at any moment.
-- Home shows when batch work is running or was interrupted.
+- Every screen shows how the jobs are going, in the header. It opens a list where
+  each one can be followed, cancelled, tried again or have its result opened.
 - Added a "Detect again" button to the batch video settings, for when the
   graphics driver or FFmpeg has changed.
 - Added support for `.mts`, `.m2ts`, `.ts`, `.webm` and `.mpg` videos. Trimming a
@@ -78,11 +79,25 @@ entries out of `Unreleased` and into a `## [x.y.z]` section.
   deleted those. The ones that some undo or job still needs are never deleted. Cuts
   and clips that were not exported are listed apart and are not deleted from there.
 
+- The shortcut bar can be folded, and stays that way.
+
 ### Changed
 
-- The batch panel uses the same grid, so files can also be searched, filtered,
+- Batch optimize is now a screen instead of a dialog with three steps. The files,
+  the settings and the jobs are in sight at once, more jobs can be added while one
+  runs, and you can leave at any moment.
+- Batch optimize uses the same grid, so files can also be searched, filtered,
   sorted and selected with a box there. Files hidden by a filter stay selected, and
-  the panel says so.
+  the screen says so.
+- Replacing the originals in a batch is asked about each time, and is no longer
+  remembered for the next one. If you add other files afterwards, it asks again.
+- Errors stay until you close them and say what to do. They have their own place at
+  the bottom, and no message covers what you are using.
+- The shortcut bar only lists what can be done with the file on screen.
+- The app can be used with the keyboard alone: what has the focus is always marked,
+  dialogs keep it inside and give it back when they close. Texts have more contrast,
+  names for screen readers were completed, and the reduced motion setting of the
+  system is respected.
 - Holding `Enter` down no longer saves more than one file.
 - You can keep organizing while a job runs. Only the files it is using cannot be
   renamed, moved, deleted or restored until it is done with them, and the app
@@ -135,11 +150,14 @@ entries out of `Unreleased` and into a `## [x.y.z]` section.
   in the new folder. No original is lost: they stay in
   `.quick-media-organizer/backups/` inside the album, and this version can still
   undo.
-- The help and the shortcut bar now list every shortcut, including `Delete`, the
-  trim keys and `Esc`.
+- The help now lists every shortcut, including `Delete`, the trim keys and `Esc`.
 
 ### Fixed
 
+- Closing Options no longer reloads the folder and the video on screen when nothing
+  about the folder was changed.
+- Nothing is cut off nor scrolls sideways in the smallest window, 900×600.
+- With the controls below, the picture no longer disappears in a small window.
 - If the app is closed or crashes while a trimmed video takes the place of the
   original, opening the album again completes the trim, which can be undone, or
   puts the original back.

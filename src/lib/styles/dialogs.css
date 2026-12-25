@@ -1,6 +1,6 @@
 .modal-backdrop {
   position: fixed;
-  inset: 0;
+  inset: 0 0 var(--notice-h);
   z-index: 50;
   flex: 1;
   display: grid;
@@ -11,7 +11,7 @@
 }
 
 .modal-card {
-  max-height: 85vh;
+  max-height: calc(var(--window-h) - 4rem);
   overflow: auto;
 }
 
@@ -51,6 +51,7 @@
 
 .folder-picker-search input {
   width: 100%;
+  margin-top: 0.35rem;
 }
 
 .folder-suggestions-dropdown {
@@ -122,6 +123,19 @@
   word-break: break-all;
 }
 
+.modal-card:focus {
+  outline: none;
+}
+
+.bulk-rename-card {
+  width: min(600px, 92vw);
+}
+
+/* The list of profiles opens over the edge. */
+.export-card {
+  overflow: visible;
+}
+
 .confirm-card {
   width: min(440px, 92vw);
   text-align: left;
@@ -129,28 +143,16 @@
 
 /* Also when it was opened with the mouse: it is what Enter will press. */
 .confirm-card .modal-actions button:focus {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
 
-/* Clickable backdrop as a real button: dismissing a dialog by pointer must
-   also be reachable from the keyboard. */
 .modal-scrim {
   position: absolute;
   inset: 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  cursor: default;
 }
 
-.modal-scrim:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -6px;
-}
-
-.modal-backdrop > .modal-card,
-.modal-backdrop > .options-card {
+.modal-backdrop > .modal-card {
   position: relative;
   z-index: 1;
 }

@@ -288,7 +288,7 @@ test("folders can be added and dropped, files cannot", async ({ album, launch, w
   await expect(selected(app)).toHaveText("second");
   await expect(page.locator(".workspace-row")).toHaveCount(2);
   await drag("drop", [second]);
-  await expect(page.locator(".toast")).toContainText("already on your list");
+  await expect(page.locator(".notice-float .toast")).toContainText("already on your list");
   await expect(page.locator(".workspace-row")).toHaveCount(2);
 
   // Not with something on top.
@@ -329,15 +329,17 @@ test("work that was interrupted is on Home after the next start", async ({ launc
   await app.close();
 
   for (const [locale, text, chip] of [
-    ["en", /Optimizing files from “clips”: \d+ of 60/, "Work in progress"],
-    ["es", /Optimizando archivos de «clips»: \d+ de 60/, "Trabajo en curso"],
+    ["en", /^Jobs: \d+% · 1 to do$/, "Work in progress"],
+    ["es", /^Trabajos: \d+% · 1 por hacer$/, "Trabajo en curso"],
   ]) {
     app = await launch("data", { settings: { locale, first_run_completed: true } });
-    await expect(app.page.locator(".job")).toContainText(text);
+    const jobs = app.page.getByRole("button", { name: text });
+    await expect(jobs).toBeVisible();
     await expect(row(app, "clips")).toContainText(chip);
     await app.capture(`job-${locale}`);
-    await app.page.locator(".job button").click();
-    await expect(app.page.locator(".batch-card")).toBeVisible();
+    await jobs.click();
+    await expect(app.page.locator(".jobs-panel .job-item")).toHaveCount(1);
+    await app.capture(`job-open-${locale}`);
     if (locale === "en") await app.close();
   }
   const [{ job_id: jobId }] = await invoke(app, "list_jobs");

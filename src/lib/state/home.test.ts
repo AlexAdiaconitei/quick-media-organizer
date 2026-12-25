@@ -186,7 +186,7 @@ describe("the list", () => {
     expect(translate("en", app.notices.message)).toContain("jobs that are not finished");
     expect(app.home.items.map(({ id }) => id)).toContain("a");
 
-    app.notices.dismiss();
+    app.notices.errors = [];
     void app.home.locate(app.home.items[0]);
     (await asked("pick_folder")).answer("D:\\moved");
     (await asked("relocate_workspace")).refuse("storage.unfinishedJobs");
@@ -222,7 +222,7 @@ describe("the list", () => {
     void app.home.add(["D:\\photo.jpg"], true);
     (await asked("add_workspace")).refuse("storage.unavailable");
     await settle();
-    expect(app.notices.message).toBe("Only folders can be added here.");
+    expect(app.notices.message).toBe("home.dropNotFolder");
   });
 });
 

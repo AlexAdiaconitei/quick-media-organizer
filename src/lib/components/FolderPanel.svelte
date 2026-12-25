@@ -180,7 +180,7 @@
           <span class="no-arrow"></span>
         {/if}
         <span class="label">{label(row)}</span>
-        {#if row.digit !== null}<kbd aria-hidden="true">{row.digit}</kbd>{/if}
+        {#if row.digit !== null}<kbd aria-hidden="true" data-key={row.digit}></kbd>{/if}
         {#if row.folder}
           <button
             type="button"
@@ -193,9 +193,7 @@
               event.stopPropagation();
               if (row.folder) onFavorite(row.folder);
             }}
-          >
-            {isFavorite(row) ? "★" : "☆"}
-          </button>
+          ></button>
         {/if}
       </div>
       {#if row.id === "favorites" && row.open === null}
@@ -226,7 +224,6 @@
     min-height: 0;
     padding: 0.4rem;
     overflow-y: auto;
-    outline: none;
   }
 
   .row {
@@ -239,6 +236,19 @@
     font-size: 0.82rem;
     cursor: pointer;
     user-select: none;
+  }
+
+  /* Drawn, not written: the name of the row says it in words. */
+  kbd::before {
+    content: attr(data-key);
+  }
+
+  .star::before {
+    content: "☆";
+  }
+
+  .star.on::before {
+    content: "★";
   }
 
   .row:hover {
@@ -317,7 +327,7 @@
   }
 
   .star.on {
-    opacity: 0.75;
+    opacity: 1;
   }
 
   .row:hover .star,

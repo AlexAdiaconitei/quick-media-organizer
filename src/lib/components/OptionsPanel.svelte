@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Dialog from "./Dialog.svelte";
   import Select from "./Select.svelte";
   import StorageSection from "./StorageSection.svelte";
   import SupportBlock from "./SupportBlock.svelte";
@@ -69,102 +70,89 @@
 </script>
 
 {#if open}
-  <div class="modal-backdrop">
-    <button
-      type="button"
-      class="modal-scrim"
-      aria-label={t(locale, "common.close")}
-      onclick={onClose}
-    ></button>
-    <div
-      class="options-card"
-      role="dialog"
-      aria-modal="true"
-      tabindex="-1"
-    >
-      <h2>{t(locale, "options.title")}</h2>
-      <div class="options-grid">
-        {#if hasFolder}
-          <div class="field-label">
-            {t(locale, "options.sort")}
-            <Select
-              value={sortMode}
-              options={sortOptions}
-              onchange={(mode) => (sortMode = mode)}
-              ariaLabel={t(locale, "options.sort")}
-            />
-          </div>
-
-          <Switch
-            bind:checked={scanRecursive}
-            label={t(locale, "options.recursive")}
-            hint={t(locale, "options.recursiveHint")}
+  <Dialog labelledby="options-title" class="options-card" {onClose}>
+    <h2 id="options-title">{t(locale, "options.title")}</h2>
+    <div class="options-grid">
+      {#if hasFolder}
+        <div class="field-label">
+          {t(locale, "options.sort")}
+          <Select
+            value={sortMode}
+            options={sortOptions}
+            onchange={(mode) => (sortMode = mode)}
+            ariaLabel={t(locale, "options.sort")}
           />
-        {/if}
+        </div>
 
         <Switch
-          bind:checked={videoWithSound}
-          label={t(locale, "options.videoSound")}
-          hint={t(locale, "options.videoSoundHint")}
+          bind:checked={scanRecursive}
+          label={t(locale, "options.recursive")}
+          hint={t(locale, "options.recursiveHint")}
         />
+      {/if}
 
-        <div class="field-label">
-          {t(locale, "options.previewCache")}
-          <Select
-            value={previewCacheGb}
-            options={cacheOptions}
-            onchange={onPreviewCacheChange}
-            ariaLabel={t(locale, "options.previewCache")}
-          />
-          <span class="option-hint">{t(locale, "options.previewCacheHint")}</span>
-        </div>
+      <Switch
+        bind:checked={videoWithSound}
+        label={t(locale, "options.videoSound")}
+        hint={t(locale, "options.videoSoundHint")}
+      />
 
-        {#if hasFolder}
-          <div class="field-label">
-            {t(locale, "options.renameMode")}
-            <Select
-              value={renameMode}
-              options={renameOptions}
-              onchange={(mode) => (renameMode = mode)}
-              ariaLabel={t(locale, "options.renameMode")}
-            />
-          </div>
-        {/if}
-
-        <div class="field-label">
-          {t(locale, "options.layout")}
-          <Select
-            value={layoutMode}
-            options={layoutOptions}
-            onchange={(mode) => (layoutMode = mode)}
-            ariaLabel={t(locale, "options.layout")}
-          />
-        </div>
-
-        <div class="field-label">
-          {t(locale, "options.language")}
-          <div class="locale-switch">
-            <button type="button" class:active={locale === "en"} onclick={() => onLocaleChange("en")}>EN</button>
-            <button type="button" class:active={locale === "es"} onclick={() => onLocaleChange("es")}>ES</button>
-          </div>
-        </div>
-
-        {#if errorLogCount > 0}
-          <div class="error-log-box">
-            <strong>{t(locale, "options.errorLog")} ({errorLogCount})</strong>
-            <p>{t(locale, "options.errorLogHint")}</p>
-            <code class="error-log-path">{errorLogPath}</code>
-          </div>
-        {/if}
+      <div class="field-label">
+        {t(locale, "options.previewCache")}
+        <Select
+          value={previewCacheGb}
+          options={cacheOptions}
+          onchange={onPreviewCacheChange}
+          ariaLabel={t(locale, "options.previewCache")}
+        />
+        <span class="option-hint">{t(locale, "options.previewCacheHint")}</span>
       </div>
 
-      <StorageSection {locale} files={storedFiles} />
+      {#if hasFolder}
+        <div class="field-label">
+          {t(locale, "options.renameMode")}
+          <Select
+            value={renameMode}
+            options={renameOptions}
+            onchange={(mode) => (renameMode = mode)}
+            ariaLabel={t(locale, "options.renameMode")}
+          />
+        </div>
+      {/if}
 
-      <SupportBlock {locale} {repositoryUrl} />
-
-      <div class="modal-actions">
-        <button type="button" class="primary-btn" onclick={onClose}>{t(locale, "common.ok")}</button>
+      <div class="field-label">
+        {t(locale, "options.layout")}
+        <Select
+          value={layoutMode}
+          options={layoutOptions}
+          onchange={(mode) => (layoutMode = mode)}
+          ariaLabel={t(locale, "options.layout")}
+        />
       </div>
+
+      <div class="field-label">
+        {t(locale, "options.language")}
+        <div class="locale-switch">
+          <button type="button" class:active={locale === "en"} onclick={() => onLocaleChange("en")}>EN</button>
+          <button type="button" class:active={locale === "es"} onclick={() => onLocaleChange("es")}>ES</button>
+        </div>
+      </div>
+
+      {#if errorLogCount > 0}
+        <div class="error-log-box">
+          <strong>{t(locale, "options.errorLog")} ({errorLogCount})</strong>
+          <p>{t(locale, "options.errorLogHint")}</p>
+          <code class="error-log-path">{errorLogPath}</code>
+        </div>
+      {/if}
     </div>
-  </div>
+
+    <StorageSection {locale} files={storedFiles} />
+
+    <SupportBlock {locale} {repositoryUrl} />
+
+    <div class="modal-actions">
+      <button type="button" class="primary-btn" onclick={onClose}>{t(locale, "common.ok")}</button>
+    </div>
+  </Dialog>
 {/if}

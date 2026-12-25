@@ -1,144 +1,4 @@
-/* --- Batch optimize ----------------------------------------------------- */
-
-.batch-backdrop {
-  align-items: flex-start;
-  overflow-y: auto;
-  padding: 24px 16px;
-}
-
-.batch-card {
-  width: min(1100px, 100%);
-  max-width: none;
-  max-height: none;
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  text-align: left;
-}
-
-.batch-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 16px;
-  flex-wrap: wrap;
-}
-
-.batch-subtitle {
-  margin: 4px 0 0;
-  font-size: 13px;
-  opacity: 0.7;
-}
-
-.batch-steps {
-  display: flex;
-  gap: 10px;
-  font-size: 12px;
-  opacity: 0.6;
-}
-
-.batch-warning {
-  margin: 0;
-  padding: 10px 12px;
-  border-radius: 8px;
-  background: rgba(255, 176, 0, 0.12);
-  border: 1px solid rgba(255, 176, 0, 0.35);
-  font-size: 13px;
-}
-
-.batch-body {
-  max-height: 58vh;
-  overflow-y: auto;
-  padding-right: 4px;
-}
-
-/* The folder the panel opened on. It leads the select step because the batch
-   normally runs on whatever the editor already has open, and that has to be
-   visible before anything is queued. */
-.batch-source-folder {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-bottom: 10px;
-  padding: 8px 10px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--surface);
-}
-
-.batch-source-label {
-  flex: none;
-  color: var(--muted);
-  font-size: 12px;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-}
-
-.batch-source-path {
-  flex: 1 1 auto;
-  min-width: 0;
-  font-size: 13px;
-  /* A long path must not push the button out of the panel, and the tail is
-     the useful half. `plaintext` keeps the path reading left to right while
-     `rtl` moves the ellipsis to the front. */
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  direction: rtl;
-  unicode-bidi: plaintext;
-  text-align: left;
-}
-
-.batch-source-path.empty {
-  color: var(--muted);
-  direction: ltr;
-  unicode-bidi: normal;
-  font-style: italic;
-}
-
-.batch-source-extra {
-  flex: none;
-  color: var(--muted);
-  font-size: 12px;
-}
-
-.batch-sources {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-  margin-bottom: 12px;
-}
-
-.batch-select-toolbar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-  margin: 8px 0 10px;
-}
-
-/* Room for the edge of the selected files. */
-.batch-select {
-  padding: 0 4px;
-}
-
-.batch-select-toolbar button {
-  padding: 0.4rem 0.85rem;
-  font-size: 0.82rem;
-}
-
-.batch-select-count {
-  margin-left: auto;
-  font-size: 13px;
-  opacity: 0.8;
-}
-
-.batch-empty {
-  padding: 32px;
-  text-align: center;
-  opacity: 0.7;
-}
+/* --- Settings of a conversion -------------------------------------------- */
 
 .batch-tabs {
   display: flex;
@@ -149,15 +9,15 @@
 .batch-tabs button {
   padding: 6px 14px;
   border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  border: 1px solid var(--border-strong);
   background: transparent;
   color: inherit;
   cursor: pointer;
 }
 
 .batch-tabs button.active {
-  background: rgba(122, 162, 247, 0.2);
-  border-color: var(--accent, #7aa2f7);
+  background: var(--accent-soft);
+  border-color: var(--accent);
 }
 
 .batch-section-title {
@@ -186,39 +46,35 @@
 
 .batch-preset-save {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
-.batch-actions {
-  justify-content: flex-end;
+.batch-preset-save input {
+  flex: 1 1 9rem;
+  min-width: 0;
 }
 
-.batch-footnote {
-  margin: 0;
-  font-size: 12px;
-  opacity: 0.7;
-  text-align: right;
+.batch-preset-save button {
+  flex: 0 1 auto;
+  padding: 0.5rem 0.9rem;
+  font-size: 0.85rem;
 }
 
-/* --- Batch: step navigation and active profile -------------------------- */
-
-.batch-steps button {
-  padding: 0.25rem 0.6rem;
-  border: 0;
-  border-radius: 999px;
-  background: transparent;
-  color: var(--muted);
-  font-size: 12px;
+.batch-settings .options-grid {
+  grid-template-columns: minmax(0, 1fr);
 }
 
-.batch-steps button:hover:not(:disabled) {
-  color: var(--text);
+.batch-settings .radio-row {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+  font-size: 0.88rem;
 }
 
-.batch-steps button.active {
-  background: var(--accent-soft);
-  color: var(--text);
-  font-weight: 600;
+.batch-settings .radio-row input {
+  flex: none;
+  width: 14px;
 }
 
 .batch-preset-head {
@@ -239,12 +95,57 @@
   color: var(--text);
 }
 
-/* A switch inside a row of buttons should not stretch to fill it. */
-.batch-sources .switch-row {
-  flex: none;
-  gap: 0.5rem;
+.batch-preset-chip .ghost-btn {
+  padding: 0.4rem 0.8rem;
+  font-size: 0.8rem;
 }
 
-.batch-preset-save input[type="text"] {
-  max-width: 320px;
+.preset-delete {
+  width: 1.6rem;
+  height: 1.6rem;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--muted);
+}
+
+.preset-delete:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+/* --- Replacing the originals --------------------------------------------- */
+
+.danger-option span {
+  color: var(--danger);
+}
+
+.replace-confirm-card {
+  width: min(620px, 94vw);
+  text-align: left;
+}
+
+.replace-summary {
+  font-weight: 600;
+}
+
+.backup-folders {
+  margin-top: 4px;
+  padding-left: 16px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.replace-points {
+  margin: 0 0 12px;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.acknowledge-row {
+  margin: 8px 0 4px;
 }

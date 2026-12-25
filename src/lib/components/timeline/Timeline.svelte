@@ -287,7 +287,7 @@
   }
 
   .timeline:focus-visible {
-    box-shadow: inset 0 1px 0 var(--muted);
+    box-shadow: inset 0 0 0 2px var(--focus);
   }
 
   .stage {

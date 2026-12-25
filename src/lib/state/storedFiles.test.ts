@@ -78,6 +78,6 @@ describe("the storage section", () => {
     backend.answers.get_storage_overview = new Error("storage.unreadable");
     await app.storedFiles.toggle();
     expect(app.storedFiles.failed).toBe(true);
-    expect(app.notices.message).toContain("could not be read");
+    expect(app.notices.message).toBe("storage.unreadable");
   });
 });

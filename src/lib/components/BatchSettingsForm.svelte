@@ -261,8 +261,9 @@
             {#if !preset.id.startsWith("builtin-")}
               <button
                 type="button"
-                class="link-btn"
-                title={t(locale, "batch.settings.presetDelete")}
+                class="preset-delete"
+                title={format(locale, "batch.settings.presetDelete", { name: preset.name })}
+                aria-label={format(locale, "batch.settings.presetDelete", { name: preset.name })}
                 onclick={() => onDeletePreset(preset.id)}
               >
                 ×
@@ -276,6 +277,7 @@
           type="text"
           bind:value={presetName}
           placeholder={t(locale, "batch.settings.presetPlaceholder")}
+          aria-label={t(locale, "batch.settings.presetPlaceholder")}
         />
         <button
           type="button"
@@ -294,10 +296,10 @@
 
   {#if hasVideos && hasImages}
     <div class="batch-tabs">
-      <button type="button" class:active={tab === "video"} onclick={() => (tabOverride = "video")}>
+      <button type="button" aria-pressed={tab === "video"} class:active={tab === "video"} onclick={() => (tabOverride = "video")}>
         {t(locale, "batch.settings.videoTab")}
       </button>
-      <button type="button" class:active={tab === "image"} onclick={() => (tabOverride = "image")}>
+      <button type="button" aria-pressed={tab === "image"} class:active={tab === "image"} onclick={() => (tabOverride = "image")}>
         {t(locale, "batch.settings.imageTab")}
       </button>
     </div>
@@ -513,7 +515,11 @@
         type="radio"
         name="batch-output"
         checked={outputMode === "replace_original"}
-        onchange={() => chooseOutput("replace_original")}
+        onclick={(event) => {
+          // It is not chosen until the question is answered.
+          if (outputMode !== "replace_original") event.preventDefault();
+          chooseOutput("replace_original");
+        }}
       />
       <span>{t(locale, "batch.settings.outputReplace")}</span>
     </label>

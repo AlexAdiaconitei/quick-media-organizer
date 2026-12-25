@@ -14,6 +14,7 @@
     barShortcuts(preferences.locale, {
       video: !!workspace.data.item?.is_video,
       armed: !!workspace.data.armed_folder,
+      first: workspace.data.current_index === 0,
     }),
   );
 </script>
@@ -21,6 +22,7 @@
 <ShortcutBar
   locale={preferences.locale}
   {shortcuts}
+  bind:open={preferences.showShortcuts}
   {actions}
   progressCurrent={workspace.progress.current}
   progressTotal={workspace.progress.total}

@@ -3,26 +3,27 @@ title: Batch optimize
 description: Shrink a folder of videos and photos in one pass, with a size estimate before you commit.
 ---
 
-<Key>Ctrl+B</Key> opens the batch panel. It walks three steps — select, settings,
-run — and writes its results into a new folder, leaving your originals alone
-unless you explicitly ask otherwise.
+<Key>Ctrl+B</Key> opens batch optimize, with the files on one side, the settings on
+the other and the jobs below. It writes its results into a new folder, leaving your
+originals alone unless you explicitly ask otherwise. <Key>Esc</Key> goes back to
+where you were, and whatever is running goes on.
 
-## 1 · Select
+## Files
 
 Pick which files take part. Videos and photos are counted separately, so you can
 re-encode a folder's clips and leave its photos untouched. Search, filter and sort
-the grid to find them: files that a filter hides stay selected, and the panel says
-how many there are.
+the grid to find them: files that a filter hides stay selected, and the screen
+says how many there are.
 
 <Shot
   src="/screenshots/batch-select.png"
-  alt="The batch panel with a folder of clips and photos selected"
-  caption="Selection step, with the running total of what is included."
+  alt="Batch optimize with a folder of clips and photos selected"
+  caption="The files, with the running total of what is included."
   width={2200}
   height={1674}
 />
 
-## 2 · Settings
+## Settings
 
 <Shot
   src="/screenshots/batch-settings.png"
@@ -45,7 +46,7 @@ resized by longest edge. *Keep* re-encodes without changing the format.
 
 **Output.** By default everything lands in `_optimized/` next to the source. You
 can also send it all to one folder you choose, or replace the originals — that
-last one needs a separate confirmation and keeps a backup unless you turn the
+last one is asked about every time and keeps a backup unless you turn the
 backup off.
 
 **Safety valve.** Files whose converted version comes out larger than the
@@ -83,7 +84,9 @@ can see which ones took the slow path.
   height={1514}
 />
 
-You can keep organizing meanwhile. Only the files a job is using are locked: try
+You can keep organizing meanwhile. **Jobs**, in the header of every screen, shows
+how they are going. It opens the list, where each one can be cancelled, tried again
+or have its result shown in its folder. Only the files a job is using are locked: try
 to rename, move or delete one and the app tells you to wait. Jobs you add run one
 after another, and cancelling one leaves the others alone.
 

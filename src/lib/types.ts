@@ -112,6 +112,7 @@ export interface AppSettings {
   layout_mode?: LayoutMode;
   show_metadata?: boolean;
   video_with_sound?: boolean;
+  show_shortcuts?: boolean;
   preview_cache_gb?: number;
   last_folder_path?: string | null;
 }
@@ -417,6 +418,8 @@ export interface BatchJobStatus extends BatchProgressSummary {
   /// The workspace where the batch can be undone.
   workspace_id?: string | null;
   workspace_root?: string | null;
+  /// How it was asked for, if it is a conversion.
+  settings?: BatchSettings | null;
 }
 
 export interface BatchPreset {

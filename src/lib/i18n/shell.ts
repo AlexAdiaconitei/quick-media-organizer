@@ -6,10 +6,16 @@ export const shell = {
       cancel: "Cancel",
       close: "Close",
     },
+    notices: {
+      label: "Errors",
+      dismiss: "Close this message",
+      unexpected:
+        "Something went wrong: {detail} — Try again. If it happens again, the error log in Options has the details.",
+    },
     sidePanel: {
+      tabs: "This file",
       tabRename: "Rename",
       tabOptimize: "Optimize",
-      optimizeFile: "Optimize this file…",
       optimizeNow: "Optimize now",
       advanced: "Advanced options…",
       optimizeFileHint:
@@ -23,10 +29,16 @@ export const shell = {
       cancel: "Cancelar",
       close: "Cerrar",
     },
+    notices: {
+      label: "Errores",
+      dismiss: "Cerrar este mensaje",
+      unexpected:
+        "Algo ha fallado: {detail} — Prueba otra vez. Si vuelve a pasar, el registro de errores de Opciones tiene los detalles.",
+    },
     sidePanel: {
+      tabs: "Este archivo",
       tabRename: "Renombrar",
       tabOptimize: "Optimizar",
-      optimizeFile: "Optimizar este archivo…",
       optimizeNow: "Optimizar ahora",
       advanced: "Opciones avanzadas…",
       optimizeFileHint:

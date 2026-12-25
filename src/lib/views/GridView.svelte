@@ -1,5 +1,6 @@
 <script lang="ts">
   import { formatSize } from "../batch";
+  import EmptyState from "../components/EmptyState.svelte";
   import FolderPanel from "../components/FolderPanel.svelte";
   import MediaGrid from "../components/MediaGrid.svelte";
   import MediaToolbar from "../components/MediaToolbar.svelte";
@@ -31,6 +32,12 @@
   });
 </script>
 
+{#snippet clearFilters()}
+  <button type="button" class="ghost-btn" onclick={() => browser.clearFilters()}>
+    {t(locale, "grid.clearFilters")}
+  </button>
+{/snippet}
+
 <section class="grid-view" aria-label={t(locale, "grid.title")}>
   <div class="tools"><MediaToolbar {locale} {browser} status /></div>
 
@@ -54,14 +61,10 @@
           onDragOut={organizer.startDrag}
         />
       {:else if gallery.loaded}
-        <div class="nothing">
-          <p>{t(locale, browser.items.length > 0 ? "grid.noMatches" : "emptyQueue")}</p>
-          {#if browser.filtered}
-            <button type="button" class="ghost-btn" onclick={() => browser.clearFilters()}>
-              {t(locale, "grid.clearFilters")}
-            </button>
-          {/if}
-        </div>
+        <EmptyState
+          text={t(locale, browser.items.length > 0 ? "grid.noMatches" : "emptyQueue")}
+          children={browser.filtered ? clearFilters : undefined}
+        />
       {/if}
     </div>
   </div>
@@ -105,7 +108,7 @@
       aria-pressed={organizer.panelOpen}
       onclick={organizer.togglePanel}
     >
-      {t(locale, organizer.panelOpen ? "bulk.hideFolders" : "bulk.showFolders")}
+      {t(locale, "bulk.folders")}
     </button>
     <span class="gap"></span>
     <button
@@ -140,7 +143,7 @@
       class="ghost-btn"
       title={modLabel("B")}
       disabled={count === 0}
-      onclick={() => app.jobs.openForMany(organizer.targets)}
+      onclick={app.optimizeTargets}
     >
       {t(locale, "bulk.optimize")}
     </button>
@@ -200,18 +203,11 @@
 
   .files {
     flex: 1;
+    display: flex;
+    flex-direction: column;
     min-width: 0;
     overflow-y: auto;
     padding: 0.75rem 1.25rem;
-  }
-
-  .nothing {
-    display: grid;
-    place-content: center;
-    justify-items: center;
-    gap: 0.5rem;
-    height: 100%;
-    color: var(--muted);
   }
 
   .carried {
@@ -239,31 +235,28 @@
 
   footer {
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
-    gap: 0.5rem;
+    gap: 0.35rem;
     padding: 0.5rem 1.25rem;
     border-top: 1px solid var(--border);
   }
 
   footer [role="status"] {
     flex: 1;
-    min-width: 0;
-    font-size: 0.82rem;
+    min-width: 5.5rem;
+    font-size: 0.8rem;
+    line-height: 1.25;
     color: var(--muted);
   }
 
-  /* What is done with the files goes below, on a row of its own. */
+  /* What is done with the files, apart from choosing them. */
   .gap {
-    flex: 1 1 100%;
-  }
-
-  .gap + button {
-    margin-left: auto;
+    width: 0.5rem;
   }
 
   footer button {
-    padding: 0.4rem 0.85rem;
+    flex: none;
+    padding: 0.4rem 0.65rem;
     font-size: 0.82rem;
   }
 </style>

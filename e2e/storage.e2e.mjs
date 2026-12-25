@@ -117,7 +117,8 @@ test("clearing the cache does not stop the video on screen", async ({ workDir, l
   const clear = async () => {
     await page.getByRole("button", { name: "Clear cache" }).click();
     await expect(page.getByText(/^Cache cleared/)).toBeVisible();
-    await page.getByRole("button", { name: "Dismiss" }).click();
+    // It goes away by itself.
+    await expect(page.getByText(/^Cache cleared/)).toHaveCount(0);
   };
   await page.evaluate(() => document.querySelector("video")?.play());
   await page.getByRole("button", { name: "Options", exact: true }).click();

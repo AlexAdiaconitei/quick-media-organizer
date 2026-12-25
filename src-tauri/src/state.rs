@@ -1247,10 +1247,12 @@ impl AppState {
         layout_mode: LayoutMode,
         show_metadata: bool,
         video_with_sound: bool,
+        show_shortcuts: bool,
     ) -> Result<AppSettings, String> {
         self.app_settings.layout_mode = layout_mode;
         self.app_settings.show_metadata = show_metadata;
         self.app_settings.video_with_sound = video_with_sound;
+        self.app_settings.show_shortcuts = show_shortcuts;
         self.storage.save_settings(&self.app_settings)?;
         Ok(self.app_settings.clone())
     }

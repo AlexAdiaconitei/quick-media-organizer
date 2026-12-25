@@ -1377,6 +1377,7 @@ pub fn new_job_status(
         finalized: false,
         workspace_id: None,
         workspace_root: None,
+        settings: None,
         waiting_for: None,
     }
 }

@@ -30,9 +30,10 @@ pub async fn set_ui_preferences<R: Runtime>(
     layout_mode: LayoutMode,
     show_metadata: bool,
     video_with_sound: bool,
+    show_shortcuts: bool,
 ) -> Result<AppSettings, String> {
     with_state(&app, "set_ui_preferences", move |state| {
-        state.set_ui_preferences(layout_mode, show_metadata, video_with_sound)
+        state.set_ui_preferences(layout_mode, show_metadata, video_with_sound, show_shortcuts)
     })
     .await
 }

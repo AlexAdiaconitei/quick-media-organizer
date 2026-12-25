@@ -33,17 +33,15 @@ describe("the list of shortcuts", () => {
     expect(trash("es")).toEqual(["Ctrl+D", "Supr"]);
   });
 
-  it("is what the bar shows, minus what the current file cannot use", () => {
-    const actions = (video: boolean, armed: boolean) =>
-      barShortcuts("en", { video, armed }).map(({ action }) => action);
-    const all = shortcutReference("en").map(({ action }) => action);
+  it("gives the bar only what the file on screen can use", () => {
+    const actions = (context: { video: boolean; armed: boolean; first: boolean }) =>
+      barShortcuts("en", context).map(({ action }) => action);
+    const always = ["save", "folder", "trash", "next", "undo", "help"];
 
-    expect(actions(true, true)).toEqual(all);
-    expect(all.filter((action) => !actions(false, false).includes(action))).toEqual([
-      "trimStart",
-      "trimEnd",
-      "edit",
-      "cancel",
+    expect(actions({ video: false, armed: false, first: true })).toEqual(always);
+    expect(actions({ video: true, armed: true, first: false })).toEqual([
+      ...["save", "folder", "trash", "previous", "next", "undo"],
+      ...["trimStart", "trimEnd", "edit", "help", "cancel"],
     ]);
   });
 });

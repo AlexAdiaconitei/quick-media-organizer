@@ -415,6 +415,9 @@ pub struct BatchJobStatus {
     /// is recorded.
     #[serde(default)]
     pub workspace_root: Option<String>,
+    /// Of a conversion, to ask for the files that failed again.
+    #[serde(default)]
+    pub settings: Option<BatchSettings>,
     /// A folder that is not there. The job goes on with `retry_batch_job`, or
     /// when the app starts and finds it. With `running` it is also `queued`;
     /// without, it was discarded, and what it had done is recorded then.

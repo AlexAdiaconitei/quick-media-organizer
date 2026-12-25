@@ -20,6 +20,8 @@ export const workspace = {
       "Could not find the last file you were on (it may have been renamed). Starting from the beginning.",
     sessionResumeBanner: "Resuming at photo {current} of {total}.",
     sessionResumeContinue: "Continue here",
+    subfolderMediaNoticeOne:
+      "1 more photo/video is in a subfolder. Enable “Include subfolders” in Options (Ctrl+O) to review it.",
     subfolderMediaNotice:
       "{count} more photos/videos are in subfolders. Enable “Include subfolders” in Options (Ctrl+O) to review them.",
     /// Rendered from ActionResult.message_key: the backend names the message,
@@ -31,14 +33,14 @@ export const workspace = {
       trashed: "Moved to _deleted (not system Trash). Press Undo to restore.",
       undone: "Undone",
       trimmed: "Video trimmed losslessly (no re-encoding)",
-      notAVideo: "Current item is not a video.",
+      notAVideo: "This file is not a video. Go to one to trim or edit it.",
       trimTooShort: "Trim range is too short. Move the start/end markers apart.",
       trimNothing: "Nothing to trim — the full video is selected.",
       fileInUse: "A job is using “{name}”. Wait for it to finish or cancel it, then try again.",
       undoUnavailable: "This action can no longer be undone.",
       undoBlocked:
         "Not undone, because there is another file called “{name}” in its place. Move or rename that one and try again.",
-      trimInterrupted: "The video changed or was moved while it was being trimmed, so it was left as it is.",
+      trimInterrupted: "The video changed or was moved while it was being trimmed, so it was left as it is. Try again.",
       undoMissing:
         "Not undone, because “{name}” is no longer where the app left it. Put it back and try again.",
       undoGone:
@@ -51,7 +53,7 @@ export const workspace = {
       trimGapKept: "A short part could not be removed without re-encoding.",
       trimmedEarlier: "Video trimmed. It starts {seconds} s before your marker, at the closest point that needs no re-encoding.",
       trimUnreliable: "This video cannot be cut there without re-encoding, so it was left as it is. Try moving the start marker.",
-      trimNoSpace: "There is not enough free disk space to trim this video.",
+      trimNoSpace: "There is not enough free disk space to trim this video. Free some and try again.",
       undoHistoryTrimmed: "(Older undo history was trimmed.)",
     },
     renamed: "Renamed",
@@ -102,6 +104,8 @@ export const workspace = {
       "No se encontró la última foto en la que estabas (puede que se haya renombrado). Empezando desde el inicio.",
     sessionResumeBanner: "Retomando en la foto {current} de {total}.",
     sessionResumeContinue: "Continuar aquí",
+    subfolderMediaNoticeOne:
+      "Hay 1 foto/vídeo más en una subcarpeta. Activa «Incluir subcarpetas» en Opciones (Ctrl+O) para revisarlo.",
     subfolderMediaNotice:
       "Hay {count} fotos/vídeos más en subcarpetas. Activa «Incluir subcarpetas» en Opciones (Ctrl+O) para revisarlos.",
     action: {
@@ -112,14 +116,14 @@ export const workspace = {
         "Movido a _deleted (no a la Papelera del sistema). Pulsa Deshacer para restaurarlo.",
       undone: "Deshecho",
       trimmed: "Vídeo recortado sin pérdida (sin recodificar)",
-      notAVideo: "El archivo actual no es un vídeo.",
+      notAVideo: "Este archivo no es un vídeo. Ve a uno para recortarlo o editarlo.",
       trimTooShort: "El recorte es demasiado corto. Separa los marcadores de inicio y fin.",
       trimNothing: "No hay nada que recortar: está seleccionado el vídeo entero.",
       fileInUse: "Un trabajo está usando «{name}». Espera a que termine o cancélalo y vuelve a intentarlo.",
       undoUnavailable: "Esta acción ya no se puede deshacer.",
       undoBlocked:
         "No se ha deshecho porque hay otro archivo llamado «{name}» en su lugar. Muévelo o cámbiale el nombre y vuelve a intentarlo.",
-      trimInterrupted: "El vídeo ha cambiado o se ha movido durante el recorte, así que se ha dejado como estaba.",
+      trimInterrupted: "El vídeo ha cambiado o se ha movido durante el recorte, así que se ha dejado como estaba. Reinténtalo.",
       undoMissing:
         "No se ha deshecho, porque «{name}» ya no está donde lo dejó la app. Devuélvelo a su sitio y vuelve a intentarlo.",
       undoGone:
@@ -132,7 +136,7 @@ export const workspace = {
       trimGapKept: "Una parte breve no se podía quitar sin recodificar.",
       trimmedEarlier: "Vídeo recortado. Empieza {seconds} s antes de tu marca, en el punto más cercano que no obliga a recodificar.",
       trimUnreliable: "Este vídeo no se puede cortar ahí sin recodificar, así que se ha dejado como estaba. Prueba a mover la marca de inicio.",
-      trimNoSpace: "No hay suficiente espacio libre en el disco para recortar este vídeo.",
+      trimNoSpace: "No hay suficiente espacio libre en el disco para recortar este vídeo. Libera algo y reinténtalo.",
       undoHistoryTrimmed: "(Se ha recortado el historial de deshacer más antiguo.)",
     },
     renamed: "Renombrado",

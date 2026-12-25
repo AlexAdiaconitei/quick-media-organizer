@@ -1,5 +1,5 @@
 import { invokeLogged } from "./errorReporter";
-import { t, type Locale } from "./i18n";
+import { format, t, translate, type Locale } from "./i18n";
 import type {
   BatchJobStatus,
   BatchEstimate,
@@ -314,6 +314,42 @@ export async function listJobs(): Promise<BatchJobStatus[]> {
 /// state and the open queue stay in sync.
 export function shouldFinalizeRecoveredJob(job: BatchJobStatus): boolean {
   return !job.running && !job.finalized;
+}
+
+/// What a job is about: its file, or how many it has.
+export function jobName(locale: Locale, { kind, items, total }: BatchJobStatus): string {
+  if (kind === "cut") {
+    const source = items[0]?.source_path.split(/[\\/]/).pop() ?? "";
+    return format(locale, "jobs.cut", { name: source });
+  }
+  if (total === 1) return items[0]?.file_name ?? "";
+  return format(locale, "jobs.files", { count: total });
+}
+
+/// Skipping is only a problem when it was not by choice: another job had the
+/// file.
+export function isProblem({ state, error }: BatchItemStatus): boolean {
+  return state === "failed" || error === "jobs.fileInUse";
+}
+
+/// How a job that is over went, in a few words.
+export function jobOutcome(locale: Locale, job: BatchJobStatus): string {
+  const problems = job.items.filter(isProblem).length;
+  if (problems > 0 && job.total === 1) return t(locale, "batch.run.stateFailed");
+  if (problems > 0) return format(locale, "jobs.someFailed", { count: problems, total: job.total });
+  if (job.cancelled) return t(locale, "batch.run.stateCancelled");
+  if (job.done === 0) return t(locale, "batch.run.stateSkipped");
+  const saved = job.kind === "cut" ? 0 : savingsPercent(job.bytes_before, job.bytes_after);
+  return saved > 0
+    ? format(locale, "jobs.doneSmaller", { percent: saved })
+    : t(locale, "batch.run.stateDone");
+}
+
+/// Why a file could not be done, and what to do. What FFmpeg says is not for
+/// the user: it goes in the tooltip and in the copied details.
+export function problemOf(locale: Locale, { error }: BatchItemStatus): string {
+  const known = error ? translate(locale, error) : "";
+  return known && known !== error ? known : t(locale, "batch.run.unknownProblem");
 }
 
 /// `45 s`, `2:05 min` or `1:02 h`.

@@ -140,7 +140,7 @@
   }
 
   kbd {
-    color: var(--muted);
+    color: var(--accent);
     font: inherit;
     font-size: 0.75rem;
   }

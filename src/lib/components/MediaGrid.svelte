@@ -254,16 +254,6 @@
     const index = indexOf(event.target);
     if (index !== null && !disabled) onOpen?.(browser.shown[index]);
   }
-
-  const describe = (item: MediaItem) =>
-    [
-      item.file_name,
-      item.kind === "live_photo" ? t(locale, "livePhoto") : null,
-      item.is_video ? t(locale, "grid.video") : null,
-      browser.isProcessed(item) ? t(locale, "grid.processedMark") : null,
-    ]
-      .filter(Boolean)
-      .join(", ");
 </script>
 
 <!-- Scrolling does not bubble, but it can be captured from any ancestor. -->
@@ -318,11 +308,13 @@
             id="{uid}-{start + position}"
             data-index={start + position}
             aria-selected={selected}
-            aria-label={describe(item)}
             aria-setsize={layout.count}
             aria-posinset={start + position + 1}
             title={item.paths[0]}
           >
+            <!-- First what it is called: this is how it is read out. -->
+            <span class="name">{item.file_name}</span>
+            <span class="size">{formatSize(item.size_bytes)}</span>
             <span class="picture">
               <MediaThumbnail {locale} {item} {demoMode} />
               <span class="tick" aria-hidden="true">{selected ? "✓" : ""}</span>
@@ -337,8 +329,6 @@
                 <span class="badge done">{t(locale, "grid.processedMark")}</span>
               {/if}
             </span>
-            <span class="name">{item.file_name}</span>
-            <span class="size">{formatSize(item.size_bytes)}</span>
           </div>
         {/each}
       </div>
@@ -357,6 +347,8 @@
 <style>
   .media-grid {
     position: relative;
+    /* Its height is that of every file: the panel scrolls, it does not shrink. */
+    flex: none;
     /* Everything inside is placed without changing the height of the panel. */
     overflow: clip;
     overflow-clip-margin: 6px;
@@ -407,6 +399,7 @@
 
   .picture {
     position: relative;
+    order: -1;
     flex: 1 1 0;
     min-height: 0;
     overflow: hidden;
@@ -423,8 +416,14 @@
   }
 
   .media-grid:focus-visible .cursor .picture {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--focus);
     outline-offset: 3px;
+  }
+
+  /* The ring is on a file. Until there is one, or while it is out of sight, on
+     the first thing there is to see. */
+  .media-grid:focus-visible:not([aria-activedescendant]) {
+    box-shadow: inset 0 2px 0 var(--focus);
   }
 
   .processed:not(.selected) .picture :global(img) {

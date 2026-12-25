@@ -575,6 +575,30 @@ fn a_clip_that_fails_stops_no_other_and_can_be_tried_again_alone() {
     assert_eq!(names(&album), ["a.mp4", "b.mp4", "c.mp4", "match.mp4"]);
 }
 
+/// The window asks for them again with the settings they had, also after a
+/// restart.
+#[test]
+fn the_files_that_failed_can_be_converted_again_as_they_were() {
+    let dir = tempfile::tempdir().unwrap();
+    let (album, files) = album(dir.path(), &["a.mp4", "b.mp4"]);
+    let data = dir.path().join("data");
+    let before = Bench::open(&data, &album);
+    let job = before.convert(&[&files[0]], subfolder());
+    before.wait_for_start();
+
+    // `before` stays as it was, as if it had been killed.
+    let bench = Bench::open(&data, &album);
+    bench.wait_for_start();
+    bench.ok("cancel_batch_job", json!({ "jobId": job }));
+    let over = bench.wait_for_end(&job);
+    assert_eq!(over["items"][0]["state"], "cancelled");
+    let again = json!({ "paths": [files[0]], "settings": over["settings"] });
+    let again = id_of(&bench.ok("start_batch_job", again));
+    bench.wait_for_start();
+    bench.finish(&again);
+    assert_eq!(names(&album.join("_optimized")), ["a.mp4"]);
+}
+
 /// Jobs saved before clips could be joined in any order do not say so.
 #[test]
 fn an_interrupted_cut_from_before_the_clips_goes_on() {

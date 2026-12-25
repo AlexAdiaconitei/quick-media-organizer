@@ -1,28 +1,16 @@
 <script lang="ts">
   import WelcomeScreen from "../components/WelcomeScreen.svelte";
+  import EmptyState from "../components/EmptyState.svelte";
   import WorkspaceMenu from "../components/home/WorkspaceMenu.svelte";
   import WorkspaceRow from "../components/home/WorkspaceRow.svelte";
   import { format, t } from "../i18n";
   import { getApp } from "../state/app.svelte";
 
   const app = getApp();
-  const { home, jobs, preferences, workspace } = app;
+  const { home, preferences, workspace } = app;
 
   const locale = $derived(preferences.locale);
   const menuFolder = $derived(home.find(home.menu?.id));
-  const jobText = $derived.by(() => {
-    const job = home.job();
-    if (!job) return "";
-    const name = home.find(job.workspace_id)?.name ?? "";
-    let key = "home.jobPending";
-    if (job.waiting_for) key = "home.jobWaiting";
-    else if (job.running) key = "home.jobRunning";
-    return format(locale, name ? `${key}In` : key, {
-      name,
-      done: job.done + job.failed + job.skipped,
-      total: job.total,
-    });
-  });
 </script>
 
 {#if preferences.showWelcome}
@@ -30,46 +18,29 @@
 {:else}
   <main class="home" class:dropping={home.dropping}>
     <div class="content">
-      {#if jobText}
-        <div class="job" role="status">
-          <span>{jobText}</span>
-          <button type="button" class="ghost-btn" onclick={jobs.openPanel}>
-            {t(locale, "home.jobView")}
-          </button>
-        </div>
-      {/if}
-
       {#if home.problem && home.items.length === 0}
-        <div class="empty" role="alert">
-          <h1>{t(locale, "home.title")}</h1>
-          <p>{t(locale, home.problem)}</p>
-          <div class="empty-actions">
-            <button type="button" class="primary-btn" onclick={() => void home.refresh()}>
-              {t(locale, "home.retry")}
-            </button>
-          </div>
-        </div>
+        <EmptyState role="alert" title={t(locale, "home.title")} text={t(locale, home.problem)}>
+          <button type="button" class="primary-btn" onclick={() => void home.refresh()}>
+            {t(locale, "home.retry")}
+          </button>
+        </EmptyState>
       {:else if home.items.length === 0}
-        <div class="empty">
-          <h1>{t(locale, "home.emptyTitle")}</h1>
-          <p>{t(locale, "home.emptyText")}</p>
-          <div class="empty-actions">
-            <button type="button" class="primary-btn" onclick={workspace.openDialog}>
-              {t(locale, "openFolder")}
-            </button>
-            <button type="button" class="ghost-btn" onclick={home.addFolder}>
-              {t(locale, "home.add")}
-            </button>
-            <button
-              type="button"
-              class="ghost-btn"
-              title={t(locale, "home.editVideoHint")}
-              onclick={app.pickVideo}
-            >
-              {t(locale, "home.editVideo")}
-            </button>
-          </div>
-        </div>
+        <EmptyState title={t(locale, "home.emptyTitle")} text={t(locale, "home.emptyText")}>
+          <button type="button" class="primary-btn" onclick={workspace.openDialog}>
+            {t(locale, "openFolder")}
+          </button>
+          <button type="button" class="ghost-btn" onclick={home.addFolder}>
+            {t(locale, "home.add")}
+          </button>
+          <button
+            type="button"
+            class="ghost-btn"
+            title={t(locale, "home.editVideoHint")}
+            onclick={app.pickVideo}
+          >
+            {t(locale, "home.editVideo")}
+          </button>
+        </EmptyState>
       {:else}
         <div class="heading">
           <h1>{t(locale, "home.title")}</h1>
@@ -227,7 +198,6 @@
     font: inherit;
   }
 
-  .job,
   .opening {
     flex: none;
     display: flex;
@@ -242,29 +212,9 @@
     font-size: 0.88rem;
   }
 
-  .job .ghost-btn,
   .opening .ghost-btn {
     padding: 0.4rem 0.9rem;
     font-size: 0.82rem;
-  }
-
-  .empty {
-    margin: auto;
-    padding-bottom: 4rem;
-    max-width: 30rem;
-    text-align: center;
-  }
-
-  .empty p {
-    margin: 0.75rem 0 1.5rem;
-    color: var(--muted);
-    line-height: 1.55;
-  }
-
-  .empty-actions {
-    display: flex;
-    justify-content: center;
-    gap: 0.75rem;
   }
 
   .drop-hint {

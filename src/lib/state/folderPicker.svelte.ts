@@ -50,7 +50,7 @@ export class FolderPickerState {
   confirm = async () => {
     const folder = (this.query || this.selection || "").trim();
     if (!folder) {
-      this.#notices.show(t(this.#preferences.locale, "chooseFolder"), true, 5000);
+      this.#notices.warn(t(this.#preferences.locale, "chooseFolder"));
       return;
     }
     const { choosing } = this;

@@ -5,7 +5,7 @@
   import { getApp } from "../state/app.svelte";
 
   const app = getApp();
-  const { jobs, notices, preferences, workspace } = app;
+  const { notices, preferences, workspace } = app;
 
   const locale = $derived(preferences.locale);
 </script>
@@ -31,7 +31,7 @@
         <button class="ghost-btn" onclick={workspace.openDialog}>
           {t(locale, "openFolder")}
         </button>
-        <button class="ghost-btn" onclick={jobs.openPanel}>
+        <button class="ghost-btn" onclick={app.openBatch}>
           {t(locale, "batch.open")}
         </button>
       </div>

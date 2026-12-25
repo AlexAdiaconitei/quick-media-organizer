@@ -172,7 +172,12 @@ fn commands_that_touch_disk_or_spawn_processes_leave_the_main_thread() {
         ("set_locale", json!({ "locale": "es" })),
         (
             "set_ui_preferences",
-            json!({ "layoutMode": "sidebar", "showMetadata": true, "videoWithSound": false }),
+            json!({
+                "layoutMode": "sidebar",
+                "showMetadata": true,
+                "videoWithSound": false,
+                "showShortcuts": false,
+            }),
         ),
         ("get_state", json!({})),
         ("list_queue_items", json!({})),
