@@ -432,6 +432,8 @@ Aceptación:
 - [x] Arrastrar en un vídeo de 2 h con 50 segmentos no baja de 50 fps.
 
 #### V4. Editor: quitar partes (L)
+**Estado: integrada en `8db63b6`.** 430 pruebas de Rust, 315 de frontend, 12 de la línea de tiempo y 58 e2e, tres de ellas con sustitutos de PowerShell (ver V6). Con un vídeo sintético de 2 h, quitar tres partes (automatizado) tarda 0,16 s y exportar 863 MB, 5,0 s (4,4–6,5 s). «Ver resultado» enseña lo quitado 59 ms como mucho. La entrada desde la cuadrícula la pone O2. Se corrigió en la revisión que el diálogo indicaba una carpeta equivocada para la copia del original, también en el lote. Si el disco no deja mover el original a la carpeta del álbum, la copia se queda junto al vídeo y el diálogo no puede saberlo antes. Sin verificar: HEVC sin extensión y fps variable dentro del editor, los diálogos nativos de elegir archivo, vídeos de cámara reales y macOS.
+
 Depende de: S1, V1, V2, V3. Resuelve: D3, D4.
 
 - Vista de editor a pantalla completa, desde el workspace (`E`), la cuadrícula o Inicio con
@@ -451,10 +453,10 @@ Depende de: S1, V1, V2, V3. Resuelve: D3, D4.
   en el editor".
 
 Aceptación:
-- [ ] E2E con el vídeo largo: quitar tres partes, exportar y comprobar duración, sincronía y
+- [x] E2E con el vídeo largo: quitar tres partes, exportar y comprobar duración, sincronía y
       hash intacto del original.
-- [ ] Cerrar la app a mitad de edición y recuperarla.
-- [ ] "Ver resultado" no enseña ningún fragmento quitado más de 150 ms.
+- [x] Cerrar la app a mitad de edición y recuperarla.
+- [x] "Ver resultado" no enseña ningún fragmento quitado más de 150 ms.
 
 #### V5. Editor: varios clips (M)
 Depende de: V4.
