@@ -538,6 +538,8 @@ Aceptación:
 - [x] Filtrar u ordenar no cambia qué archivo recibe una acción. Hay un test.
 
 #### O3. Acciones en bloque y arrastre (L)
+**Estado: integrada en `8f87ca2`.** 508 pruebas de Rust, 430 de frontend, 12 de la línea de tiempo y 73 e2e, tres de ellas con sustitutos de PowerShell (ver V6); 5 se omiten: 4 solo hacen capturas y otra necesita un segundo disco. Una prueba cierra la app en cada cambio de disco de mover, borrar, renombrar en cadena, pasar a otro disco y deshacer, y otra vez durante la recuperación: todo queda como antes o como después. Medido por el worker: 1.500 archivos sin bloquear la ventana (fotograma más lento, 100 ms) y un vídeo grande de `C:` a `D:`, que se cancela en 0,2–1,9 s. Sin revisor independiente (decisión 63). Sin verificar: macOS, Linux, FAT, disco lleno y falta de permisos reales, y lector de pantalla.
+
 Depende de: O2. Resuelve: D3.
 
 - Panel de carpetas con árbol, favoritas y recientes. Se arrastra la selección a una carpeta.
@@ -548,9 +550,9 @@ Depende de: O2. Resuelve: D3.
 - Teclas `1` a `9` para mover a las carpetas favoritas cuando no se escribe.
 
 Aceptación:
-- [ ] Test: mover 200 archivos y deshacer deja nombres, rutas y fechas idénticos.
-- [ ] Test: un fallo en el archivo 50 deja todo como estaba.
-- [ ] Prueba de arrastre con Playwright y alternativa completa por teclado.
+- [x] Test: mover 200 archivos y deshacer deja nombres, rutas y fechas idénticos.
+- [x] Test: un fallo en el archivo 50 deja todo como estaba.
+- [x] Prueba de arrastre con Playwright y alternativa completa por teclado.
 
 #### O4. Flujo de teclado al revisar (S)
 **Estado: integrada en `4e101b1`.** Ayuda, barra y `keyboard.mdx` salen de `keyboard/reference.ts`, con un
