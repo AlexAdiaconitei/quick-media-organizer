@@ -1,15 +1,16 @@
 use crate::batch::{BatchJobStatus, BatchReplacement};
 use crate::cut::{CutReport, CutWarning, Fingerprint};
+use crate::details::{AlbumDetails, KnownDetails, Reading};
 use crate::fs_util::execute_moves;
 use crate::media::{
-    build_media_item_from_paths, count_root_subfolder_media, enrich_item_metadata, list_subfolders,
-    prepare_sorted_items, refresh_item_size, scan_folder, sort_items,
+    build_media_item_from_paths, read_album, refresh_item_size, sort_items, Album, Scope,
 };
 use crate::models::{
     ActionResult, AppSettings, FrontendState, LayoutMode, MediaItem, PathPair, RenameMode,
     SessionData, SessionStats, SortMode, UndoAction, UndoStatKind,
 };
 use crate::path_util::{resolve_dest_dir, validate_rel_folder};
+use crate::queue_order::{QueueOrder, ResumedAt};
 use crate::rename::{
     extensions_for_paths, resolve_group_names, resolve_group_original_names,
     resolve_group_trash_names, sanitize_with_feedback,
@@ -24,6 +25,7 @@ use crate::workspaces::Request;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 const MAX_UNDO: usize = 100;
 
@@ -58,17 +60,32 @@ pub struct AppState {
     transient_subfolder_media: Option<usize>,
     cached_subfolders: Vec<String>,
     subfolders_dirty: bool,
+    pub(crate) details: Arc<AlbumDetails>,
+    /// Of every file seen since the album was opened, in the queue or not.
+    known: KnownDetails,
+    /// While it lasts, the queue is sorted without knowing every date.
+    reading: Option<Reading>,
+    queue_order: QueueOrder,
 }
 
 impl AppState {
+    #[cfg(test)]
     pub fn new(app_data_dir: PathBuf) -> Self {
+        Self::with_details(app_data_dir, AlbumDetails::default())
+    }
+
+    pub fn with_details(app_data_dir: PathBuf, details: AlbumDetails) -> Self {
         let storage = Arc::new(Storage::new(app_data_dir));
         let app_settings = storage.load_settings();
         storage.prepare_registry(app_settings.last_folder_path.as_deref());
-        Self::closed(storage, app_settings)
+        Self::closed(storage, app_settings, Arc::new(details))
     }
 
-    fn closed(storage: Arc<Storage>, app_settings: AppSettings) -> Self {
+    fn closed(
+        storage: Arc<Storage>,
+        app_settings: AppSettings,
+        details: Arc<AlbumDetails>,
+    ) -> Self {
         Self {
             storage,
             workspace_id: None,
@@ -96,18 +113,28 @@ impl AppState {
             transient_subfolder_media: None,
             cached_subfolders: Vec::new(),
             subfolders_dirty: true,
+            details,
+            known: KnownDetails::default(),
+            reading: None,
+            queue_order: QueueOrder::default(),
         }
     }
 
     /// Builds the state of a workspace without touching the one that is open.
     /// `session` already has its paths under `folder`.
+    ///
+    /// The tree is walked once. The dates of files never opened before are
+    /// waited for no longer than `patience`; after that the queue is
+    /// provisional until [`Self::settle_queue`].
     pub(crate) fn restore(
         id: WorkspaceId,
         folder: &Folder,
         session: Option<SessionData>,
         storage: Arc<Storage>,
+        details: Arc<AlbumDetails>,
+        patience: Duration,
     ) -> Result<Self, String> {
-        let mut state = Self::closed(storage, AppSettings::default());
+        let mut state = Self::closed(storage, AppSettings::default(), details);
         state.workspace_id = Some(id);
         state.folder_identity = folder.identity.clone();
         let folder = folder.path.as_path();
@@ -115,6 +142,7 @@ impl AppState {
 
         let mut saved_paths: Vec<String> = Vec::new();
         let mut saved_index = 0;
+        let mut has_old_order = false;
         if let Some(session) = session {
             state.sort_mode = session.sort_mode;
             state.scan_recursive = session.scan_recursive;
@@ -131,14 +159,39 @@ impl AppState {
             state.processed_paths = session.processed_paths.into_iter().collect();
             saved_index = session.current_index;
             saved_paths = session.current_item_paths;
+            has_old_order = session.queue_order.is_none();
+            state.queue_order = session.queue_order.unwrap_or_default();
         }
 
-        let mut items = scan_album(folder, state.scan_recursive)?;
-        if items.is_empty() && !state.scan_recursive {
-            items = scan_album(folder, true)?;
-            state.scan_recursive = !items.is_empty();
+        let album = scan_album(
+            folder,
+            if state.scan_recursive {
+                Scope::WithSubfolders
+            } else {
+                Scope::RootIfAny
+            },
+        )?;
+        state.scan_recursive = album.recursive;
+        state.transient_subfolder_media =
+            (album.subfolder_media > 0).then_some(album.subfolder_media);
+        state.known = state.details.load(folder);
+        state.take_album(album);
+        if state.is_provisional() {
+            state.wait_for_details(patience);
         }
-        prepare_sorted_items(&mut items, state.sort_mode);
+
+        let mut items = std::mem::take(&mut state.items);
+        let resumed = state.find_item_index_by_paths(&saved_paths, &items);
+        if let Some(index) = resumed.filter(|_| has_old_order) {
+            state.queue_order = QueueOrder {
+                resumed_at: Some(ResumedAt::new(&items[index], true)),
+                seen: vec![items[index].id.clone()],
+            };
+        }
+        state.queue_order.arrange(&mut items, state.sort_mode);
+        if !state.is_provisional() {
+            state.queue_order.forget_if_plain(&items, state.sort_mode);
+        }
 
         if saved_paths.is_empty() {
             state.current_index = saved_index.min(items.len().saturating_sub(1));
@@ -163,15 +216,11 @@ impl AppState {
             state.current_index = next.unwrap_or(state.current_index);
         }
         state.session_complete = state.pending_items() == 0;
+        state.start_provisional(resumed.is_some());
 
-        if !state.scan_recursive {
-            let subfolder_media = count_root_subfolder_media(folder);
-            state.transient_subfolder_media = (subfolder_media > 0).then_some(subfolder_media);
-        }
         if state.current_index > 0 && !state.transient_session_reset && !state.session_complete {
             state.transient_resume_from = Some(state.current_index + 1);
         }
-        state.refresh_subfolders_cache();
         Ok(state)
     }
 
@@ -188,7 +237,89 @@ impl AppState {
         self.replace_with(Self::closed(
             Arc::clone(&self.storage),
             AppSettings::default(),
+            Arc::clone(&self.details),
         ));
+    }
+
+    /// Puts in the queue what a walk found, not sorted yet, and starts reading
+    /// what is not known of it. A reading still going on is replaced.
+    fn take_album(&mut self, album: Album) {
+        if let Some(found) = self.reading.take().and_then(|reading| reading.finished()) {
+            self.known.add(found);
+        }
+        self.items = album.items;
+        self.cached_subfolders = album.subfolders;
+        self.subfolders_dirty = false;
+        let is_everything = self.known.apply_to(&mut self.items);
+        self.reading = self
+            .folder_path
+            .as_ref()
+            .filter(|_| !is_everything)
+            .map(|folder| {
+                self.details
+                    .read(folder, self.items.clone(), self.known.clone())
+            });
+    }
+
+    fn wait_for_details(&mut self, patience: Duration) {
+        let Some(reading) = &self.reading else {
+            return;
+        };
+        let (found, is_everything) = reading.wait(patience);
+        if is_everything {
+            self.reading = None;
+        }
+        self.known.add(found);
+        self.known.apply_to(&mut self.items);
+    }
+
+    /// Whether the files may still change places.
+    fn is_provisional(&self) -> bool {
+        self.reading.is_some() && self.sort_mode == SortMode::ExifDate
+    }
+
+    fn start_provisional(&mut self, resumed: bool) {
+        if self.is_provisional() {
+            let current = self.items.get(self.current_index);
+            self.queue_order.start_provisional(current, resumed);
+        }
+    }
+
+    /// Sorts the queue again if its dates have arrived. The file on screen
+    /// stays, and nothing that was not seen ends up behind it.
+    pub fn settle_queue(&mut self) {
+        let Some(found) = self.reading.as_ref().and_then(Reading::finished) else {
+            return;
+        };
+        let was_provisional = self.is_provisional();
+        self.reading = None;
+        self.known.add(found);
+        self.known.apply_to(&mut self.items);
+        if !was_provisional {
+            return;
+        }
+
+        let current = self.current_item().map(|item| item.id.clone());
+        self.queue_order
+            .learn_date(|path| self.known.captured_at(path));
+        if let Some(current) = &current {
+            self.queue_order.see(current);
+        }
+        self.queue_order.settle(&mut self.items, self.sort_mode);
+        self.current_index = current
+            .and_then(|id| self.items.iter().position(|item| item.id == id))
+            .unwrap_or(0);
+        // The end of the provisional queue was not the end of the review.
+        if self.session_complete {
+            let next = self.current_index + 1;
+            if let Some(index) =
+                (next..self.items.len()).find(|&index| !self.is_item_processed(&self.items[index]))
+            {
+                self.current_index = index;
+                self.session_complete = false;
+            }
+        }
+        self.save_soon();
     }
 
     /// Kept for 0.2.0, in case the user goes back to it. The folder is open by
@@ -210,13 +341,14 @@ impl AppState {
             .count()
     }
 
-    // Takes `&mut self` on purpose: rendering the state is also when the
-    // current item's EXIF is read and cached, so the name keeps the `to_`
-    // shape the callers expect.
+    // Takes `&mut self` on purpose: this is what gets on screen, so it is also
+    // where that is noted. The name keeps the `to_` shape the callers expect.
     #[allow(clippy::wrong_self_convention)]
     pub fn to_frontend_state(&mut self) -> FrontendState {
-        if let Some(item) = self.items.get_mut(self.current_index) {
-            enrich_item_metadata(item);
+        if self.is_provisional() {
+            if let Some(item) = self.items.get(self.current_index) {
+                self.queue_order.see(&item.id);
+            }
         }
 
         let folder_path = self
@@ -298,14 +430,16 @@ impl AppState {
 
     pub fn restart_queue(&mut self) -> Result<(), String> {
         let folder = self.folder_path.clone().ok_or("No folder open")?;
-        self.items = scan_album(&folder, self.scan_recursive)?;
-        prepare_sorted_items(&mut self.items, self.sort_mode);
+        let album = scan_album(&folder, self.scope())?;
+        self.take_album(album);
+        self.queue_order = QueueOrder::default();
+        sort_items(&mut self.items, self.sort_mode);
         self.current_index = 0;
+        self.start_provisional(false);
         self.session_complete = false;
         self.stats = SessionStats::default();
         self.counter_map.clear();
         self.processed_paths.clear();
-        self.subfolders_dirty = true;
         self.save();
         Ok(())
     }
@@ -814,11 +948,11 @@ impl AppState {
             return;
         };
         let previous_index = self.current_index;
-        let Ok(mut items) = scan_album(&folder, self.scan_recursive) else {
+        let Ok(album) = scan_album(&folder, self.scope()) else {
             return;
         };
-        prepare_sorted_items(&mut items, self.sort_mode);
-        self.items = items;
+        self.take_album(album);
+        self.queue_order.arrange(&mut self.items, self.sort_mode);
 
         if let Some(idx) = self.find_item_index_by_paths(focus_paths, &self.items) {
             self.current_index = idx;
@@ -828,7 +962,15 @@ impl AppState {
             self.current_index = previous_index.min(self.items.len() - 1);
         }
         self.session_complete = self.items.is_empty();
-        self.mark_subfolders_dirty();
+        self.start_provisional(true);
+    }
+
+    fn scope(&self) -> Scope {
+        if self.scan_recursive {
+            Scope::WithSubfolders
+        } else {
+            Scope::Root
+        }
     }
 
     pub fn batch_presets(&self) -> Vec<crate::batch::BatchPreset> {
@@ -923,7 +1065,14 @@ impl AppState {
 
         // First, because it can fail and nothing may have changed then.
         let rescanned = match &self.folder_path {
-            Some(folder) if recursive_changed => Some(scan_album(folder, scan_recursive)?),
+            Some(folder) if recursive_changed => {
+                let scope = if scan_recursive {
+                    Scope::WithSubfolders
+                } else {
+                    Scope::Root
+                };
+                Some(scan_album(folder, scope)?)
+            }
             _ => None,
         };
         self.sort_mode = sort_mode;
@@ -931,15 +1080,14 @@ impl AppState {
         self.rename_mode = rename_mode;
 
         if self.folder_path.is_some() {
-            if let Some(items) = rescanned {
-                self.items = items;
-                prepare_sorted_items(&mut self.items, self.sort_mode);
-                self.subfolders_dirty = true;
-            } else if sort_changed {
-                if self.sort_mode == SortMode::ExifDate {
-                    crate::media::enrich_exif_dates_for_sort(&mut self.items);
-                }
-                sort_items(&mut self.items, self.sort_mode);
+            if sort_changed {
+                self.queue_order = QueueOrder::default();
+            }
+            if let Some(album) = rescanned {
+                self.take_album(album);
+            }
+            if sort_changed || recursive_changed {
+                self.queue_order.arrange(&mut self.items, self.sort_mode);
             }
 
             if !current_paths.is_empty() {
@@ -948,6 +1096,9 @@ impl AppState {
                     .unwrap_or_else(|| self.current_index.min(self.items.len().saturating_sub(1)));
             } else {
                 self.current_index = self.current_index.min(self.items.len().saturating_sub(1));
+            }
+            if sort_changed || recursive_changed {
+                self.start_provisional(true);
             }
         }
         self.save();
@@ -1040,6 +1191,11 @@ impl AppState {
             .ok_or("Renamed item missing from queue")?;
         let primary = PathBuf::from(&new_paths[0]);
 
+        self.known.rename(&item.id, &new_paths[0]);
+        self.queue_order.rename(&item.id, &new_paths[0]);
+        if let Some(reading) = &mut self.reading {
+            reading.rename(&item.id, &new_paths[0]);
+        }
         item.paths = new_paths.to_vec();
         item.id = new_paths[0].clone();
         item.file_name = primary
@@ -1058,9 +1214,16 @@ impl AppState {
         Ok(item.id.clone())
     }
 
-    fn insert_item_sorted(&mut self, item: MediaItem) {
-        self.items.push(item);
-        sort_items(&mut self.items, self.sort_mode);
+    fn insert_item_sorted(&mut self, mut item: MediaItem) {
+        self.known.apply_to(std::slice::from_mut(&mut item));
+        if self.is_provisional() {
+            // It is about to be on screen, and finds its place with the rest.
+            let index = self.current_index.min(self.items.len());
+            self.items.insert(index, item);
+        } else {
+            self.items.push(item);
+            self.queue_order.arrange(&mut self.items, self.sort_mode);
+        }
     }
 
     fn apply_undo_to_queue(
@@ -1121,7 +1284,8 @@ impl AppState {
         self.cached_subfolders = self
             .folder_path
             .as_ref()
-            .map(|path| list_subfolders(path))
+            .and_then(|path| read_album(path, Scope::Root).ok())
+            .map(|album| album.subfolders)
             .unwrap_or_default();
         self.subfolders_dirty = false;
     }
@@ -1179,6 +1343,10 @@ impl AppState {
         let folder = self.folder_path.as_ref()?;
         let mut processed_paths: Vec<String> = self.processed_paths.iter().cloned().collect();
         processed_paths.sort_unstable();
+        let mut queue_order = self.queue_order.clone();
+        if let Some(item) = self.current_item().filter(|_| self.is_provisional()) {
+            queue_order.see(&item.id);
+        }
         let session = SessionData {
             schema_version: SCHEMA_VERSION,
             saved_at: None,
@@ -1198,6 +1366,7 @@ impl AppState {
             undo_stack: self.undo_stack.clone(),
             stats: self.stats.clone(),
             processed_paths,
+            queue_order: Some(queue_order),
         };
         let summary = WorkspaceSummary {
             total: self.items.len(),
@@ -1351,11 +1520,11 @@ fn has_conversion(stack: &[UndoAction], replacements: &[BatchReplacement]) -> bo
 }
 
 /// An album whose disk went away looks empty, and must not be taken for one.
-fn scan_album(folder: &Path, recursive: bool) -> Result<Vec<MediaItem>, String> {
-    scan_folder(folder, recursive)
-        .and_then(|items| {
+fn scan_album(folder: &Path, scope: Scope) -> Result<Album, String> {
+    read_album(folder, scope)
+        .and_then(|album| {
             std::fs::read_dir(folder)
-                .map(|_| items)
+                .map(|_| album)
                 .map_err(|error| error.to_string())
         })
         .map_err(|error| {

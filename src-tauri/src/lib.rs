@@ -12,6 +12,7 @@ mod commands;
 mod cut;
 #[cfg(test)]
 mod data_loss_tests;
+mod details;
 mod error_log;
 mod fs_util;
 mod instance;
@@ -20,11 +21,15 @@ mod ipc_tests;
 mod media;
 mod metadata;
 mod models;
+#[cfg(test)]
+mod opening_tests;
 mod path_util;
+mod queue_order;
 mod rename;
 mod shutdown;
 mod state;
 mod storage;
+mod thumbnails;
 mod trim;
 mod undo;
 mod video;
@@ -37,16 +42,20 @@ use batch::desktop::JobGate;
 use batch::{BatchRunner, SharedBatchState};
 use capabilities::{CapabilityStore, InstalledFfmpeg};
 use commands::StateQueue;
+use details::AlbumDetails;
 use error_log::{ErrorLog, SharedErrorLog};
 use shutdown::Closing;
 use state::{AppState, SharedState};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use storage::Storage;
 use tauri::{AppHandle, Emitter, Manager, RunEvent, Runtime, WindowEvent};
+use thumbnails::{FullSizePhotos, Thumbnails};
 
 /// Carries a `storage::Notice` to the window.
 const STORAGE_NOTICE_EVENT: &str = "storage-notice";
+/// The dates of the open album are known: `settle_queue` puts them to use.
+const QUEUE_DATES_EVENT: &str = "queue-dates-ready";
 
 /// Every command the window can call. A macro so the tests drive the same list
 /// on the mock runtime.
@@ -65,6 +74,7 @@ macro_rules! command_handler {
             $crate::commands::workspace::relocate_workspace,
             $crate::commands::workspace::close_workspace,
             $crate::commands::workspace::get_state,
+            $crate::commands::workspace::settle_queue,
             $crate::commands::workspace::dismiss_session_complete,
             $crate::commands::workspace::restart_queue,
             $crate::commands::workspace::set_options,
@@ -84,6 +94,10 @@ macro_rules! command_handler {
             $crate::commands::video::probe_video_duration,
             $crate::commands::video::probe_media,
             $crate::commands::video::keyframe_before,
+            // Thumbnails
+            $crate::commands::thumbnails::request_thumbnails,
+            $crate::commands::thumbnails::resolve_photo_preview,
+            $crate::commands::thumbnails::get_media_details,
             // Batch
             $crate::commands::batch::describe_media_paths,
             $crate::commands::batch::pick_media_files,
@@ -127,7 +141,11 @@ fn manage_state<R: Runtime>(
 ) {
     let error_log = ErrorLog::new(&app_data_dir, app_paths::debug_log_dir());
     app.manage(SharedErrorLog::new(error_log));
-    let state = AppState::new(app_data_dir);
+    let window = app.clone();
+    let details = AlbumDetails::new(&cache_dir, move || {
+        let _ = window.emit(QUEUE_DATES_EVENT, ());
+    });
+    let state = AppState::with_details(app_data_dir, details);
     let window = app.clone();
     state.storage.notices.connect(move |notice| {
         commands::log_notice(&window, notice);
@@ -141,6 +159,14 @@ fn manage_state<R: Runtime>(
     app.manage(SharedBatchState::new(BatchRunner::new()));
     app.manage(JobGate::default());
     app.manage(capabilities);
+}
+
+fn manage_thumbnails<R: Runtime>(app: &AppHandle<R>, cache_dir: &Path) {
+    let window = app.clone();
+    app.manage(Thumbnails::new(cache_dir, move |result| {
+        let _ = window.emit(thumbnails::READY_EVENT, result);
+    }));
+    app.manage(FullSizePhotos::new(cache_dir));
 }
 
 #[cfg(desktop)]
@@ -191,6 +217,7 @@ pub fn run() {
             let cache_dir = app_paths::cache_dir(app)?;
             let old_previews = app_data_dir.clone();
             std::thread::spawn(move || app_paths::delete_old_previews(&old_previews));
+            manage_thumbnails(app.handle(), &cache_dir);
             manage_state(app.handle(), app_data_dir, cache_dir, capabilities);
             batch::desktop::resume_in_background(app.handle());
             Ok(())

@@ -18,7 +18,9 @@ use super::{
     BatchItemState, BatchItemStatus, BatchJobStatus, BatchProgressSummary, BatchSettings,
     HardwareAcceleration, ImageFormat, OutputMode, VideoBackend, VideoCodec,
 };
-use crate::video::{find_binary, no_window_command};
+use crate::metadata::fixtures;
+use crate::thumbnails::heif;
+use crate::video::{find_binary, no_window_command, EncodeRequest};
 
 struct SilentEvents;
 
@@ -399,6 +401,177 @@ fn ffmpeg_accepts_the_image_flags_and_resizes_the_long_edge() {
         assert_eq!(output.extension().unwrap(), expected_ext);
         assert_eq!(dimensions(&output), (800, 450));
     }
+}
+
+/// Whatever way the camera was held, the converted photo is seen upright, and
+/// its EXIF describes the converted photo and not the original.
+#[test]
+fn converted_photos_are_upright_for_every_orientation() {
+    if !ffmpeg_available() {
+        eprintln!("skipping: ffmpeg not installed");
+        return;
+    }
+
+    for source_ext in ["jpg", "png", "webp"] {
+        let dir = tempfile::tempdir().unwrap();
+        let sources: Vec<(PathBuf, Vec<u8>)> = (1..=8)
+            .map(|orientation| {
+                let path = dir.path().join(format!("{orientation}.{source_ext}"));
+                fixtures::write_photo(&path, orientation, orientation);
+                let content = fs::read(&path).unwrap();
+                (path, content)
+            })
+            .collect();
+        for format in [ImageFormat::Jpeg, ImageFormat::Webp] {
+            for max_edge in [None, Some(200)] {
+                let mut settings = lenient(out_dir(dir.path()));
+                settings.image.format = format;
+                settings.image.quality = 95;
+                settings.image.max_edge = max_edge;
+                settings.image.keep_metadata = true;
+                settings.concurrency = 4;
+                let paths = sources
+                    .iter()
+                    .map(|(path, _)| path.to_string_lossy().to_string())
+                    .collect();
+
+                let job = run(paths, settings);
+
+                let size = if max_edge.is_some() {
+                    (200, 120)
+                } else {
+                    (400, 240)
+                };
+                for item in &job.items {
+                    let case = format!("{} to {format:?}, {max_edge:?}", item.file_name);
+                    assert_eq!(item.state, BatchItemState::Done, "{case}: {:?}", item.error);
+                    let output = PathBuf::from(item.output_path.clone().unwrap());
+                    fixtures::assert_upright(&output, &case);
+                    let exif = fixtures::read_exif(&output);
+                    assert_eq!(exif.pixel_size, Some(size), "{case}");
+                    assert_eq!(exif.make.as_deref(), Some("QMO"), "{case}");
+                    let sideways = !item.file_name.starts_with('1');
+                    assert_eq!(exif.has_thumbnail, !sideways, "{case}");
+                }
+            }
+        }
+        for (path, content) in &sources {
+            assert_eq!(&fs::read(path).unwrap(), content, "an original changed");
+        }
+    }
+}
+
+/// A TIFF is an EXIF block as large as its pixels, more than a JPEG can hold.
+#[test]
+fn a_tiff_converts_with_its_details_and_without_stopping_the_batch() {
+    if !ffmpeg_available() {
+        eprintln!("skipping: ffmpeg not installed");
+        return;
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("scan.tif");
+    fixtures::write_tiff(&source, 6);
+    for format in [ImageFormat::Jpeg, ImageFormat::Webp] {
+        let mut settings = lenient(out_dir(dir.path()));
+        settings.image.format = format;
+        settings.image.quality = 95;
+
+        let job = run(vec![source.to_string_lossy().to_string()], settings);
+
+        assert_eq!(job.done, 1, "{format:?}: {:?}", job.items[0].error);
+        let output = PathBuf::from(job.items[0].output_path.clone().unwrap());
+        fixtures::assert_upright(&output, "a TIFF");
+        assert_eq!(fixtures::read_exif(&output).make.as_deref(), Some("QMO"));
+        assert!(fs::metadata(&output).unwrap().len() < 64 * 1024);
+    }
+}
+
+/// Phones store a HEIC as tiles, which ffmpeg joins with a filter graph of its
+/// own, and refuses a simple `-vf` on top of it.
+#[test]
+fn a_tiled_heic_is_resized_whole_and_upright() {
+    if !ffmpeg_available() {
+        eprintln!("skipping: ffmpeg not installed");
+        return;
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    // Red above and blue below; a turn to the left leaves the red on the left.
+    // Phones write the turn twice, and only the one outside the EXIF counts.
+    let mut turned = heif::tiled_and_rotated(1);
+    let exif = turned.windows(4).position(|bytes| bytes == b"II*\0");
+    let entry = exif.expect("the EXIF of the fixture") + 10;
+    turned[entry..entry + 12].copy_from_slice(&[0x12, 1, 3, 0, 1, 0, 0, 0, 8, 0, 0, 0]);
+    let cases = [
+        ("straight", heif::TILED.to_vec(), (1000, 684)),
+        ("turned", turned, (684, 1000)),
+    ];
+    for (name, content, expected) in cases {
+        let source = dir.path().join(format!("{name}.heic"));
+        fs::write(&source, &content).unwrap();
+        for format in [ImageFormat::Jpeg, ImageFormat::Webp, ImageFormat::Avif] {
+            let mut settings = lenient(out_dir(dir.path()));
+            settings.image.format = format;
+            settings.image.max_edge = Some(1000);
+            settings.image.keep_metadata = true;
+
+            let job = run(vec![source.to_string_lossy().to_string()], settings);
+
+            assert_eq!(job.failed, 0, "{name}: {:?}", job.items[0].error);
+            let output = PathBuf::from(job.items[0].output_path.clone().unwrap());
+            assert_eq!(dimensions(&output), expected, "{name}");
+            if format == ImageFormat::Avif {
+                continue; // Nothing here decodes it.
+            }
+            let orientation = fixtures::read_exif(&output).orientation;
+            assert!(
+                matches!(orientation, None | Some(1)),
+                "{name}: {orientation:?}"
+            );
+            let pixels = image::open(&output).unwrap().into_rgb8();
+            let (width, height) = pixels.dimensions();
+            let last = if name == "straight" {
+                (width / 2, height - 20)
+            } else {
+                (width - 20, height / 2)
+            };
+            let first = pixels.get_pixel(20, 20);
+            let last = pixels.get_pixel(last.0, last.1);
+            assert!(first[0] > 180 && first[2] < 80, "{name}: {first:?}");
+            assert!(last[2] > 180 && last[0] < 80, "{name}: {last:?}");
+        }
+        assert_eq!(fs::read(&source).unwrap(), content, "the original changed");
+    }
+}
+
+/// What an ffmpeg that does not join tiles does: one of them, and success.
+#[test]
+fn a_single_tile_is_not_taken_for_the_photo() {
+    if !ffmpeg_available() {
+        eprintln!("skipping: ffmpeg not installed");
+        return;
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("photo.heic");
+    fs::write(&source, heif::TILED).unwrap();
+    let output = dir.path().join("photo.jpg");
+    let flags = ["-frames:v", "1", "-filter_complex", "crop=512:512:0:0"].map(String::from);
+
+    let result = FfmpegEncoder::locate().unwrap().encode(EncodeRequest {
+        input: &source,
+        output: &output,
+        input_flags: &[],
+        output_flags: &flags,
+        total_duration: None,
+        cancel: &AtomicBool::new(false),
+        on_progress: &|_| {},
+    });
+
+    assert_eq!(dimensions(&output), (512, 512));
+    let error = result.unwrap_err();
+    assert!(error.contains("512x512 of 2048x1400"), "{error}");
 }
 
 /// Optional bulk HEIC validation for release machines that provide a real

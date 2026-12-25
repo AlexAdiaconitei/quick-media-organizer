@@ -71,6 +71,8 @@ pub async fn get_bootstrap<R: Runtime>(app: AppHandle<R>) -> Result<Bootstrap, S
         for notice in &notices {
             log_notice(&log, notice);
         }
+        // The event was for a page that is gone, if this one was reloaded.
+        state.settle_queue();
         Ok(Bootstrap {
             settings: state.app_settings.clone(),
             state: state.to_frontend_state(),
@@ -182,6 +184,17 @@ pub async fn close_workspace<R: Runtime>(app: AppHandle<R>) -> Result<FrontendSt
 #[tauri::command]
 pub async fn get_state<R: Runtime>(app: AppHandle<R>) -> Result<FrontendState, String> {
     with_state(&app, "get_state", |state| Ok(state.to_frontend_state())).await
+}
+
+/// After `queue-dates-ready`. The current file is the same afterwards, in what
+/// can be another position.
+#[tauri::command]
+pub async fn settle_queue<R: Runtime>(app: AppHandle<R>) -> Result<FrontendState, String> {
+    with_state(&app, "settle_queue", |state| {
+        state.settle_queue();
+        Ok(state.to_frontend_state())
+    })
+    .await
 }
 
 #[tauri::command]

@@ -70,6 +70,7 @@ export class App {
     const { home, jobs, notices, preferences, workspace } = this;
     // Before asking: from then on notices only arrive as events.
     await listen<StorageNotice>("storage-notice", ({ payload }) => this.#showNotice(payload));
+    await listen("queue-dates-ready", () => void workspace.settleQueue());
     const bootstrap = await invokeLogged<Bootstrap>("get_bootstrap");
     preferences.apply(bootstrap.settings);
     workspace.data = bootstrap.state;

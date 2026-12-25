@@ -129,7 +129,7 @@ settings panel says so before you start.
 Yes. Videos preview in-app and can be trimmed losslessly. Live Photo pairs stay in sync.
 
 **HEIC on Windows?**  
-Organizing works. Preview may fall back to metadata on some setups.
+It works, preview included. Showing the photo needs FFmpeg, which the Standard installer includes.
 
 **What happens if the app closes during a batch?**
 

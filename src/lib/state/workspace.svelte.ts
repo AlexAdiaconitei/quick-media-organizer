@@ -231,6 +231,10 @@ export class Workspace {
     if (!this.data.session_complete) this.focusRename();
   }
 
+  /// The backend knows the dates that the order of the queue was waiting for.
+  /// The file on screen stays, and so does what is being typed.
+  settleQueue = () => this.#replaceState("settle_queue");
+
   trimStartHere = () => {
     this.panelTab = "rename";
     this.trimPanel?.setStartToPlayhead();
