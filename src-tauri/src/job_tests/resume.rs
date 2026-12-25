@@ -130,7 +130,13 @@ impl Killed {
     /// Puts the disk as it was then.
     fn go_back_to(&self, moment: usize) {
         for folder in ["album", "data"] {
-            fs::remove_dir_all(self.world().join(folder)).unwrap();
+            // The app of the previous moment may still be letting go of it.
+            let deadline = Instant::now() + TIMEOUT;
+            let folder = self.world().join(folder);
+            while let Err(error) = fs::remove_dir_all(&folder) {
+                assert!(Instant::now() < deadline, "{error}");
+                std::thread::sleep(Duration::from_millis(10));
+            }
         }
         let shot = self.dir.path().join("shots").join(moment.to_string());
         copy_tree(&shot, &self.world());
