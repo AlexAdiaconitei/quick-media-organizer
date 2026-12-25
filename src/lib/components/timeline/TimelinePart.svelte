@@ -39,6 +39,19 @@
   /// Room for the number alone, which finds it on the list.
   const MIN_NUMBER_PX = 36;
 
+  /// What is written on it, if there is room.
+  const text = $derived.by(() => {
+    if (width > MIN_LABEL_PX) return label ?? formatClock(segment.endMs - segment.startMs);
+    return lanes && width > MIN_NUMBER_PX ? String(number) : "";
+  });
+  const range = $derived(
+    format(locale, `${noun}Range`, {
+      number,
+      start: formatClock(segment.startMs),
+      end: formatClock(segment.endMs),
+    }),
+  );
+
   const selected = $derived(segment.id === editor.selected?.id);
 
   /// Runs before the timeline's own keys, where the arrows move the playhead.
@@ -99,19 +112,11 @@
     type="button"
     class="part-body"
     aria-pressed={selected}
-    aria-label={format(locale, `${noun}Range`, {
-      number,
-      start: formatClock(segment.startMs),
-      end: formatClock(segment.endMs),
-    })}
+    aria-label={[range, text].filter(Boolean).join(", ")}
     onfocus={() => onReveal(segment.startMs)}
     onclick={() => editor.select(segment.id)}
   >
-    {#if width > MIN_LABEL_PX}
-      <span>{label ?? formatClock(segment.endMs - segment.startMs)}</span>
-    {:else if lanes && width > MIN_NUMBER_PX}
-      <span>{number}</span>
-    {/if}
+    {#if text}<span>{text}</span>{/if}
   </button>
   {@render handle("start")}
   {@render handle("end")}

@@ -96,7 +96,7 @@
       <WorkspaceThumbnail {folder} />
       <span class="about">
         <span class="name">
-          <span class="name-text">{folder.name}</span>
+          <span class="name-text" title={folder.name}>{folder.name}</span>
           {#if folder.pinned}
             <svg viewBox="0 0 16 16" role="img" aria-label={t(locale, "home.pinned")}>
               <path d="M5 1.5h6l-.8 5 2.3 2.6H8.7L8 14.8 7.3 9.1H3.5l2.3-2.6z" />
@@ -190,6 +190,8 @@
     flex: 1;
     min-width: 0;
     display: grid;
+    /* Without this a long name would go over what is next to it. */
+    grid-template-columns: minmax(0, 1fr);
     gap: 0.2rem;
   }
 
@@ -258,7 +260,7 @@
   }
 
   .unavailable .status {
-    color: #ff8f8f;
+    color: var(--danger);
   }
 
   .bar {

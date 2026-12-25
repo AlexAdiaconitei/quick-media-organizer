@@ -32,8 +32,8 @@ export const grid = {
       someShown: "{shown} of {total} files",
       selected: "{count} selected · {size}",
       outOfSight: "({count} hidden by the filters)",
-      selectAll: "Select all",
-      selectNone: "Select none",
+      selectAll: "All",
+      selectNone: "None",
       edit: "Edit video",
       review: "Review",
       helpKeys:
@@ -73,8 +73,8 @@ export const grid = {
       someShown: "{shown} de {total} archivos",
       selected: "{count} seleccionados · {size}",
       outOfSight: "({count} ocultos por los filtros)",
-      selectAll: "Seleccionar todo",
-      selectNone: "No seleccionar nada",
+      selectAll: "Todos",
+      selectNone: "Ninguno",
       edit: "Editar vídeo",
       review: "Revisar",
       helpKeys:

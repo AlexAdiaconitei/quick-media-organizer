@@ -79,13 +79,17 @@
   appearance: none;
   cursor: pointer;
   pointer-events: none;
-  outline: none;
   border: none;
 }
 
-.trim-handle:focus,
+/* Both cover the whole bar: the ring goes on the mark itself. */
 .trim-handle:focus-visible {
   outline: none;
+}
+
+.trim-handle:focus-visible::-webkit-slider-thumb {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
 }
 
 .trim-handle::-webkit-slider-runnable-track {

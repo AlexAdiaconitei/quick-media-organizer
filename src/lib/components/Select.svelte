@@ -108,7 +108,7 @@
     bind:this={trigger}
     aria-haspopup="listbox"
     aria-expanded={open}
-    aria-label={ariaLabel || undefined}
+    aria-label={ariaLabel ? `${ariaLabel}: ${selectedLabel}` : undefined}
     {disabled}
     onclick={() => (open ? close() : openList())}
     onkeydown={handleKeydown}
