@@ -9,7 +9,8 @@ use std::sync::atomic::AtomicBool;
 /// Picture and sound further apart than this are noticeable.
 const MAX_OFFSET: f64 = 0.1;
 
-/// Less sound than this may leave nothing at all in the result.
+/// Less sound than this may leave nothing at all in the result. The picture
+/// always leaves some frame.
 const SLIVER: f64 = 0.25;
 
 /// What a file made from one or more pieces of `source` should look like.
@@ -24,8 +25,12 @@ pub struct Expected<'a> {
 /// When a track should be heard or seen in the result.
 struct Presence {
     start: f64,
+    /// Pieces that go by before that.
+    late_by: usize,
     /// `None` when the source does not say how long the track is.
     end: Option<f64>,
+    /// Without the gaps.
+    length: f64,
 }
 
 impl Expected<'_> {
@@ -34,9 +39,13 @@ impl Expected<'_> {
     /// would bring back seconds of what was removed, so there is no slack for
     /// that.
     fn tolerance(&self) -> f64 {
+        self.pieces.len() as f64 * self.tolerance_per_piece()
+    }
+
+    fn tolerance_per_piece(&self) -> f64 {
         let fps = self.source.media.fps;
         let frame = if fps > 0.0 { 1.0 / fps } else { 0.04 };
-        self.pieces.len() as f64 * (0.4 + 4.0 * frame)
+        0.4 + 4.0 * frame
     }
 
     fn duration(&self) -> f64 {
@@ -84,7 +93,7 @@ impl Expected<'_> {
             .iter()
             .map(|index| {
                 let track = self.source.tracks.iter().find(|t| t.index == *index)?;
-                self.presence(track)
+                self.presence(track).filter(|sound| sound.length >= SLIVER)
             })
             .collect();
         let audio: Vec<&Track> = found
@@ -110,7 +119,11 @@ impl Expected<'_> {
             };
             // Only differs from zero when the source already was like that.
             let apart = (start - video_start) - (wanted.start - video.start);
-            if apart.abs() >= MAX_OFFSET {
+            // The frames that every piece has in excess delay what follows,
+            // picture and sound alike. Within its piece this was checked
+            // before joining.
+            let slack = wanted.late_by as f64 * self.tolerance_per_piece();
+            if apart.abs() >= MAX_OFFSET + slack {
                 return unreliable(format!("Sound and picture start {apart:.3} s apart."));
             }
             reach(track, wanted.end)?;
@@ -118,28 +131,33 @@ impl Expected<'_> {
         Ok(found.duration)
     }
 
-    /// Where a track of the source ends up. `None` if it is not in the pieces,
-    /// or so briefly that it may not show.
+    /// Where a track of the source ends up. `None` if it is not in the pieces.
     fn presence(&self, track: &Track) -> Option<Presence> {
         let first = track.start.unwrap_or(self.source.start) - self.source.start;
         let last = track.end.map(|end| end - self.source.start);
         let mut start = None;
+        let mut late_by = 0;
         let mut end = 0.0;
         let mut length = 0.0;
         let mut before = 0.0;
-        for &(from, to) in &self.pieces {
+        for (index, &(from, to)) in self.pieces.iter().enumerate() {
             let enters = first.max(from);
             let leaves = last.map_or(to, |last| last.min(to));
             if leaves > enters {
-                start.get_or_insert(before + enters - from);
+                if start.is_none() {
+                    start = Some(before + enters - from);
+                    late_by = index;
+                }
                 end = before + leaves - from;
                 length += leaves - enters;
             }
             before += to - from;
         }
-        (length >= SLIVER).then_some(Presence {
+        Some(Presence {
             start: start?,
+            late_by,
             end: last.map(|_| end),
+            length,
         })
     }
 }

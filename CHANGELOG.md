@@ -45,6 +45,8 @@ entries out of `Unreleased` and into a `## [x.y.z]` section.
   on Windows, the creation date of the file.
 - Undoing a trim never deletes a trimmed video that was edited afterwards, nor
   another file that took the name of the original: it stays under a free name.
+- Videos whose sound starts late, and videos already trimmed on a phone, are no
+  longer refused, and what was hidden at their end does not come back.
 - Trimming a video that another program has open is refused right away, with an
   explanation.
 - A video preview interrupted halfway is no longer reused as if it were

@@ -53,7 +53,58 @@ impl SourceInfo {
         let json: Value = serde_json::from_str(&text).map_err(|error| error.to_string())?;
         let size = fs::metadata(path).map_err(|error| error.to_string())?.len();
         let extension = crate::batch::ffmpeg_args::lower_extension(path);
-        Self::parse(&json, extension, size)
+        let mut info = Self::parse(&json, extension, size)?;
+        let format = json["format"]["format_name"].as_str();
+        if format.is_some_and(|name| name.contains("matroska")) {
+            info.measure_sound_starts(tools, path)?;
+        }
+        Ok(info)
+    }
+
+    /// Matroska does not say when a track starts, and ffprobe answers 0 for
+    /// sound that comes in later.
+    fn measure_sound_starts(&mut self, tools: &FfmpegTools, path: &Path) -> Result<(), String> {
+        let first_packets = |args: &[&str]| -> Result<Vec<(usize, f64)>, String> {
+            let entries = ["-show_entries", "packet=stream_index,pts_time"];
+            let args: Vec<String> = [args, &entries, &["-of", "csv=p=0"]]
+                .concat()
+                .into_iter()
+                .map(String::from)
+                .collect();
+            let packets = tools.ffprobe(&args, path)?;
+            let parse = |line: &str| {
+                let mut fields = line.trim().split(',');
+                Some((fields.next()?.parse().ok()?, fields.next()?.parse().ok()?))
+            };
+            Ok(packets.lines().filter_map(parse).collect())
+        };
+        if !self.tracks.iter().any(|t| t.kind == TrackKind::Audio) {
+            return Ok(());
+        }
+        // Nearly always enough, and quick.
+        let beginning = first_packets(&["-read_intervals", "%+1"])?;
+        for track in &mut self.tracks {
+            if track.kind != TrackKind::Audio {
+                continue;
+            }
+            let is_first = |packets: &[(usize, f64)]| {
+                let mut of_track = packets.iter().filter(|(index, _)| *index == track.index);
+                of_track.next().map(|(_, time)| *time)
+            };
+            track.start = match is_first(&beginning) {
+                Some(time) => Some(time),
+                None => {
+                    let index = track.index.to_string();
+                    let interval = ["-select_streams", &index, "-read_intervals", "%+#1"];
+                    is_first(&first_packets(&interval)?)
+                }
+            };
+            if track.start.is_none() {
+                // Empty.
+                track.end = Some(self.start);
+            }
+        }
+        Ok(())
     }
 
     fn parse(json: &Value, extension: String, size_bytes: u64) -> Result<Self, String> {
@@ -172,14 +223,20 @@ impl SourceInfo {
         Ok(0.0)
     }
 
-    /// True when the file has frames before its first instant. Phones and some
-    /// programs trim that way, without deleting anything.
-    pub fn starts_hidden(&self, tools: &FfmpegTools, path: &Path) -> Result<bool, String> {
-        /// More than what reordering or rounding can cause.
-        const NOTICEABLE: f64 = 0.02;
+    /// True when `track` has something before the first instant of the file.
+    /// Phones and some programs trim that way, without deleting anything.
+    pub fn starts_hidden(
+        &self,
+        track: &Track,
+        tools: &FfmpegTools,
+        path: &Path,
+    ) -> Result<bool, String> {
+        /// More than what reordering, rounding or the silence that encoders
+        /// add can cause.
+        const NOTICEABLE: f64 = 0.05;
         let args = [
             "-select_streams",
-            &self.video.index.to_string(),
+            &track.index.to_string(),
             "-show_entries",
             "packet=pts_time",
             "-read_intervals",
