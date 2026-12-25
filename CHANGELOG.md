@@ -51,9 +51,20 @@ entries out of `Unreleased` and into a `## [x.y.z]` section.
 - Cuts that have not been exported are saved as they are made. They are there when
   you open the video again, also after moving or renaming it, and the app warns you
   if the video has changed since.
+- Added a grid with the whole folder, opened with `G`, `Alt+G` or the switch in the
+  header, on the file you were looking at. It filters by photos, videos, Live Photos,
+  pending and done, searches by name, and sorts by date taken, name, date modified,
+  size or length in both directions, with a heading for each day. The size of the
+  thumbnails can be changed.
+- Files in the grid are selected with the mouse, with a box or with the keyboard.
+  `Enter` opens one in Review, and `E` opens a video in the editor.
 
 ### Changed
 
+- The batch panel uses the same grid, so files can also be searched, filtered,
+  sorted and selected with a box there. Files hidden by a filter stay selected, and
+  the panel says so.
+- Holding `Enter` down no longer saves more than one file.
 - You can keep organizing while a job runs. Only the files it is using cannot be
   renamed, moved, deleted or restored until it is done with them, and the app
   says so if you try.

@@ -89,7 +89,7 @@ async function captureBatch(page, mode, filename) {
     // The settings list scrolls inside the dialog; unroll it for the shot.
     await page.addStyleTag({ content: ".batch-body { max-height: none !important; }" });
   } else if (mode === "batch-select") {
-    await page.waitForSelector(".batch-tile", { timeout: 15000 });
+    await page.waitForSelector(".media-tile", { timeout: 15000 });
   } else if (mode === "batch-done") {
     await page.waitForSelector(".batch-summary-savings", { timeout: 15000 });
   } else {

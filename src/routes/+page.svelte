@@ -16,6 +16,7 @@
   import { createKeyHandler } from "$lib/keyboard/registry";
   import { App, setApp } from "$lib/state/app.svelte";
   import EditorView from "$lib/views/EditorView.svelte";
+  import GridView from "$lib/views/GridView.svelte";
   import HomeView from "$lib/views/HomeView.svelte";
   import WorkspaceView from "$lib/views/WorkspaceView.svelte";
 
@@ -71,6 +72,8 @@
       <HomeView />
     {:else if app.view === "workspace"}
       <WorkspaceView />
+    {:else}
+      <GridView />
     {/if}
 
     {#if app.view === "workspace" && !app.sidebarLayout}

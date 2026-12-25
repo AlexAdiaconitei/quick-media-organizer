@@ -92,6 +92,7 @@ macro_rules! command_handler {
             $crate::commands::organize::trash_current,
             $crate::commands::organize::move_current_to_folder,
             $crate::commands::organize::skip_current,
+            $crate::commands::organize::go_to_file,
             $crate::commands::organize::undo_last,
             $crate::commands::organize::set_armed_folder,
             $crate::commands::organize::toggle_favorite_folder,

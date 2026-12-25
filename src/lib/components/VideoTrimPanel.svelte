@@ -10,6 +10,7 @@
     notice = "",
     disabled = false,
     screenshotDemo = false,
+    takeMarks,
     onApply,
     onOpenEditor,
   }: {
@@ -21,6 +22,8 @@
     notice?: string;
     disabled?: boolean;
     screenshotDemo?: boolean;
+    /// What was marked on this video when it left the screen.
+    takeMarks?: (video: string) => { start: number; end: number } | null;
     onApply: (trimStart: number, trimEnd: number) => void;
     onOpenEditor: () => void;
   } = $props();
@@ -79,8 +82,9 @@
         trimEnd = nextDuration * 0.78;
         videoRef.currentTime = trimStart + (trimEnd - trimStart) * 0.35;
       } else {
-        trimStart = 0;
-        trimEnd = nextDuration;
+        const marks = takeMarks?.(video);
+        trimStart = marks?.start ?? 0;
+        trimEnd = Math.min(marks?.end ?? nextDuration, nextDuration);
       }
       return;
     }

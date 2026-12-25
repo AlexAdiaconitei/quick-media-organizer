@@ -15,6 +15,7 @@ export type ShortcutAction =
   | "trimStart"
   | "trimEnd"
   | "edit"
+  | "grid"
   | "help"
   | "cancel";
 
@@ -46,6 +47,7 @@ export function shortcutReference(locale: Locale): ShortcutEntry[] {
     entry("trimStart", ["[", altLabel("[")], "trim.setStart"),
     entry("trimEnd", ["]", altLabel("]")], "trim.setEnd"),
     entry("edit", ["E", altLabel("E")], "shortcuts.edit"),
+    entry("grid", ["G", altLabel("G")], "grid.title"),
     entry("help", ["?"], "shortcuts.help"),
     entry("cancel", ["Esc"], "shortcuts.cancel"),
   ];
