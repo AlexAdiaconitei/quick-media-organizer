@@ -60,7 +60,7 @@ export class StoredFiles {
         album: album.name,
       }),
       confirmLabel: translate(this.#preferences.locale, "storagePanel.confirmDeleteYes"),
-      irreversible: true,
+      careful: true,
       onConfirm: () => {
         this.#notices.confirm = null;
         void this.#delete(orphans);

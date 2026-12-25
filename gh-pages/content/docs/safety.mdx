@@ -54,6 +54,11 @@ original, opening the album again completes the trim, which can be undone, or
 puts the original back. If the files have changed since then, nothing is touched
 and the app tells you where the original may be.
 
+If it happens while many files are being moved, renamed or deleted at once, opening
+the album puts every file back where it was, unless the action had finished. If a file
+cannot go back, because another one has its place, the app tells you where it is and
+undo tries again.
+
 A batch or an undo cut short at the wrong moment can leave an original under a
 hidden name. **Options > Storage** offers to recover it. The app never deletes
 these files.

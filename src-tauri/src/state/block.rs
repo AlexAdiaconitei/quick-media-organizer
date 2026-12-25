@@ -63,8 +63,11 @@ pub struct BlockPreview {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct NameChange {
+    pub id: String,
     pub from: String,
     pub to: String,
+    /// The `id` that it will have.
+    pub to_id: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -118,9 +121,16 @@ impl AppState {
             count: changed.len(),
             names: changed
                 .iter()
-                .map(|(item, group)| NameChange {
-                    from: item.file_name.clone(),
-                    to: file_name(Path::new(&group.moves[0].to)),
+                .map(|(item, group)| {
+                    // Of a Live Photo, its video may be the only one to change.
+                    let shown = group.moves.iter().find(|pair| pair.from == item.id);
+                    let to_id = shown.map_or(&item.id, |pair| &pair.to);
+                    NameChange {
+                        id: item.id.clone(),
+                        from: item.file_name.clone(),
+                        to: file_name(Path::new(to_id)),
+                        to_id: to_id.clone(),
+                    }
                 })
                 .collect(),
             sidecars: changed
@@ -265,12 +275,12 @@ impl AppState {
 
         let mut args = vec![("count", count.to_string())];
         let key = match (&request.action, &prepared.folder) {
-            (BlockAction::Rename { .. }, _) => "bulk.renamed",
+            (BlockAction::Rename { .. }, _) => one_or_many(count, "bulk.renamedOne", "bulk.renamed"),
             (_, Some(folder)) => {
                 args.push(("folder", folder.clone()));
-                "bulk.moved"
+                one_or_many(count, "bulk.movedOne", "bulk.moved")
             }
-            _ => "bulk.trashed",
+            _ => one_or_many(count, "bulk.trashedOne", "bulk.trashed"),
         };
         let mut result = self.ok_with(key, args);
         let got_another_name = prepared.changed().any(|(_, group)| group.is_renamed);
@@ -366,7 +376,8 @@ impl AppState {
         self.mark_subfolders_dirty();
         self.finish_block(&ledger, id);
         self.move_edits(&moves);
-        Ok(self.ok_with("bulk.undone", vec![("count", count.to_string())]))
+        let key = one_or_many(count as usize, "bulk.undoneOne", "bulk.undone");
+        Ok(self.ok_with(key, vec![("count", count.to_string())]))
     }
 
     /// Reverts what an earlier block left halfway, such as when its disk went
@@ -736,6 +747,14 @@ fn pending_in_block(moves: &[PathPair]) -> Vec<PathPair> {
     let mut remaining = pending(&plain, &[]);
     remaining.extend(chained);
     remaining
+}
+
+fn one_or_many(count: usize, one: &'static str, many: &'static str) -> &'static str {
+    if count == 1 {
+        one
+    } else {
+        many
+    }
 }
 
 fn reversed(pair: &PathPair) -> PathPair {

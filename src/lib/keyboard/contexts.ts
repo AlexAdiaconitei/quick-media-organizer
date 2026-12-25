@@ -108,10 +108,31 @@ const isAltEditKey = altLetter("e");
 /// go on to save it.
 const isNewEnter = (event: KeyboardEvent) => event.key === "Enter" && !event.repeat;
 
+/// The number of a favorite folder. Not on a field or a list that is open,
+/// where a digit is something else.
+const isFavoriteKey = (event: KeyboardEvent) => {
+  const target = targetOf(event);
+  return (
+    /^[1-9]$/.test(event.key) &&
+    !event.repeat &&
+    !event.altKey &&
+    !hasModifier(event) &&
+    !isTextField(target) &&
+    !isOpenList(target)
+  );
+};
+const isOpenList = (target: HTMLElement | null) =>
+  target?.getAttribute?.("aria-haspopup") === "listbox" &&
+  target.getAttribute("aria-expanded") === "true";
+/// On a folder, these keys would seem to be for the folder.
+const isFolder = (target: HTMLElement | null) => !!target?.closest('[role="tree"]');
+const isRenameKey = (event: KeyboardEvent) =>
+  event.key === "F2" && !event.repeat && !event.altKey && !hasModifier(event);
+
 /// Every shortcut of the app, most specific situation first: what is on top of
 /// the screen answers before what is underneath.
 export function appShortcuts(app: App): ShortcutContext[] {
-  const { folderPicker, gallery, home, jobs, notices, preferences, updates, workspace } = app;
+  const { folderPicker, gallery, home, jobs, notices, organizer, preferences, updates, workspace } = app;
   const actions = shortcutActions(app);
 
   /// Holding the key goes as fast as files can be shown. Queueing the repeats
@@ -137,6 +158,32 @@ export function appShortcuts(app: App): ShortcutContext[] {
       active: () => !!notices.confirm,
       exclusive: true,
       shortcuts: [],
+    },
+    {
+      // Files are being moved: only that can be stopped.
+      id: "progress",
+      active: () => workspace.blockShown,
+      exclusive: true,
+      shortcuts: [
+        {
+          id: "progress.cancel",
+          matches: key("Escape"),
+          when: () => !workspace.cancellingBlock,
+          run: workspace.cancelBlock,
+        },
+      ],
+    },
+    {
+      id: "drag",
+      active: () => !!organizer.drag,
+      exclusive: true,
+      shortcuts: [{ id: "drag.cancel", matches: key("Escape"), run: organizer.cancelDrag }],
+    },
+    {
+      id: "bulkRename",
+      active: () => !!organizer.rename,
+      exclusive: true,
+      shortcuts: [{ id: "bulkRename.close", matches: key("Escape"), run: organizer.closeRename }],
     },
     {
       // Listens for its own Escape.
@@ -304,6 +351,37 @@ export function appShortcuts(app: App): ShortcutContext[] {
           run: () => app.editFromGrid(gallery.browser.cursorItem),
         },
         {
+          id: "grid.favorite",
+          matches: isFavoriteKey,
+          run: (event) => app.moveToFavorite(Number(event.key)),
+        },
+        {
+          id: "grid.move",
+          matches: letter("m"),
+          when: () => organizer.targets.length > 0,
+          run: organizer.chooseFolder,
+        },
+        {
+          id: "grid.trash",
+          matches: either(
+            (event) =>
+              isDeleteKey(event) && !isTextField(targetOf(event)) && !isFolder(targetOf(event)),
+            (event) => mod("d")(event) && !event.repeat,
+          ),
+          run: () => void organizer.trash(),
+        },
+        {
+          id: "grid.rename",
+          matches: (event) => isRenameKey(event) && !isFolder(targetOf(event)),
+          run: organizer.openRename,
+        },
+        {
+          // While searching, it undoes what was typed.
+          id: "grid.undo",
+          matches: (event) => mod("z")(event) && !isTextField(targetOf(event)),
+          run: () => void organizer.undo(),
+        },
+        {
           id: "grid.leaveSearch",
           matches: (event) =>
             ["Enter", "ArrowDown"].includes(event.key) &&
@@ -433,6 +511,11 @@ export function appShortcuts(app: App): ShortcutContext[] {
           id: "review.trash",
           matches: (event) => isDeleteKey(event) && !isTextField(targetOf(event)),
           run: actions.trash,
+        },
+        {
+          id: "review.favorite",
+          matches: isFavoriteKey,
+          run: (event) => app.moveToFavorite(Number(event.key)),
         },
         { id: "review.disarm", matches: key("Escape"), when: armed, run: actions.cancel },
       ],
