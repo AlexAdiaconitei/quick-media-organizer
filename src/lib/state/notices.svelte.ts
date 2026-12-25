@@ -7,8 +7,9 @@ export interface ConfirmPrompt {
   message: string;
   /// "OK" if missing.
   confirmLabel?: string;
-  /// It cannot be undone, so Enter alone does not accept it.
-  irreversible?: boolean;
+  /// It cannot be undone, or it is about many files: Enter alone does not
+  /// accept it.
+  careful?: boolean;
   onConfirm: () => void;
   onCancel?: () => void;
 }

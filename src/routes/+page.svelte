@@ -2,7 +2,9 @@
   import { onMount } from "svelte";
 
   import AppHeader from "$lib/components/AppHeader.svelte";
+  import BlockProgress from "$lib/components/BlockProgress.svelte";
   import BatchPanel from "$lib/components/BatchPanel.svelte";
+  import BulkRenameDialog from "$lib/components/BulkRenameDialog.svelte";
   import ConfirmDialog from "$lib/components/ConfirmDialog.svelte";
   import FolderPicker from "$lib/components/FolderPicker.svelte";
   import HelpOverlay from "$lib/components/HelpOverlay.svelte";
@@ -22,7 +24,7 @@
 
   const app = new App();
   setApp(app);
-  const { folderPicker, home, jobs, notices, preferences, updates, workspace } = app;
+  const { folderPicker, home, jobs, notices, organizer, preferences, updates, workspace } = app;
 
   const locale = $derived(preferences.locale);
   const demoMode = !!app.screenshotMode;
@@ -95,10 +97,31 @@
   favorites={workspace.data.favorite_folders}
   recent={workspace.data.recent_folders}
   existing={workspace.data.existing_subfolders}
+  title={folderPicker.choosing?.title}
   onConfirm={folderPicker.confirm}
   onClose={folderPicker.close}
   onToggleFavorite={workspace.toggleFavorite}
 />
+
+{#if organizer.rename}
+  <BulkRenameDialog
+    {locale}
+    rename={organizer.rename}
+    warnings={organizer.warnings(organizer.rename.hidden, organizer.rename.plan?.used ?? [])}
+    onApply={() => void organizer.applyRename()}
+    onClose={organizer.closeRename}
+  />
+{/if}
+
+{#if workspace.blockShown && workspace.block}
+  <BlockProgress
+    {locale}
+    progress={workspace.block}
+    cancelling={workspace.cancellingBlock}
+    onCancel={workspace.cancelBlock}
+    onClosed={app.focusMain}
+  />
+{/if}
 
 <OptionsPanel
   {locale}
@@ -160,7 +183,7 @@
   open={!!notices.confirm}
   message={notices.confirm?.message ?? ""}
   confirmLabel={notices.confirm?.confirmLabel}
-  irreversible={notices.confirm?.irreversible}
+  careful={notices.confirm?.careful}
   onConfirm={() => notices.confirm?.onConfirm()}
   onCancel={notices.cancelConfirm}
 />

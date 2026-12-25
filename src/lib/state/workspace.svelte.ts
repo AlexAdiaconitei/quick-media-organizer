@@ -3,7 +3,14 @@ import { tick } from "svelte";
 import { invokeLogged, reportError } from "../errorReporter";
 import { format, t, translate } from "../i18n";
 import { modLabel } from "../shortcuts";
-import type { ActionResult, BatchJobStatus, FinalizedBatch, FrontendState } from "../types";
+import type {
+  ActionResult,
+  BatchJobStatus,
+  BlockProgress,
+  BlockRequest,
+  FinalizedBatch,
+  FrontendState,
+} from "../types";
 import { formatBytes } from "../utils";
 import type { Jobs } from "./jobs.svelte";
 import type { Notices } from "./notices.svelte";
@@ -17,6 +24,9 @@ export interface TrimPanelHandle {
   getTrimRange: () => { start: number; end: number } | null;
   resetAfterApply: () => void;
 }
+
+/// A block that takes less than this shows nothing.
+const BLOCK_DELAY = 250;
 
 function emptyWorkspace(): FrontendState {
   return {
@@ -55,6 +65,13 @@ export class Workspace {
   resumeVideo: { path: string; seconds: number } | null = null;
   /// Same for what was marked to trim.
   #resumeTrim: { path: string; start: number; end: number } | null = null;
+
+  /// How far the files that are being moved are, or put back.
+  block = $state.raw<BlockProgress | null>(null);
+  /// It is taking long enough to say so.
+  blockShown = $state(false);
+  cancellingBlock = $state(false);
+  #blockTimer: ReturnType<typeof setTimeout> | undefined;
 
   /// The whole folder is on screen instead of one file.
   gridOpen = $state(false);
@@ -243,6 +260,58 @@ export class Workspace {
 
   trash = () => this.#run(() => this.#act("trash_current"));
 
+  /// Renames, deletes or moves many files. `signature` is the one of the
+  /// preview that the user has seen.
+  async runBlock(request: BlockRequest, signature: string): Promise<boolean> {
+    let done = false;
+    const reviewed = this.data.item?.id;
+    const typed = this.renameValue;
+    await this.#run(async () => {
+      try {
+        done = await this.#act("run_block", { request, signature });
+      } catch (error) {
+        this.#notices.fail(error);
+      }
+    });
+    // It is for the file under review, which was not one of these.
+    if (this.data.item?.id === reviewed) this.renameValue = typed;
+    return done;
+  }
+
+  /// Moves the file on screen without arming the folder.
+  moveCurrent = (folder: string) =>
+    this.#run(async () => {
+      const { locale } = this.#preferences;
+      if (this.renameValue.trim()) {
+        this.#notices.show(t(locale, "bulk.nameFirst"), true, 5000);
+        return;
+      }
+      const trim = await this.#applyPendingTrim();
+      if ((trim && !trim.success) || !this.data.item) return;
+      const request: BlockRequest = {
+        files: [this.data.item.id],
+        action: { kind: "move", folder },
+      };
+      try {
+        await this.#act("run_block", { request, signature: null }, trim, { focus: false });
+      } catch (error) {
+        this.#notices.fail(error);
+      }
+    });
+
+  followBlock(progress: BlockProgress) {
+    // The last one can arrive when it is already over.
+    if (!this.actionInFlight) return;
+    this.block = progress;
+    // A large file can take minutes until there is more to say.
+    this.#blockTimer ??= setTimeout(() => (this.blockShown = true), BLOCK_DELAY);
+  }
+
+  cancelBlock = () => {
+    this.cancellingBlock = true;
+    void invokeLogged("cancel_block");
+  };
+
   undo = () =>
     this.#run(async () => {
       this.#notices.trim = "";
@@ -391,9 +460,17 @@ export class Workspace {
     return turn;
   }
 
-  #act(command: string, args?: Record<string, unknown>, trim?: ActionResult | null): Promise<void> {
+  /// Whether it was done.
+  #act(
+    command: string,
+    args?: Record<string, unknown>,
+    trim?: ActionResult | null,
+    options?: { focus: boolean },
+  ): Promise<boolean> {
     return this.#inTurn(async () => {
-      this.#applyResult(await invokeLogged<ActionResult>(command, args), trim);
+      const result = await invokeLogged<ActionResult>(command, args);
+      this.#applyResult(result, trim, options);
+      return result.success;
     });
   }
 
@@ -411,18 +488,24 @@ export class Workspace {
 
   /// One action at a time, and none while the next file is on its way: it
   /// would act on one the user has not seen.
-  async #run(action: () => Promise<void>) {
+  async #run(action: () => Promise<unknown>) {
     if (!this.idle || this.skipping) return;
     this.actionInFlight = true;
     try {
       await action();
     } finally {
       this.actionInFlight = false;
+      this.block = null;
+      this.blockShown = false;
+      this.cancellingBlock = false;
+      clearTimeout(this.#blockTimer);
+      this.#blockTimer = undefined;
     }
   }
 
+  /// `focus` is false when the user is not typing names.
   /// `trim` is the one that was applied just before, as part of saving.
-  #applyResult(result: ActionResult, trim?: ActionResult | null) {
+  #applyResult(result: ActionResult, trim?: ActionResult | null, { focus = true } = {}) {
     const { locale } = this.#preferences;
     this.data = result.state;
     // It was about the file before this action.
@@ -434,7 +517,7 @@ export class Workspace {
     let duration = result.success ? 2200 : 8000;
 
     // Keyed off what the action was, not off the wording it produced.
-    if (result.success && result.message_key === "action.trashed") {
+    if (result.success && ["action.trashed", "bulk.trashed", "bulk.trashedOne"].includes(result.message_key)) {
       message = `${message} ${format(locale, "undoHint", { key: modLabel("Z") })}`;
       duration = 5000;
     }
@@ -452,7 +535,7 @@ export class Workspace {
 
     this.#notices.show(message, !result.success, duration);
     if (result.success) this.renameValue = "";
-    this.focusRename();
+    if (focus) this.focusRename();
     if (!result.success) {
       void reportError(result.message_key, {
         action: "command_result",

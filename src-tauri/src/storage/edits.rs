@@ -125,6 +125,11 @@ fn version_of(video: &Path) -> Result<String, String> {
     Ok(format!("{}-{}", file.size, file.modified_ns))
 }
 
+fn name_of(file: &Path) -> String {
+    let name = file.file_name().unwrap_or_default();
+    name.to_string_lossy().into_owned()
+}
+
 impl Storage {
     pub fn open_edit(&self, video: &Path) -> Result<OpenedEdit, String> {
         let version = version_of(video)?;
@@ -146,7 +151,7 @@ impl Storage {
         }
         let renamed = drawers
             .iter()
-            .find_map(|drawer| self.edit_of_renamed(drawer, &version));
+            .find_map(|drawer| self.edit_of_renamed(drawer, video, &version));
         // Exported cuts are of no use for what replaced the video, but clips
         // that were not exported may be: the user has to look at them.
         let is_useful = |edit: &VideoEdit| !edit.exported || !edit.clips.is_empty();
@@ -156,6 +161,40 @@ impl Storage {
             changed: older.is_some(),
             edit: renamed.or(older),
         })
+    }
+
+    /// After the app moved these videos, all at once. Best effort: where the
+    /// cuts are now, [`Self::open_edit`] still finds them by their version.
+    pub fn move_edits(&self, moves: &[(PathBuf, PathBuf)]) {
+        let mut arriving = Vec::new();
+        let mut left = Vec::new();
+        for (from, to) in moves {
+            let (old, new) = (from.to_string_lossy(), to.to_string_lossy());
+            let Ok(version) = version_of(to) else {
+                continue;
+            };
+            for drawer in self.drawers(&old) {
+                let file = drawer.file(&old);
+                let stored = self.read_edit(&file).ok().flatten();
+                let Some(mut stored) = stored.filter(|stored| stored.version == version) else {
+                    continue;
+                };
+                stored.source = drawer.source(&new);
+                // Under a name of its own until every one has been read: two
+                // videos may have exchanged theirs.
+                let waiting = drawer.dir.join(format!("moved-{}", name_of(&file)));
+                if json::write_versioned(&waiting, &stored).is_ok() {
+                    arriving.push((waiting, drawer.file(&new)));
+                    left.push(file);
+                }
+            }
+        }
+        for file in left {
+            let _ = fs::remove_file(file);
+        }
+        for (waiting, file) in arriving {
+            let _ = fs::rename(waiting, file);
+        }
     }
 
     /// `None` forgets the cuts. `version` is the one that opening it gave.
@@ -178,6 +217,10 @@ impl Storage {
                     edit: edit.clone(),
                 },
             )?;
+            // The one from before it was renamed would pass for newer.
+            for file in self.left_behind(first, video, version) {
+                let _ = fs::remove_file(file);
+            }
         } else {
             self.forget_edit(first, &path, version)?;
         }
@@ -189,11 +232,8 @@ impl Storage {
     }
 
     fn forget_edit(&self, drawer: &Drawer, video: &str, version: &str) -> Result<(), String> {
-        let renamed = self
-            .edits_in(drawer)
-            .filter(|(_, stored)| stored.version == version && !drawer.video_of(stored).exists())
-            .map(|(file, _)| file);
-        for file in renamed.chain([drawer.file(video)]) {
+        let renamed = self.left_behind(drawer, Path::new(video), version);
+        for file in renamed.into_iter().chain([drawer.file(video)]) {
             match fs::remove_file(&file) {
                 Err(error) if error.kind() != ErrorKind::NotFound => return Err(error.to_string()),
                 _ => {}
@@ -236,11 +276,30 @@ impl Storage {
         }
     }
 
-    /// The same content under a path where there is no video any more.
-    fn edit_of_renamed(&self, drawer: &Drawer, version: &str) -> Option<VideoEdit> {
+    /// The same content under a path where that video is no longer.
+    fn edit_of_renamed(&self, drawer: &Drawer, video: &Path, version: &str) -> Option<VideoEdit> {
+        let is_free = |stored: &StoredEdit| {
+            let place = drawer.video_of(stored);
+            place == video || version_of(&place).as_deref() != Ok(version)
+        };
         self.edits_in(drawer)
-            .find(|(_, stored)| stored.version == version && !drawer.video_of(stored).exists())
+            .find(|(_, stored)| stored.version == version && is_free(stored))
             .map(|(_, stored)| stored.edit)
+    }
+
+    /// Files with cuts of this version that are not in the place of `video`,
+    /// nor of another copy of it.
+    fn left_behind(&self, drawer: &Drawer, video: &Path, version: &str) -> Vec<PathBuf> {
+        let own = drawer.file(&video.to_string_lossy());
+        self.edits_in(drawer)
+            .filter(|(file, stored)| {
+                let place = drawer.video_of(stored);
+                stored.version == version
+                    && *file != own
+                    && (place == video || version_of(&place).as_deref() != Ok(version))
+            })
+            .map(|(file, _)| file)
+            .collect()
     }
 
     fn edits_in(&self, drawer: &Drawer) -> impl Iterator<Item = (PathBuf, StoredEdit)> {

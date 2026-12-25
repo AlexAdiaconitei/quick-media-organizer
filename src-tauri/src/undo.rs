@@ -3,7 +3,7 @@
 //! app wrote and nobody has touched since.
 
 use crate::cut::{set_aside, Fingerprint};
-use crate::fs_util::{is_open_elsewhere, move_file_preserve, while_held};
+use crate::fs_util::{is_open_elsewhere, move_once_free, while_held};
 use crate::models::PathPair;
 use crate::path_util::{prefixed_name, UNDO_TEMP_PREFIX};
 use crate::storage::is_inside;
@@ -168,11 +168,6 @@ impl Drop for Undoable {
             }
         }
     }
-}
-
-/// The app may be reading the file that it has just written.
-fn move_once_free(from: &Path, to: &Path) -> io::Result<()> {
-    while_held(is_open_elsewhere, || move_file_preserve(from, to))
 }
 
 fn displaced_path(path: &Path) -> PathBuf {

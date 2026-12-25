@@ -407,7 +407,7 @@ describe("in the grid", () => {
     expect(press(combo, PAGE, { code })).toBe(id);
   });
 
-  it.each(["Delete", "Ctrl+d", "Ctrl+z", "Ctrl+ ", "[", "Alt+["])(
+  it.each(["Ctrl+ ", "[", "Alt+["])(
     "%s does nothing to the file under review",
     async (combo) => {
       press(combo);
@@ -415,6 +415,57 @@ describe("in the grid", () => {
       expect(backend.calls).toEqual([]);
     },
   );
+
+  it.each([
+    ["1", "grid.favorite"],
+    ["m", "grid.move"],
+    ["Delete", "grid.trash"],
+    ["Ctrl+d", "grid.trash"],
+    ["F2", "grid.rename"],
+    ["Ctrl+z", "grid.undo"],
+  ])("%s is %s, but not while typing nor under a dialog", (combo, id) => {
+    expect(press(combo)).toBe(id);
+    app.organizer.rename = null;
+    app.folderPicker.open = false;
+    app.workspace.actionInFlight = false;
+
+    const field = { tagName: "INPUT", type: "search" };
+    if (combo !== "Ctrl+d" && combo !== "F2") expect(press(combo, field)).toBeNull();
+    expect(press(combo, PAGE, { repeat: combo !== "Ctrl+z" ? true : undefined })).toBe(
+      combo === "Ctrl+z" ? id : null,
+    );
+    app.workspace.actionInFlight = false;
+
+    app.notices.confirm = { message: "?", onConfirm: () => {} };
+    expect(press(combo)).toBeNull();
+    app.notices.confirm = null;
+    app.folderPicker.open = true;
+    expect(press(combo)).toBeNull();
+    app.folderPicker.open = false;
+    app.showHelp = true;
+    expect(press(combo)).toBeNull();
+    app.showHelp = false;
+    app.organizer.openRename();
+    expect(press(combo)).toBeNull();
+    app.organizer.closeRename();
+    app.workspace.blockShown = true;
+    expect(press(combo)).toBeNull();
+  });
+
+  it("deletes the file with the cursor, not the one under review", async () => {
+    press("Delete");
+    await Promise.resolve();
+    expect(backend.calls).toEqual([
+      'preview_block {"request":{"files":["b.jpg"],"action":{"kind":"trash"}}}',
+    ]);
+  });
+
+  it("only lets the files that are moving be stopped", () => {
+    app.workspace.blockShown = true;
+    expect(press("Escape")).toBe("progress.cancel");
+    expect(press("Escape")).toBeNull();
+    expect(backend.calls).toEqual(["cancel_block"]);
+  });
 
   it("reviews the file that has the cursor", async () => {
     press("Enter");
@@ -426,6 +477,20 @@ describe("in the grid", () => {
     expect(press("g", { tagName: "INPUT", type: "search" })).toBeNull();
     expect(press("Enter", BUTTON)).toBeNull();
     expect(press("ArrowDown", BUTTON)).toBeNull();
+  });
+});
+
+describe("the keys of the favorite folders in the review", () => {
+  it("only work when no name is being typed", () => {
+    expect(press("1", RENAME)).toBeNull();
+    expect(press("1", { tagName: "TEXTAREA" })).toBeNull();
+    expect(press("Ctrl+1")).toBeNull();
+    expect(press("0")).toBeNull();
+    expect(press("1")).toBe("review.favorite");
+    app.workspace.actionInFlight = false;
+    expect(press("9", VIDEO)).toBe("review.favorite");
+    app.folderPicker.open = true;
+    expect(press("1")).toBeNull();
   });
 });
 

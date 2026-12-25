@@ -25,11 +25,23 @@ pub fn apply_timestamps(path: &Path, snap: &TimestampSnapshot) -> io::Result<()>
 }
 
 pub fn copy_file_preserve(from: &Path, to: &Path) -> io::Result<u64> {
+    copy_file(from, to, None)
+}
+
+/// Hears how much of a file is copied, from 0 to 1. `false` stops it.
+pub type CopyWatcher<'a> = &'a dyn Fn(f64) -> bool;
+
+fn copy_file(from: &Path, to: &Path, watch: Option<CopyWatcher>) -> io::Result<u64> {
     let snap = read_timestamps(from)?;
     if let Some(parent) = to.parent() {
         fs::create_dir_all(parent)?;
     }
-    let copied = fs::copy(from, to)?;
+    #[cfg(test)]
+    faults::check_copy(to)?;
+    let copied = match watch {
+        Some(watch) => copy_watched(from, to, watch)?,
+        None => fs::copy(from, to)?,
+    };
     let dated = with_write_access(to, |path| apply_timestamps(path, &snap));
     if let Err(error) = dated {
         let _ = remove_file(to);
@@ -38,6 +50,100 @@ pub fn copy_file_preserve(from: &Path, to: &Path) -> io::Result<u64> {
     #[cfg(test)]
     steps::taken(to);
     Ok(copied)
+}
+
+/// The error of a copy that its watcher stopped.
+pub fn is_cancelled(error: &io::Error) -> bool {
+    error.kind() == io::ErrorKind::Interrupted
+}
+
+/// What `fs::copy` does, which is all that there is in the file.
+#[cfg(windows)]
+fn copy_watched(from: &Path, to: &Path, watch: CopyWatcher) -> io::Result<u64> {
+    use std::ffi::c_void;
+    use windows_sys::Win32::Foundation::HANDLE;
+    use windows_sys::Win32::Storage::FileSystem::{
+        CopyFileExW, PROGRESS_CANCEL, PROGRESS_CONTINUE,
+    };
+
+    struct Copy<'a> {
+        watch: CopyWatcher<'a>,
+        is_cancelled: bool,
+    }
+
+    unsafe extern "system" fn progress(
+        total: i64,
+        done: i64,
+        _: i64,
+        _: i64,
+        _: u32,
+        _: u32,
+        _: HANDLE,
+        _: HANDLE,
+        data: *const c_void,
+    ) -> u32 {
+        // SAFETY: it is the `Copy` below, which outlives the call and which
+        // nobody else uses meanwhile.
+        let copy = unsafe { &mut *data.cast_mut().cast::<Copy>() };
+        let part = if total > 0 {
+            done as f64 / total as f64
+        } else {
+            1.0
+        };
+        copy.is_cancelled = !(copy.watch)(part);
+        match copy.is_cancelled {
+            true => PROGRESS_CANCEL,
+            false => PROGRESS_CONTINUE,
+        }
+    }
+
+    let size = fs::metadata(from)?.len();
+    let (from, to) = (wide_path(from)?, wide_path(to)?);
+    let mut copy = Copy {
+        watch,
+        is_cancelled: false,
+    };
+    // SAFETY: the paths are NUL-terminated strings and `copy` is what
+    // `progress` expects. All of them outlive the call.
+    let copied = unsafe {
+        CopyFileExW(
+            from.as_ptr(),
+            to.as_ptr(),
+            Some(progress),
+            (&raw mut copy).cast(),
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    match copied {
+        // Windows has already deleted what there was of it.
+        0 if copy.is_cancelled => Err(io::ErrorKind::Interrupted.into()),
+        0 => Err(io::Error::last_os_error()),
+        _ => Ok(size),
+    }
+}
+
+/// The system copies what a loop of ours would leave out, such as the tags of
+/// macOS, but it cannot be stopped: that waits for the end of the file.
+#[cfg(not(windows))]
+fn copy_watched(from: &Path, to: &Path, watch: CopyWatcher) -> io::Result<u64> {
+    let size = fs::metadata(from)?.len().max(1);
+    std::thread::scope(|scope| {
+        let copying = scope.spawn(|| fs::copy(from, to));
+        let mut goes_on = true;
+        while !copying.is_finished() {
+            let done = fs::metadata(to).map_or(0, |copy| copy.len());
+            goes_on &= watch((done as f64 / size as f64).min(1.0));
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        let copied = copying
+            .join()
+            .map_err(|_| io::Error::other("The copy stopped unexpectedly."))??;
+        match goes_on {
+            true => Ok(copied),
+            false => Err(io::ErrorKind::Interrupted.into()),
+        }
+    })
 }
 
 /// Read-only files too, which Windows refuses to delete.
@@ -83,20 +189,24 @@ fn with_write_access(path: &Path, act: impl Fn(&Path) -> io::Result<()>) -> io::
 /// Moves a file with its timestamps. Never replaces another one: if `to` is
 /// taken the error is `AlreadyExists` and nothing changes.
 pub fn move_file_preserve(from: &Path, to: &Path) -> io::Result<()> {
+    move_file(from, to, None)
+}
+
+fn move_file(from: &Path, to: &Path, watch: Option<CopyWatcher>) -> io::Result<()> {
     // Also while it is copied to another disk and deleted from this one.
     let _hold = crate::readers::hold(from);
     if let Some(parent) = to.parent() {
         fs::create_dir_all(parent)?;
     }
     match rename_new(from, to) {
-        Err(err) if is_cross_device(&err) => move_to_another_disk(from, to),
+        Err(err) if is_cross_device(&err) => move_to_another_disk(from, to, watch),
         result => result,
     }
 }
 
 /// The copy arrives under a temporary name the queue ignores, so only a whole
 /// file ever gets the final one.
-fn move_to_another_disk(from: &Path, to: &Path) -> io::Result<()> {
+fn move_to_another_disk(from: &Path, to: &Path, watch: Option<CopyWatcher>) -> io::Result<()> {
     static COUNTER: AtomicU32 = AtomicU32::new(0);
     let prefix = format!(
         "{BATCH_TEMP_PREFIX}move-{}-{}-",
@@ -104,8 +214,7 @@ fn move_to_another_disk(from: &Path, to: &Path) -> io::Result<()> {
         COUNTER.fetch_add(1, Ordering::Relaxed)
     );
     let arriving = to.with_file_name(prefixed_name(&prefix, to));
-    if let Err(error) = copy_file_preserve(from, &arriving).and_then(|_| rename_new(&arriving, to))
-    {
+    if let Err(error) = copy_file(from, &arriving, watch).and_then(|_| rename_new(&arriving, to)) {
         let _ = remove_file(&arriving);
         return Err(error);
     }
@@ -120,6 +229,8 @@ fn move_to_another_disk(from: &Path, to: &Path) -> io::Result<()> {
 pub fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
     // Windows does not rename what ffmpeg is reading for a preview.
     let _hold = crate::readers::hold(from);
+    #[cfg(test)]
+    faults::check_rename(from, to)?;
     let renamed = rename_if_free(from, to);
     #[cfg(test)]
     steps::taken(to);
@@ -157,6 +268,16 @@ pub fn is_open_elsewhere(error: &io::Error) -> bool {
 /// videos of an album when it opens, and ffprobe keeps them where they are.
 pub fn rename_once_free(from: &Path, to: &Path) -> io::Result<()> {
     while_held(is_open_elsewhere, || rename_new(from, to))
+}
+
+/// [`move_file_preserve`] for files that the app itself may still be reading.
+pub fn move_once_free(from: &Path, to: &Path) -> io::Result<()> {
+    while_held(is_open_elsewhere, || move_file_preserve(from, to))
+}
+
+/// The same, saying how much of the file is copied if it goes to another disk.
+pub fn move_watched(from: &Path, to: &Path, watch: CopyWatcher) -> io::Result<()> {
+    while_held(is_open_elsewhere, || move_file(from, to, Some(watch)))
 }
 
 #[cfg(windows)]
@@ -295,6 +416,66 @@ fn is_cross_device(err: &io::Error) -> bool {
     }
 }
 
+/// Disks that fail, for tests.
+#[cfg(test)]
+pub mod faults {
+    use std::io;
+    use std::path::{Path, PathBuf};
+    use std::sync::Mutex;
+
+    #[derive(Clone, Copy)]
+    pub enum Fault {
+        /// The folder is on a disk of its own.
+        OtherDisk,
+        /// Nothing can be copied to it.
+        Full,
+        /// Nothing can be moved in or out.
+        Refuses(io::ErrorKind),
+    }
+
+    static ACTIVE: Mutex<Vec<(PathBuf, Fault)>> = Mutex::new(Vec::new());
+
+    /// Lasts until it is dropped.
+    pub struct Guard(PathBuf);
+
+    pub fn inject(folder: &Path, fault: Fault) -> Guard {
+        ACTIVE.lock().unwrap().push((folder.to_path_buf(), fault));
+        Guard(folder.to_path_buf())
+    }
+
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            ACTIVE.lock().unwrap().retain(|(path, _)| *path != self.0);
+        }
+    }
+
+    pub(super) fn check_rename(from: &Path, to: &Path) -> io::Result<()> {
+        for (folder, fault) in ACTIVE.lock().unwrap().iter() {
+            let (leaves, enters) = (from.starts_with(folder), to.starts_with(folder));
+            match fault {
+                Fault::OtherDisk if leaves != enters => {
+                    let code = if cfg!(windows) { 17 } else { 18 };
+                    return Err(io::Error::from_raw_os_error(code));
+                }
+                Fault::Refuses(kind) if leaves || enters => return Err((*kind).into()),
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn check_copy(to: &Path) -> io::Result<()> {
+        let active = ACTIVE.lock().unwrap();
+        let is_full = |(folder, fault): &(PathBuf, Fault)| {
+            to.starts_with(folder) && matches!(fault, Fault::Full)
+        };
+        match active.iter().any(is_full) {
+            true => Err(io::ErrorKind::StorageFull.into()),
+            false => Ok(()),
+        }
+    }
+}
+
 /// Lets a test look at the disk after each change, which is where the app can
 /// be killed.
 #[cfg(test)]
@@ -338,7 +519,9 @@ mod tests {
     #[test]
     fn a_move_never_replaces_a_file() {
         type Move = fn(&Path, &Path) -> io::Result<()>;
-        let ways: [Move; 3] = [move_file_preserve, rename_by_linking, move_to_another_disk];
+        let ways: [Move; 3] = [move_file_preserve, rename_by_linking, |from, to| {
+            move_to_another_disk(from, to, None)
+        }];
         for way in ways {
             let dir = tempfile::tempdir().unwrap();
             let (from, to) = (dir.path().join("from.jpg"), dir.path().join("to.jpg"));

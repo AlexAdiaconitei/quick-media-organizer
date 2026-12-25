@@ -34,6 +34,15 @@ impl Fingerprint {
     pub fn matches(&self, path: &Path) -> bool {
         Self::of(path).is_ok_and(|current| current == *self)
     }
+
+    /// [`matches`](Self::matches) for a file that may have been in another
+    /// disk: FAT keeps the dates in steps of two seconds.
+    pub fn matches_moved(&self, path: &Path) -> bool {
+        const STEP_NS: u64 = 2_000_000_000;
+        Self::of(path).is_ok_and(|current| {
+            current.size == self.size && current.modified_ns.abs_diff(self.modified_ns) <= STEP_NS
+        })
+    }
 }
 
 /// A finished file that is about to get its name. Written down first, it tells

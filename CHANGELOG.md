@@ -63,6 +63,15 @@ entries out of `Unreleased` and into a `## [x.y.z]` section.
   thumbnails can be changed.
 - Files in the grid are selected with the mouse, with a box or with the keyboard.
   `Enter` opens one in Review, and `E` opens a video in the editor.
+- Many files can be moved, renamed or deleted at once from the grid. Drag the selection
+  to a folder of the new panel, which has your favorite folders, the recent ones and
+  all of them, or use `M`, `F2` and `Delete`. Renaming uses a counter and shows the
+  new names first. If one file fails, all of them go back, and one `Ctrl+Z` undoes
+  everything.
+- Keys `1` to `9` move files to your favorite folders, in the grid and also in Review
+  when you are not typing a name.
+- In those actions, files such as `.xmp` or `.aae` go with the photo of their name.
+- The selection of the grid can be sent to batch optimize with `Ctrl+B`.
 - Added a Storage section to the options. It shows what the app keeps, where and
   how much, clears the cache except what is on screen, and deletes the backups of
   replaced originals that are no longer in the undo history. Until now nothing ever

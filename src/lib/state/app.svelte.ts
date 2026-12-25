@@ -2,16 +2,17 @@ import { listen } from "@tauri-apps/api/event";
 import { createContext, tick } from "svelte";
 
 import { initErrorReporting, invokeLogged, reportError } from "../errorReporter";
-import { t } from "../i18n";
+import { format, t } from "../i18n";
 import { getScreenshotMode } from "../screenshotDemo";
 import { failSplash, removeSplash } from "../splash";
-import type { Bootstrap, MediaItem, StorageNotice } from "../types";
+import type { BlockProgress, Bootstrap, MediaItem, StorageNotice } from "../types";
 import { applyScreenshotDemo } from "./demo";
 import { FolderPickerState } from "./folderPicker.svelte";
 import { Gallery } from "./gallery.svelte";
 import { Home } from "./home.svelte";
 import { Jobs } from "./jobs.svelte";
 import { Notices } from "./notices.svelte";
+import { Organizer } from "./organizer.svelte";
 import { Preferences } from "./preferences.svelte";
 import { StoredFiles } from "./storedFiles.svelte";
 import { VideoEditing, type EditorEntry } from "./videoEditing.svelte";
@@ -30,6 +31,14 @@ export class App {
   readonly home = new Home(this.workspace, this.preferences, this.notices, this.jobs);
   readonly gallery = new Gallery(this.workspace, this.notices);
   readonly folderPicker = new FolderPickerState(this.workspace, this.preferences, this.notices);
+  readonly organizer: Organizer = new Organizer(
+    this.workspace,
+    this.gallery,
+    this.folderPicker,
+    this.preferences,
+    this.notices,
+    () => this.focusMain(),
+  );
   readonly updates = new Updates(this.notices, this.preferences);
   readonly storedFiles = new StoredFiles(this.workspace, this.preferences, this.notices);
   readonly screenshotMode = getScreenshotMode();
@@ -60,6 +69,9 @@ export class App {
     this.showOptions ||
       this.showHelp ||
       this.jobs.panelOpen ||
+      this.folderPicker.open ||
+      !!this.organizer.rename ||
+      this.workspace.blockShown ||
       this.updates.dialogOpen ||
       !!this.editing?.export.open ||
       !!this.notices.confirm,
@@ -86,6 +98,7 @@ export class App {
     const { home, jobs, notices, preferences, workspace } = this;
     // Before asking: from then on notices only arrive as events.
     await listen<StorageNotice>("storage-notice", ({ payload }) => this.#showNotice(payload));
+    await listen<BlockProgress>("block-progress", ({ payload }) => workspace.followBlock(payload));
     await listen("queue-dates-ready", () => void workspace.settleQueue());
     await listen("window-closing", () => void this.#confirmClosing());
     const bootstrap = await invokeLogged<Bootstrap>("get_bootstrap");
@@ -173,6 +186,22 @@ export class App {
     if (await this.workspace.goTo(item.paths[0])) this.closeGrid();
     // The list was old.
     else void this.gallery.refresh();
+  };
+
+  /// Everything, or only what is selected in the grid.
+  openBatch = () => {
+    if (this.view === "grid") this.jobs.openForMany(this.gallery.browser.selectedItems);
+    else this.jobs.openPanel();
+  };
+
+  /// The keys 1 to 9: what is selected, or the file under review.
+  moveToFavorite = (digit: number) => {
+    const folder = this.organizer.favorite(digit);
+    if (!folder) {
+      const message = format(this.preferences.locale, "bulk.noFavoriteAt", { number: digit });
+      this.notices.show(message, true, 5000);
+    } else if (this.view === "grid") void this.organizer.moveTo(folder);
+    else void this.workspace.moveCurrent(folder);
   };
 
   editFromGrid = (item: MediaItem | null) => {

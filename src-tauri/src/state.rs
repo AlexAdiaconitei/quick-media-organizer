@@ -1,5 +1,6 @@
 use crate::backups;
 use crate::batch::{BatchItemState, BatchItemStatus, BatchJobStatus, BatchReplacement};
+use crate::block::Watcher;
 use crate::cut::{CutReport, CutWarning, Fingerprint};
 use crate::details::{AlbumDetails, KnownDetails, Reading};
 use crate::file_locks::{FileInUse, FileLocks};
@@ -28,6 +29,8 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+
+pub mod block;
 
 const MAX_UNDO: usize = 100;
 
@@ -73,6 +76,8 @@ pub struct AppState {
     queue_order: QueueOrder,
     /// What the last walk found of the app: see [`crate::backups::recovery`].
     pub(crate) own_files: OwnFiles,
+    /// The last one that ended, whatever the way: see [`crate::block`].
+    last_block: Option<String>,
 }
 
 impl AppState {
@@ -126,6 +131,7 @@ impl AppState {
             reading: None,
             queue_order: QueueOrder::default(),
             own_files: OwnFiles::default(),
+            last_block: None,
         }
     }
 
@@ -170,6 +176,7 @@ impl AppState {
             saved_paths = session.current_item_paths;
             has_old_order = session.queue_order.is_none();
             state.queue_order = session.queue_order.unwrap_or_default();
+            state.last_block = session.last_block;
         }
 
         let album = scan_album(
@@ -457,6 +464,9 @@ impl AppState {
 
     pub fn rename_current(&mut self, name: &str) -> Result<ActionResult, String> {
         let folder = self.folder_path.clone().ok_or("No folder open")?;
+        if let Err(key) = self.settle_first() {
+            return Ok(self.fail(&key));
+        }
         if self.armed_folder.is_some() {
             return self.move_current_to_folder(self.armed_folder.clone(), Some(name.to_string()));
         }
@@ -523,6 +533,9 @@ impl AppState {
 
     pub fn trash_current(&mut self) -> Result<ActionResult, String> {
         let folder = self.folder_path.clone().ok_or("No folder open")?;
+        if let Err(key) = self.settle_first() {
+            return Ok(self.fail(&key));
+        }
         let item = self
             .current_item()
             .cloned()
@@ -567,6 +580,9 @@ impl AppState {
         name: Option<String>,
     ) -> Result<ActionResult, String> {
         let root = self.folder_path.clone().ok_or("No folder open")?;
+        if let Err(key) = self.settle_first() {
+            return Ok(self.fail(&key));
+        }
         let rel = folder_rel
             .or_else(|| self.armed_folder.clone())
             .ok_or("Choose a folder first")?;
@@ -702,7 +718,20 @@ impl AppState {
         });
     }
 
+    /// [`undo_last_watched`](Self::undo_last_watched) when nobody is watching.
+    #[cfg(test)]
     pub fn undo_last(&mut self) -> Result<ActionResult, String> {
+        self.undo_last_watched(&|_| true)
+    }
+
+    /// `watch` only hears of a block, which can take a while.
+    pub fn undo_last_watched(&mut self, watch: Watcher) -> Result<ActionResult, String> {
+        if let Err(key) = self.settle_block() {
+            return Ok(self.fail(&key));
+        }
+        if let Some(UndoAction::Block { .. }) = self.undo_stack.last() {
+            return self.undo_block(watch);
+        }
         let last = self.undo_stack.last_mut().ok_or("Nothing to undo")?;
         // Another computer may have opened this album meanwhile.
         for pair in last.moves_mut() {
@@ -741,8 +770,8 @@ impl AppState {
 
             // Dropped when the session loads, so this is only reachable if the
             // file changed underneath us. The feature that wrote them is gone,
-            // so there is nothing to put back.
-            UndoAction::LegacyFlattenToRoot { .. } => {
+            // so there is nothing to put back. A block never gets here.
+            UndoAction::LegacyFlattenToRoot { .. } | UndoAction::Block { .. } => {
                 self.undo_stack.pop();
                 return Ok(self.fail("action.undoUnavailable"));
             }
@@ -1292,33 +1321,22 @@ impl AppState {
         index: usize,
         new_paths: &[String],
     ) -> Result<String, String> {
-        let item = self
-            .items
-            .get_mut(index)
-            .ok_or("Renamed item missing from queue")?;
-        let primary = PathBuf::from(&new_paths[0]);
-
-        self.known.rename(&item.id, &new_paths[0]);
-        self.queue_order.rename(&item.id, &new_paths[0]);
-        if let Some(reading) = &mut self.reading {
-            reading.rename(&item.id, &new_paths[0]);
-        }
-        item.paths = new_paths.to_vec();
-        item.id = new_paths[0].clone();
-        item.file_name = primary
-            .file_name()
-            .and_then(|name| name.to_str())
-            .unwrap_or_default()
-            .to_string();
-        item.extension = primary
-            .extension()
-            .and_then(|ext| ext.to_str())
-            .unwrap_or_default()
-            .to_ascii_lowercase();
-        item.is_video = crate::media::is_video_extension(&item.extension);
+        let missing = "Renamed item missing from queue";
+        let old = self.items.get(index).ok_or(missing)?.id.clone();
+        self.follow_rename(&old, &new_paths[0]);
+        let item = self.items.get_mut(index).ok_or(missing)?;
+        item.set_paths(new_paths.to_vec());
         refresh_item_size(item);
-
         Ok(item.id.clone())
+    }
+
+    /// Everything known about a file by its name, except the queue itself.
+    fn follow_rename(&mut self, old: &str, new: &str) {
+        self.known.rename(old, new);
+        self.queue_order.rename(old, new);
+        if let Some(reading) = &mut self.reading {
+            reading.rename(old, new);
+        }
     }
 
     fn insert_item_sorted(&mut self, mut item: MediaItem) {
@@ -1366,7 +1384,7 @@ impl AppState {
                     self.mark_subfolders_dirty();
                 }
             }
-            UndoAction::LegacyFlattenToRoot { .. } => {}
+            UndoAction::LegacyFlattenToRoot { .. } | UndoAction::Block { .. } => {}
             UndoAction::ConvertMedia { .. } => {
                 self.rescan_preserving_position(focus_paths);
             }
@@ -1474,6 +1492,7 @@ impl AppState {
             stats: self.stats.clone(),
             processed_paths,
             queue_order: Some(queue_order),
+            last_block: self.last_block.clone(),
         };
         let summary = WorkspaceSummary {
             total: self.items.len(),

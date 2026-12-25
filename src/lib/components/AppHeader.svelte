@@ -96,7 +96,7 @@
       <button class="ghost-btn" onclick={app.openHelp}>{t(locale, "shortcuts.help")}</button>
     {/if}
     {#if !preferences.showWelcome}
-      <button class="ghost-btn" onclick={jobs.openPanel}>
+      <button class="ghost-btn" onclick={app.openBatch}>
         {t(locale, "batch.open")}
       </button>
       <button class="ghost-btn" onclick={app.openOptions} disabled={app.chromeDisabled}>

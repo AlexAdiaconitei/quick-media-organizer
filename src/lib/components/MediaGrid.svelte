@@ -21,6 +21,7 @@
     disabled = false,
     demoMode = false,
     onOpen,
+    onDragOut,
   }: {
     locale: Locale;
     browser: MediaBrowser;
@@ -29,6 +30,9 @@
     disabled?: boolean;
     demoMode?: boolean;
     onOpen?: (item: MediaItem) => void;
+    /// The selection leaves with the pointer. Without this, dragging always
+    /// draws a box.
+    onDragOut?: (event: PointerEvent) => void;
   } = $props();
 
   const GAP = 10;
@@ -186,6 +190,14 @@
     };
     const from = at(event.clientX, event.clientY);
     const base = hasModifier(event) || event.shiftKey ? browser.selected : new Set<string>();
+    // Only what is already selected can be taken somewhere.
+    const carries =
+      !!onDragOut &&
+      !toggling &&
+      !hasModifier(event) &&
+      !event.shiftKey &&
+      pressed !== null &&
+      browser.selected.has(browser.shown[pressed].id);
     let pointer = { x: event.clientX, y: event.clientY };
     let frame = 0;
 
@@ -216,7 +228,11 @@
     const move = (moved: PointerEvent) => {
       pointer = { x: moved.clientX, y: moved.clientY };
       const far = Math.hypot(moved.clientX - event.clientX, moved.clientY - event.clientY);
-      if (frame === 0 && far >= DRAG_THRESHOLD) draw();
+      if (frame !== 0 || far < DRAG_THRESHOLD) return;
+      if (carries) {
+        listening.abort();
+        onDragOut?.(moved);
+      } else draw();
     };
     const stop = (released: PointerEvent) => {
       listening.abort();

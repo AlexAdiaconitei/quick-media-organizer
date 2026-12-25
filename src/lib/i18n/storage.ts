@@ -3,6 +3,10 @@
 export const storage = {
   en: {
     storage: {
+      blockReverted:
+        "Files were being moved when the app closed. Every one is back where it was.",
+      blockUnclear:
+        "Files were being moved when the app closed, and its notes about them are damaged. If you miss any, look in Options > Storage.",
       unavailable:
         "This folder is not available. Connect its disk, or open it from where it is now.",
       unreadable:
@@ -58,6 +62,10 @@ export const storage = {
   },
   es: {
     storage: {
+      blockReverted:
+        "Se estaban moviendo archivos cuando se cerró la app. Todos vuelven a estar donde estaban.",
+      blockUnclear:
+        "Se estaban moviendo archivos cuando se cerró la app, y sus notas sobre ellos están dañadas. Si echas alguno en falta, mira en Opciones > Almacenamiento.",
       unavailable:
         "Esta carpeta no está disponible. Conecta su disco o ábrela desde donde esté ahora.",
       unreadable:

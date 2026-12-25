@@ -71,6 +71,40 @@ export interface ActionResult {
   state: FrontendState;
 }
 
+export type BlockAction =
+  | { kind: "move"; folder: string }
+  | { kind: "trash" }
+  | { kind: "rename"; base: string; start: number };
+
+/// The same to many files: all of them, or none.
+export interface BlockRequest {
+  /// The `id` of each item, in the order of the numbers.
+  files: string[];
+  action: BlockAction;
+}
+
+export interface UsedFile {
+  id: string;
+  name: string;
+}
+
+export interface BlockPreview {
+  count: number;
+  names: { id: string; from: string; to: string; to_id: string }[];
+  sidecars: number;
+  renamed: number;
+  unchanged: number;
+  in_use: UsedFile[];
+  signature: string;
+}
+
+export interface BlockProgress {
+  done: number;
+  total: number;
+  /// How much of the next file is done, from 0 to 1.
+  part: number;
+}
+
 export interface AppSettings {
   locale: string;
   first_run_completed: boolean;

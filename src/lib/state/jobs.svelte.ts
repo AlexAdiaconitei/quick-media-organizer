@@ -214,6 +214,12 @@ export class Jobs {
     this.panelOpen = true;
   }
 
+  /// The files chosen in the grid.
+  openForMany(items: readonly MediaItem[]) {
+    this.openPanel();
+    if (items.length > 0) this.items = [...items];
+  }
+
   closePanel() {
     this.panelOpen = false;
     this.items = null;

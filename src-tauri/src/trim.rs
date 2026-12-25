@@ -53,6 +53,9 @@ fn trim_with(
     let (folder, item, _claim) = {
         let mut guard = lock(state)?;
         let folder = guard.folder_path.clone().ok_or("No folder open")?;
+        if let Err(key) = guard.settle_first() {
+            return Ok(guard.fail(&key));
+        }
         let item = guard
             .current_item()
             .cloned()

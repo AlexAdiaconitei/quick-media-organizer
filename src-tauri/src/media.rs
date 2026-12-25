@@ -418,6 +418,16 @@ fn group_live_photos(files: impl IntoIterator<Item = FoundFile>) -> Vec<MediaIte
     items
 }
 
+pub fn is_media_path(path: &Path) -> bool {
+    let extension = path.extension().and_then(|extension| extension.to_str());
+    extension.is_some_and(is_media_extension)
+}
+
+/// The items that these files are, as in a scan. Not sorted.
+pub fn group_paths(paths: impl IntoIterator<Item = PathBuf>) -> Vec<MediaItem> {
+    group_live_photos(paths.into_iter().map(FoundFile::read))
+}
+
 /// The first file is the one that is shown.
 fn build_media_item(files: &[FoundFile], kind: MediaKind) -> MediaItem {
     let primary = &files[0];

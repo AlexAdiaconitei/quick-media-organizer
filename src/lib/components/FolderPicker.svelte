@@ -9,6 +9,7 @@
     favorites,
     recent,
     existing,
+    title,
     onConfirm,
     onClose,
     onToggleFavorite,
@@ -20,6 +21,8 @@
     favorites: string[];
     recent: string[];
     existing: string[];
+    /// What the folder is for, when it is not for the file under review.
+    title?: string;
     onConfirm: () => void;
     onClose: () => void;
     onToggleFavorite: (folder: string) => void;
@@ -158,7 +161,7 @@
       aria-labelledby="folder-picker-title"
       tabindex="-1"
     >
-      <h2 id="folder-picker-title">{t(locale, "folderPicker.title")}</h2>
+      <h2 id="folder-picker-title">{title ?? t(locale, "folderPicker.title")}</h2>
 
       <div class="folder-picker-search">
         <label class="field-label" for="folder-picker-input">

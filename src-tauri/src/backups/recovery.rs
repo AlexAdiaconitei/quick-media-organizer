@@ -12,7 +12,9 @@ use super::{
 };
 use crate::cut::{move_to_free_name, names_beside, TrimNote, TrimStage};
 use crate::fs_util::{remove_file, rename_new};
-use crate::path_util::{BATCH_TEMP_PREFIX, REPLACING_PREFIX, TRIM_TEMP_PREFIX, UNDO_TEMP_PREFIX};
+use crate::path_util::{
+    BATCH_TEMP_PREFIX, MOVING_PREFIX, REPLACING_PREFIX, TRIM_TEMP_PREFIX, UNDO_TEMP_PREFIX,
+};
 use crate::state::AppState;
 use crate::storage::{is_inside, same_path};
 use std::path::{Path, PathBuf};
@@ -313,11 +315,11 @@ fn is_quiet(path: &Path) -> bool {
         .is_ok_and(|modified| modified.elapsed().is_ok_and(|age| age > QUIET))
 }
 
-/// The name that a file set aside by a batch or an undo had. `None` for any
+/// The name that a file set aside by a batch, an undo or a block had. `None` for any
 /// other file.
 pub(super) fn original_name(path: &Path) -> Option<String> {
     let name = name_of(path);
-    let rest = [REPLACING_PREFIX, UNDO_TEMP_PREFIX]
+    let rest = [REPLACING_PREFIX, UNDO_TEMP_PREFIX, MOVING_PREFIX]
         .iter()
         .find_map(|prefix| name.strip_prefix(prefix))?;
     let (stamp, original) = rest.split_once('-')?;
@@ -331,6 +333,8 @@ pub(super) fn original_name(path: &Path) -> Option<String> {
 /// Gives their name back to files of an interrupted operation, or a free one
 /// next to it if it is taken. Returns how many of them.
 pub fn give_back(state: &mut AppState, paths: &[PathBuf]) -> Result<usize, String> {
+    // Some can be files of a block, which knows better where they go.
+    state.settle_first()?;
     let jobs = LiveJobs::read(&state.storage)?;
     let mut done = 0;
     for path in paths {

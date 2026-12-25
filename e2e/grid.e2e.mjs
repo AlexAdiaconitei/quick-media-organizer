@@ -272,6 +272,8 @@ for (const locale of ["en", "es"]) {
     await app.capture(`grid-nothing-${locale}`);
     await page.getByRole("searchbox").fill("");
     await page.keyboard.press("Control+b");
+    // With files already chosen it opens at the next step.
+    await page.locator(".batch-steps button").first().click();
     await expect(page.locator(".batch-card .media-tile").first()).toBeVisible();
     await page.waitForTimeout(800);
     await app.capture(`batch-${locale}`);
