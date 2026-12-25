@@ -337,6 +337,8 @@ Aceptación:
 - [x] Desconectar la carpeta muestra "no disponible" y ofrece localizarla.
 
 #### S3. Copias y espacio en disco (M)
+**Estado: integrada en `e84853a`.** 472 pruebas de Rust, 411 de frontend, 12 de la línea de tiempo y 69 e2e, tres de ellas con sustitutos de PowerShell (ver V6); otras 2 solo hacen capturas y se omiten. La revisión la hizo un worker que no escribió el código: encontró 6 fallos con pruebas (tres podían dejar borrar una copia necesaria o perder un deshacer), todos corregidos. Una prueba cierra la app en cada momento de un reemplazo e intenta borrarlo todo: el original siempre se recupera. Sin verificar: dos ordenadores reales con el mismo disco, carpeta de red, discos extraíbles, FAT/exFAT, macOS y Linux.
+
 Depende de: S1, V1. Resuelve: H8.
 
 - Al caducar una entrada del historial, su copia queda huérfana. Se listan las huérfanas y se
@@ -349,8 +351,8 @@ Depende de: S1, V1. Resuelve: H8.
   recuperar y no se borran solos.
 
 Aceptación:
-- [ ] Un test demuestra que nunca se borra una copia citada por el historial.
-- [ ] Un test simula un cierre a mitad de reemplazo y recupera el original.
+- [x] Un test demuestra que nunca se borra una copia citada por el historial.
+- [x] Un test simula un cierre a mitad de reemplazo y recupera el original.
 
 ### Fase V: vídeo
 
