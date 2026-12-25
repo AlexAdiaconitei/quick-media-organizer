@@ -9,15 +9,16 @@ use tauri::{AppHandle, Manager, Runtime};
 
 /// Starts showing a video: everything that was being made for the previous one
 /// stops. `id` is chosen by the window, and names it in the calls and events
-/// that follow.
+/// that follow. `hevc` is whether the webview plays HEVC at all.
 #[tauri::command]
 pub async fn resolve_video_preview<R: Runtime>(
     app: AppHandle<R>,
     id: String,
     path: String,
+    hevc: bool,
 ) -> Result<VideoPreviewInfo, String> {
     with_previews(&app, "resolve_video_preview", move |previews| {
-        Ok(previews.open(id, Path::new(&path)))
+        Ok(previews.open(id, Path::new(&path), hevc))
     })
     .await
 }

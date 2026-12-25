@@ -178,7 +178,7 @@ fn commands_that_touch_disk_or_spawn_processes_leave_the_main_thread() {
         ("check_ffmpeg", json!({})),
         (
             "resolve_video_preview",
-            json!({ "id": "a", "path": missing }),
+            json!({ "id": "a", "path": missing, "hevc": true }),
         ),
         (
             "fall_back_video_preview",
@@ -369,7 +369,10 @@ fn previews_are_built_in_the_cache_folder() {
     app.app.listen_any("video-preview", move |event| {
         let _ = sender.send(serde_json::from_str::<Value>(event.payload()).unwrap());
     });
-    let answer = app.call("resolve_video_preview", json!({ "id": "a", "path": clip }));
+    let answer = app.call(
+        "resolve_video_preview",
+        json!({ "id": "a", "path": clip, "hevc": true }),
+    );
     assert_eq!(answer.result.unwrap()["mode"], "native");
     let failed = json!({ "id": "a", "failed": "native", "hevc": false });
     app.call("fall_back_video_preview", failed).result.unwrap();

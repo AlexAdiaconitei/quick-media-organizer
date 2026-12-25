@@ -119,6 +119,8 @@ struct Session {
     wanted_piece: AtomicU64,
     piece_seconds: OnceLock<f64>,
     source: OnceLock<Result<Source, String>>,
+    /// It may be asked for twice at once.
+    drawing_poster: Mutex<()>,
     _leases: Vec<Lease>,
 }
 
@@ -166,7 +168,10 @@ impl VideoPreviews {
 
     /// What to try first. A copy made earlier means that the original did not
     /// play.
-    pub fn open(&self, id: String, path: &Path) -> VideoPreviewInfo {
+    ///
+    /// Without HEVC in the webview many originals fail, so the first frame is
+    /// made meanwhile instead of after.
+    pub fn open(&self, id: String, path: &Path, hevc: bool) -> VideoPreviewInfo {
         self.close_all();
         let previews = &self.shared.previews;
         let key = key_for(path).ok();
@@ -184,6 +189,7 @@ impl VideoPreviews {
             wanted_piece: AtomicU64::new(NO_PIECE),
             piece_seconds: OnceLock::new(),
             source: OnceLock::new(),
+            drawing_poster: Mutex::default(),
         });
 
         let mut info = VideoPreviewInfo {
@@ -206,6 +212,14 @@ impl VideoPreviews {
                 .then(|| poster.to_string_lossy().into_owned());
         }
         // Two at the same time: the last one stays.
+        if !hevc && info.poster_path.is_none() {
+            let (shared, session) = (Arc::clone(&self.shared), Arc::clone(&session));
+            std::thread::spawn(move || {
+                if let Ok(tools) = FfmpegTools::locate() {
+                    shared.poster(&tools, &session);
+                }
+            });
+        }
         if let Some(previous) = self.current().replace(session) {
             previous.closed.store(true, Ordering::Relaxed);
         }
@@ -347,6 +361,26 @@ fn with_key(session: Arc<Session>) -> Option<(Arc<Session>, String)> {
     Some((session, key))
 }
 
+impl Shared {
+    /// The first frame, for whoever has nothing else to look at.
+    fn poster(&self, tools: &FfmpegTools, session: &Session) {
+        let Some(key) = &session.key else {
+            return;
+        };
+        let poster = self.previews.path(key, POSTER);
+        let _turn = lock(&session.drawing_poster);
+        if !poster.is_file() {
+            let stop = || session.is_closed();
+            if strip::first_frame(tools, &session.path, 540, &poster, &stop).is_err() {
+                return;
+            }
+        }
+        let path = poster.to_string_lossy().into_owned();
+        let update = PreviewUpdate::Poster { path };
+        (self.tell)(&session.id, PreviewEvent::Update(update));
+    }
+}
+
 /// One attempt at having something that plays.
 struct Copying<'a> {
     shared: &'a Shared,
@@ -376,7 +410,7 @@ impl Copying<'_> {
         }
         std::thread::scope(|scope| {
             // It waits for nothing: it is the first thing the user sees.
-            scope.spawn(|| self.poster(&tools, key));
+            scope.spawn(|| self.shared.poster(&tools, self.session));
             let source = self
                 .session
                 .source(&tools)
@@ -395,19 +429,6 @@ impl Copying<'_> {
             }
             self.light(&tools, key, source)
         })
-    }
-
-    fn poster(&self, tools: &FfmpegTools, key: &str) {
-        let poster = self.shared.previews.path(key, POSTER);
-        if !poster.is_file() {
-            let stop = || self.stopped();
-            let made = strip::first_frame(tools, &self.session.path, 540, &poster, &stop);
-            if made.is_err() {
-                return;
-            }
-        }
-        let path = poster.to_string_lossy().into_owned();
-        self.tell(PreviewUpdate::Poster { path });
     }
 
     /// False when the copy would take all the room there is for previews: the

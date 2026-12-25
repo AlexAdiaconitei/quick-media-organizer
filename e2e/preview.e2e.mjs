@@ -184,7 +184,7 @@ test("the pictures and the sound for the timeline can be shown", async ({ workDi
     // @ts-expect-error -- injected by Tauri
     const { invoke, convertFileSrc } = window.__TAURI_INTERNALS__;
     const id = crypto.randomUUID();
-    await invoke("resolve_video_preview", { id, path });
+    await invoke("resolve_video_preview", { id, path, hevc: true });
     let frames = [];
     do {
       await new Promise((resolve) => setTimeout(resolve, 100));

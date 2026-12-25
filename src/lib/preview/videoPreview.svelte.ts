@@ -93,6 +93,7 @@ export class VideoPreview {
     const info = await invokeLogged<VideoPreviewInfo>("resolve_video_preview", {
       id: this.id,
       path: this.path,
+      hevc: playsHevc(),
     });
     if (this.#closed) {
       this.#send("close_video_preview");

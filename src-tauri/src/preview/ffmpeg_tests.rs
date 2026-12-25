@@ -138,7 +138,7 @@ fn what_the_webview_cannot_decode_gets_a_light_version_and_is_reused() {
         return;
     }
     let window = Window::new(&dir.path().join("cache"));
-    let info = window.previews.open("a".into(), &video);
+    let info = window.previews.open("a".into(), &video, true);
     assert_eq!(info.preview_mode, VideoPreviewMode::Native);
     assert_eq!(info.playback_path, video.to_string_lossy());
 
@@ -152,7 +152,7 @@ fn what_the_webview_cannot_decode_gets_a_light_version_and_is_reused() {
     // Also after renaming it, which is what this app does all day.
     let renamed = dir.path().join("Beach.avi");
     fs::rename(&video, &renamed).unwrap();
-    let info = window.previews.open("b".into(), &renamed);
+    let info = window.previews.open("b".into(), &renamed, true);
     assert_eq!(info.preview_mode, VideoPreviewMode::Light);
     assert!(info.poster_path.is_some());
     window
@@ -173,7 +173,7 @@ fn a_container_is_changed_without_touching_the_picture() {
         return;
     }
     let window = Window::new(&dir.path().join("cache"));
-    window.previews.open("a".into(), &video);
+    window.previews.open("a".into(), &video, true);
     window
         .previews
         .fall_back("a", VideoPreviewMode::Native, false);
@@ -188,7 +188,7 @@ fn a_container_is_changed_without_touching_the_picture() {
     assert_eq!(copied.codec, "h264");
     // AC-3 would not be heard.
     assert_eq!(copied.sound.as_deref(), Some("aac"));
-    let info = window.previews.open("b".into(), &video);
+    let info = window.previews.open("b".into(), &video, true);
     assert_eq!(info.preview_mode, VideoPreviewMode::Proxy);
 
     // The webview refuses that one too.
@@ -208,7 +208,7 @@ fn a_file_that_is_not_a_video_ends_in_an_explanation() {
         return;
     }
     let window = Window::new(&dir.path().join("cache"));
-    window.previews.open("a".into(), &video);
+    window.previews.open("a".into(), &video, true);
     window
         .previews
         .fall_back("a", VideoPreviewMode::Native, false);
@@ -271,7 +271,7 @@ fn a_cancelled_light_version_goes_on_where_it_was() {
         return;
     }
     let window = Window::new(&dir.path().join("cache"));
-    window.previews.open("a".into(), &video);
+    window.previews.open("a".into(), &video, true);
     window
         .previews
         .fall_back("a", VideoPreviewMode::Native, false);
@@ -305,7 +305,7 @@ fn a_video_can_be_renamed_while_its_preview_is_being_made() {
         return;
     }
     let window = Window::new(&dir.path().join("cache"));
-    window.previews.open("a".into(), &video);
+    window.previews.open("a".into(), &video, true);
     window.previews.filmstrip("a").unwrap();
     window
         .previews
@@ -327,13 +327,13 @@ fn another_video_stops_what_was_being_made() {
     }
     fs::write(&second, "another").unwrap();
     let window = Window::new(&dir.path().join("cache"));
-    window.previews.open("a".into(), &first);
+    window.previews.open("a".into(), &first, true);
     window.previews.filmstrip("a").unwrap();
     window
         .previews
         .fall_back("a", VideoPreviewMode::Native, false);
     window.update();
-    window.previews.open("b".into(), &second);
+    window.previews.open("b".into(), &second, true);
     // Whoever was working lets go of its turn within a moment.
     let start = std::time::Instant::now();
     drop(lock(&window.previews.shared.copying));
@@ -353,7 +353,7 @@ fn the_strip_and_the_waveform_are_made_once() {
         return;
     }
     let window = Window::new(&dir.path().join("cache"));
-    window.previews.open("a".into(), &video);
+    window.previews.open("a".into(), &video, true);
     let frames = window.previews.filmstrip("a").unwrap();
     assert_eq!(frames.len(), 20);
     assert!(frames.iter().all(|frame| frame.file.is_none()));
@@ -375,4 +375,21 @@ fn the_strip_and_the_waveform_are_made_once() {
     let kept = dir.path().join("cache/filmstrips");
     assert!(fs::read_dir(kept).unwrap().count() == 2);
     assert_eq!(window.previews.waveform("a").unwrap(), Some(waveform));
+}
+
+#[test]
+fn without_hevc_the_first_frame_does_not_wait_for_a_failure() {
+    let dir = tempfile::tempdir().unwrap();
+    let video = dir.path().join("clip.mkv");
+    if !clip(&video, 2, &H264) {
+        return;
+    }
+    let window = Window::new(&dir.path().join("cache"));
+    window.previews.open("a".into(), &video, false);
+    let (id, event) = window.events.recv_timeout(PATIENCE).unwrap();
+    let PreviewEvent::Update(PreviewUpdate::Poster { path }) = event else {
+        panic!("only the poster was expected");
+    };
+    assert_eq!(id, "a");
+    assert!(Path::new(&path).is_file());
 }
