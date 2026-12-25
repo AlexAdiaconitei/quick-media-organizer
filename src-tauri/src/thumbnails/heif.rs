@@ -11,6 +11,14 @@ use std::path::Path;
 /// The boxes of a phone photo take a few KB; this only stops nonsense.
 const MAX_META_BYTES: u64 = 4 * 1024 * 1024;
 
+/// By content: phones and chats rename these files to `.jpg`.
+pub fn is_heif(path: &Path) -> bool {
+    let mut start = [0; 8];
+    File::open(path)
+        .and_then(|mut file| file.read_exact(&mut start))
+        .is_ok_and(|()| &start[4..] == b"ftyp")
+}
+
 /// Width and height as shown, after the rotation stored in the file. `None`
 /// when the file does not say, or crops the image in a way not handled here.
 pub fn displayed_size(path: &Path) -> Option<(u32, u32)> {

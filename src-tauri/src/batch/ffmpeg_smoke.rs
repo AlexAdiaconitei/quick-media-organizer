@@ -18,6 +18,7 @@ use super::{
     BatchItemState, BatchItemStatus, BatchJobStatus, BatchProgressSummary, BatchSettings,
     HardwareAcceleration, ImageFormat, OutputMode, VideoBackend, VideoCodec,
 };
+use crate::metadata::fixtures;
 use crate::video::{find_binary, no_window_command};
 
 struct SilentEvents;
@@ -398,6 +399,90 @@ fn ffmpeg_accepts_the_image_flags_and_resizes_the_long_edge() {
         let output = PathBuf::from(job.items[0].output_path.clone().unwrap());
         assert_eq!(output.extension().unwrap(), expected_ext);
         assert_eq!(dimensions(&output), (800, 450));
+    }
+}
+
+/// Whatever way the camera was held, the converted photo is seen upright, and
+/// its EXIF describes the converted photo and not the original.
+#[test]
+fn converted_photos_are_upright_for_every_orientation() {
+    if !ffmpeg_available() {
+        eprintln!("skipping: ffmpeg not installed");
+        return;
+    }
+
+    for source_ext in ["jpg", "png", "webp"] {
+        let dir = tempfile::tempdir().unwrap();
+        let sources: Vec<(PathBuf, Vec<u8>)> = (1..=8)
+            .map(|orientation| {
+                let path = dir.path().join(format!("{orientation}.{source_ext}"));
+                fixtures::write_photo(&path, orientation, orientation);
+                let content = fs::read(&path).unwrap();
+                (path, content)
+            })
+            .collect();
+        for format in [ImageFormat::Jpeg, ImageFormat::Webp] {
+            for max_edge in [None, Some(200)] {
+                let mut settings = lenient(out_dir(dir.path()));
+                settings.image.format = format;
+                settings.image.quality = 95;
+                settings.image.max_edge = max_edge;
+                settings.image.keep_metadata = true;
+                settings.concurrency = 4;
+                let paths = sources
+                    .iter()
+                    .map(|(path, _)| path.to_string_lossy().to_string())
+                    .collect();
+
+                let job = run(paths, settings);
+
+                let size = if max_edge.is_some() {
+                    (200, 120)
+                } else {
+                    (400, 240)
+                };
+                for item in &job.items {
+                    let case = format!("{} to {format:?}, {max_edge:?}", item.file_name);
+                    assert_eq!(item.state, BatchItemState::Done, "{case}: {:?}", item.error);
+                    let output = PathBuf::from(item.output_path.clone().unwrap());
+                    fixtures::assert_upright(&output, &case);
+                    let exif = fixtures::read_exif(&output);
+                    assert_eq!(exif.pixel_size, Some(size), "{case}");
+                    assert_eq!(exif.make.as_deref(), Some("QMO"), "{case}");
+                    let sideways = !item.file_name.starts_with('1');
+                    assert_eq!(exif.has_thumbnail, !sideways, "{case}");
+                }
+            }
+        }
+        for (path, content) in &sources {
+            assert_eq!(&fs::read(path).unwrap(), content, "an original changed");
+        }
+    }
+}
+
+/// A TIFF is an EXIF block as large as its pixels, more than a JPEG can hold.
+#[test]
+fn a_tiff_converts_with_its_details_and_without_stopping_the_batch() {
+    if !ffmpeg_available() {
+        eprintln!("skipping: ffmpeg not installed");
+        return;
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("scan.tif");
+    fixtures::write_tiff(&source, 6);
+    for format in [ImageFormat::Jpeg, ImageFormat::Webp] {
+        let mut settings = lenient(out_dir(dir.path()));
+        settings.image.format = format;
+        settings.image.quality = 95;
+
+        let job = run(vec![source.to_string_lossy().to_string()], settings);
+
+        assert_eq!(job.done, 1, "{format:?}: {:?}", job.items[0].error);
+        let output = PathBuf::from(job.items[0].output_path.clone().unwrap());
+        fixtures::assert_upright(&output, "a TIFF");
+        assert_eq!(fixtures::read_exif(&output).make.as_deref(), Some("QMO"));
+        assert!(fs::metadata(&output).unwrap().len() < 64 * 1024);
     }
 }
 

@@ -46,6 +46,11 @@ entries out of `Unreleased` and into a `## [x.y.z]` section.
 
 ### Fixed
 
+- Batch conversion no longer leaves photos sideways, upside down or mirrored when
+  it keeps their metadata: the pixels came out upright, but the file still asked
+  viewers to turn them.
+- Converting a TIFF photo no longer stops the whole batch when it keeps its
+  metadata.
 - Trimming a video no longer leaves seconds of sound without a picture at the
   start.
 - A trimmed video that is too long, out of sync or does not play is discarded
