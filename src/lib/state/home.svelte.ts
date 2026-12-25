@@ -114,13 +114,22 @@ export class Home {
     this.#selectedId = workspace.id;
   }
 
-  /// Puts the keyboard on the selected folder.
+  /// Puts the keyboard on the selected folder, unless a dialog is open.
   focus = async () => {
+    // After drawing, so that a dialog that has just closed does not count.
     await tick();
     const row = this.list?.querySelector<HTMLElement>(".workspace-open[tabindex='0']");
-    row?.focus();
-    row?.scrollIntoView({ block: "nearest" });
+    if (!row || document.querySelector('[aria-modal="true"]')) return;
+    row.focus();
+    row.scrollIntoView({ block: "nearest" });
   };
+
+  /// Same, but only if what had the keyboard is gone: the user may have moved
+  /// on to something else.
+  async #focusIfLost() {
+    await tick();
+    if (this.list && document.activeElement === document.body) await this.focus();
+  }
 
   /// Moves the selection. From the search field, the focus stays there.
   move(to: "previous" | "next" | "first" | "last") {
@@ -179,7 +188,7 @@ export class Home {
   finishRenaming = async (workspace: WorkspaceInfo, name: string | null) => {
     if (this.renamingId !== workspace.id) return;
     this.renamingId = null;
-    void this.focus();
+    void this.#focusIfLost();
     if (name === null || name.trim() === workspace.name) return;
     await this.#update(workspace, { name });
   };
@@ -196,7 +205,7 @@ export class Home {
       );
       // One that was on its way does not know about this change.
       if (this.checking) void this.refresh();
-      void this.focus();
+      void this.#focusIfLost();
     } catch (error) {
       this.#failed(error);
     }

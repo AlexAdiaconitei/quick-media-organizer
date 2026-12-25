@@ -49,7 +49,7 @@ const closed = () => ({ ...buildScreenshotWorkspaceState(), folder_path: null })
 
 beforeEach(() => {
   vi.stubGlobal("navigator", { platform: "Win32", language: "en" });
-  vi.stubGlobal("document", undefined);
+  vi.stubGlobal("document", { activeElement: null, querySelector: () => null, getElementById: () => null, documentElement: {} });
   backend.pending.length = 0;
   app = new App();
   app.workspace.data = closed();

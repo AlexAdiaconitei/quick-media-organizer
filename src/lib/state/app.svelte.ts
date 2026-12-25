@@ -73,7 +73,7 @@ export class App {
     await listen("queue-dates-ready", () => void workspace.settleQueue());
     const bootstrap = await invokeLogged<Bootstrap>("get_bootstrap");
     preferences.apply(bootstrap.settings);
-    workspace.data = bootstrap.state;
+    workspace.start(bootstrap.state);
     home.show(bootstrap.workspaces);
     if (!bootstrap.settings.first_run_completed && bootstrap.workspaces.length === 0) {
       preferences.introduce();
@@ -101,7 +101,8 @@ export class App {
     this.started = true;
     await tick();
     removeSplash();
-    this.focusMain();
+    // By now the user may be using something else.
+    if (document.activeElement === document.body) this.focusMain();
   }
 
   #showNotice({ key, args }: StorageNotice) {

@@ -72,6 +72,9 @@ entries out of `Unreleased` and into a `## [x.y.z]` section.
 - The welcome screen no longer flashes at every start, nor comes back when "Don't
   show again" was not ticked.
 - `Esc` closes Help and Options when they are opened from the welcome screen.
+- While the app was still starting, it could take the keyboard away from an open
+  dialog, so a folder being typed ended up as the file name, and could replace the
+  folder you had just opened with the last one.
 - Batch conversion no longer leaves photos sideways, upside down or mirrored when
   it keeps their metadata: the pixels came out upright, but the file still asked
   viewers to turn them.

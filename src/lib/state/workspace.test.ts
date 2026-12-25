@@ -13,6 +13,8 @@ vi.mock("../errorReporter", () => ({
   initErrorReporting: () => {},
 }));
 
+vi.mock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
+
 import { buildScreenshotWorkspaceState } from "../screenshotDemo";
 import type { FrontendState } from "../types";
 import { App } from "./app.svelte";
@@ -138,5 +140,34 @@ describe("the dates of the album arriving", () => {
 
     expect(app.workspace.data.current_index).toBe(4);
     expect(app.workspace.renameValue).toBe("sea");
+  });
+});
+
+describe("opening a folder while the app starts", () => {
+  it("is not undone by the state from before", async () => {
+    void app.start();
+    const answer = async (command: string, value: unknown) => {
+      await settle();
+      const [call] = backend.pending.splice(commands().indexOf(command), 1);
+      expect(call?.command).toBe(command);
+      call.answer(value);
+    };
+    void app.workspace.open("C:/new");
+    await settle();
+
+    // The folder first, if it was already asked for.
+    if (commands().includes("open_folder")) await answer("open_folder", at(3));
+    await answer("get_bootstrap", {
+      settings: { first_run_completed: true },
+      state: at(0, { folder_path: null }),
+      workspaces: [],
+      notices: [],
+    });
+    await settle();
+    if (commands().includes("open_folder")) await answer("open_folder", at(3));
+    await settle();
+
+    expect(app.workspace.data.current_index).toBe(3);
+    expect(app.workspace.data.folder_path).toBeTruthy();
   });
 });

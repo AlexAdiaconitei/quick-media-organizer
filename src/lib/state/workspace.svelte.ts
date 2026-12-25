@@ -1,3 +1,5 @@
+import { tick } from "svelte";
+
 import { invokeLogged, reportError } from "../errorReporter";
 import { format, t, translate } from "../i18n";
 import { modLabel } from "../shortcuts";
@@ -78,8 +80,21 @@ export class Workspace {
     this.#jobs = jobs;
   }
 
+  /// Ready to type the next name, unless a dialog is open: what is being typed
+  /// there would end up in the name of the file.
   focusRename() {
-    queueMicrotask(() => this.renameInput?.focus());
+    // After drawing, so that a dialog that has just closed does not count.
+    void tick().then(() => {
+      if (this.renameInput && !document.querySelector('[aria-modal="true"]')) {
+        this.renameInput.focus();
+      }
+    });
+  }
+
+  /// What the backend had when the app started. A folder asked for before the
+  /// answer arrives is newer.
+  start(state: FrontendState) {
+    if (this.#openings === 0) this.data = state;
   }
 
   /// Any folder, on the list or not. False if another opening replaced it.

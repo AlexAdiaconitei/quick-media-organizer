@@ -134,6 +134,19 @@ test("the whole list works from the keyboard", async ({ album, launch, workDir }
   await expect(page.locator(".selected .workspace-open")).toBeFocused();
   expect(await readdir(workDir)).toContain("four");
 
+  // Leaving the name with the mouse saves it, and the keyboard goes along.
+  await page.keyboard.press("F2");
+  await page.keyboard.type("Beach 2");
+  await page.getByRole("button", { name: "Options" }).focus();
+  await expect(selected(app)).toHaveText("Beach 2");
+  await expect(page.getByRole("button", { name: "Options" })).toBeFocused();
+  await page.locator(".selected .workspace-open").focus();
+  await page.keyboard.press("F2");
+  await page.keyboard.type("Beach");
+  await page.keyboard.press("Enter");
+  await expect(selected(app)).toHaveText("Beach");
+  await expect(page.locator(".selected .workspace-open")).toBeFocused();
+
   // Pin from the menu: it goes to the top and stays selected.
   await page.keyboard.press("Tab");
   await page.keyboard.press("Enter");
