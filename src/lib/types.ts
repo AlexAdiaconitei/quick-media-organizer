@@ -62,6 +62,7 @@ export interface AppSettings {
   layout_mode?: LayoutMode;
   show_metadata?: boolean;
   video_with_sound?: boolean;
+  preview_cache_gb?: number;
   last_folder_path?: string | null;
 }
 
@@ -98,13 +99,13 @@ export interface Bootstrap {
 
 export type Locale = "en" | "es";
 
-export type VideoPreviewMode = "native" | "proxy" | "unavailable";
+/// The file itself, the same video in another container, or a 540p version.
+export type VideoPreviewMode = "native" | "proxy" | "light";
 
 export interface VideoPreviewInfo {
   playback_path: string;
   poster_path?: string | null;
   mode: VideoPreviewMode;
-  hint?: string | null;
 }
 
 export interface MediaFileDiagnosis {
