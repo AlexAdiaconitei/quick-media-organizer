@@ -27,6 +27,7 @@ pub fn is_video_extension(ext: &str) -> bool {
 }
 
 /// What one look at an album finds, before opening any file.
+#[cfg_attr(not(test), expect(dead_code))] // Until the opening uses it.
 #[derive(Debug, Default)]
 pub struct Album {
     /// Not sorted.
@@ -72,6 +73,7 @@ impl FoundFile {
 
 /// Reads the whole tree once. An album whose media is all in subfolders is
 /// opened with them, whatever `recursive` says.
+#[cfg_attr(not(test), expect(dead_code))] // Until the opening uses it.
 pub fn read_album(root: &Path, recursive: bool) -> Result<Album, String> {
     let (files, subfolders) = walk(root, usize::MAX)?;
     let below = files.iter().filter(|file| !file.in_root).count();

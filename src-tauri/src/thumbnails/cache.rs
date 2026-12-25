@@ -49,7 +49,11 @@ impl ImageCache {
         let image = render()?;
         self.store(&file, &image)?;
         // Also on the first one, for what earlier sessions left.
-        if self.stores.fetch_add(1, Ordering::Relaxed) % STORES_PER_PRUNE == 0 {
+        if self
+            .stores
+            .fetch_add(1, Ordering::Relaxed)
+            .is_multiple_of(STORES_PER_PRUNE)
+        {
             self.prune();
         }
         Ok(file)

@@ -10,6 +10,8 @@ mod batch;
 mod capabilities;
 mod commands;
 mod cut;
+// The opening of an album does not use most of it yet.
+#[expect(dead_code)]
 mod details;
 mod error_log;
 mod fs_util;
@@ -19,6 +21,8 @@ mod media;
 mod metadata;
 mod models;
 mod path_util;
+// The opening of an album does not use it yet.
+#[cfg_attr(not(test), expect(dead_code))]
 mod queue_order;
 mod rename;
 mod session;
