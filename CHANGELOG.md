@@ -51,6 +51,11 @@ entries out of `Unreleased` and into a `## [x.y.z]` section.
 - Cuts that have not been exported are saved as they are made. They are there when
   you open the video again, also after moving or renaming it, and the app warns you
   if the video has changed since.
+- The editor can also take clips out of a video, one file for each. Clips can
+  overlap, and be duplicated, renamed, played and put in another order. All of them
+  or only the chosen ones are exported, apart or joined in one video in the order of
+  the list. If one fails the others go on, and it can be tried again alone. Clips are
+  saved next to the cuts of the same video, and neither changes the other.
 - Added a grid with the whole folder, opened with `G`, `Alt+G` or the switch in the
   header, on the file you were looking at. It filters by photos, videos, Live Photos,
   pending and done, searches by name, and sorts by date taken, name, date modified,
