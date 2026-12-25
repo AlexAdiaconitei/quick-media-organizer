@@ -29,6 +29,7 @@ const TEXT = {
     away: "Disk not available",
     retry: "Try again",
     stillAway: "is still not available",
+    homeWaits: "is waiting for its disk",
     left: / · \d+% · .*× speed · .* left/,
   },
   es: {
@@ -43,6 +44,7 @@ const TEXT = {
     away: "Disco no disponible",
     retry: "Reintentar",
     stillAway: "sigue sin estar disponible",
+    homeWaits: "está esperando a su disco",
     left: / · \d+% · velocidad .*× · quedan /,
   },
 };
@@ -195,6 +197,8 @@ for (const [locale, text] of Object.entries(TEXT)) {
     await expect(() => rename(album, away)).toPass();
     // With the settings that the first run left, not those of the fixture.
     const { page } = await launch("data", { settings: undefined });
+    await expect(page.locator(".home .job")).toContainText(text.homeWaits);
+    await takePictures(page, `disk-away-home-${locale}`);
     await page.getByRole("button", { name: text.batch }).first().click();
     await expect(page.locator(".batch-pace")).toHaveText(text.away);
     await expect(page.locator(".batch-progress .option-hint")).toContainText(album);

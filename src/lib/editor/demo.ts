@@ -2,6 +2,7 @@
 import { untrack } from "svelte";
 import type { Attachment } from "svelte/attachments";
 
+import type { TimelineFrame, TimelineSound } from "./backdrop";
 import type { FramePlayer, TimelineEditor, TimelineOptions } from "./editor.svelte";
 import { formatPrecise, frameAt } from "./time";
 
@@ -21,6 +22,34 @@ export function demoOptions(params: URLSearchParams): TimelineOptions {
       endMs: parts === 1 ? durationMs : i * slot + slot * 0.75,
     })),
     keyframes: Array.from({ length: Math.ceil(durationMs / 10_000) }, (_, i) => i * 10_000),
+  };
+}
+
+export function demoFrames(durationMs: number): TimelineFrame[] {
+  const canvas = document.createElement("canvas");
+  canvas.width = 170;
+  canvas.height = 96;
+  const context = canvas.getContext("2d");
+  return Array.from({ length: 40 }, (_, i) => {
+    if (context) {
+      context.fillStyle = `hsl(${i * 9} 45% 40%)`;
+      context.fillRect(0, 0, 170, 96);
+      context.fillStyle = `hsl(${i * 9} 45% 65%)`;
+      context.beginPath();
+      context.arc(20 + i * 3, 48, 22, 0, 7);
+      context.fill();
+    }
+    return { atMs: ((i + 0.5) * durationMs) / 40, url: canvas.toDataURL("image/jpeg") };
+  });
+}
+
+export function demoSound(durationMs: number): TimelineSound {
+  const count = 20_000;
+  return {
+    peakMs: durationMs / count,
+    peaks: Array.from({ length: count }, (_, i) =>
+      Math.round(Math.abs(Math.sin(i / 700) * Math.sin(i / 13)) * 200),
+    ),
   };
 }
 

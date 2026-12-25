@@ -83,6 +83,8 @@ fn with_write_access(path: &Path, act: impl Fn(&Path) -> io::Result<()>) -> io::
 /// Moves a file with its timestamps. Never replaces another one: if `to` is
 /// taken the error is `AlreadyExists` and nothing changes.
 pub fn move_file_preserve(from: &Path, to: &Path) -> io::Result<()> {
+    // Also while it is copied to another disk and deleted from this one.
+    let _hold = crate::readers::hold(from);
     if let Some(parent) = to.parent() {
         fs::create_dir_all(parent)?;
     }
@@ -116,6 +118,8 @@ fn move_to_another_disk(from: &Path, to: &Path) -> io::Result<()> {
 /// system. This one fails with `AlreadyExists`, and the system checks and moves
 /// in a single step.
 pub fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
+    // Windows does not rename what ffmpeg is reading for a preview.
+    let _hold = crate::readers::hold(from);
     let renamed = rename_if_free(from, to);
     #[cfg(test)]
     steps::taken(to);

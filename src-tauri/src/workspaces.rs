@@ -6,7 +6,8 @@
 //! step nothing of the open workspace changes, in memory or on disk.
 
 use crate::details::AlbumDetails;
-use crate::models::SessionStats;
+use crate::media::{build_media_item_from_paths, is_media_extension, is_video_extension};
+use crate::models::{MediaItem, SessionStats};
 use crate::state::AppState;
 use crate::storage::folder::Match;
 use crate::storage::{
@@ -425,6 +426,27 @@ pub fn list(storage: &Storage) -> Result<Vec<WorkspaceInfo>, String> {
         .collect())
 }
 
+/// The file whose picture stands for the folder: its first photo by name, or
+/// its first video. Only looks at the names in the folder itself.
+pub fn cover(storage: &Storage, id: &WorkspaceId) -> Result<Option<MediaItem>, String> {
+    let workspace = storage.workspace(id)?;
+    // One that went away has no cover, which its availability already explains.
+    let Ok(entries) = std::fs::read_dir(&workspace.path) else {
+        return Ok(None);
+    };
+    let first = entries
+        .flatten()
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()))
+        .filter_map(|entry| {
+            let path = entry.path();
+            let extension = path.extension()?.to_str()?;
+            let is_video = is_video_extension(extension);
+            is_media_extension(extension).then_some((is_video, entry.file_name(), path))
+        })
+        .min();
+    Ok(first.map(|(_, _, path)| build_media_item_from_paths(&[path.to_string_lossy().into()])))
+}
+
 /// One thread per folder, because one that is out of reach can block for
 /// minutes. While it does, asking again does not start another.
 fn check_all(
@@ -525,6 +547,30 @@ mod tests {
         let slow = read_ahead(&state, &first);
         state.remove_workspace(&added.id, false).unwrap();
         assert!(matches!(put_in_place(&mut state, slow), Ok(Outcome::Stale)));
+    }
+
+    #[test]
+    fn the_cover_is_the_first_photo_or_else_the_first_video() {
+        let dir = tempfile::tempdir().unwrap();
+        let storage = Storage::new(dir.path().join("data"));
+        let path = dir.path().join("album");
+        fs::create_dir_all(path.join("0.jpg")).unwrap();
+        let id = storage
+            .add_workspace(&Folder::probe(&path).unwrap())
+            .unwrap()
+            .id;
+        let name = || cover(&storage, &id).unwrap().map(|item| item.file_name);
+
+        fs::write(path.join("0.txt"), "text").unwrap();
+        assert_eq!(name(), None);
+        fs::write(path.join("a.mp4"), "video").unwrap();
+        assert_eq!(name().as_deref(), Some("a.mp4"));
+        fs::write(path.join("c.jpg"), "photo").unwrap();
+        fs::write(path.join("b.HEIC"), "photo").unwrap();
+        assert_eq!(name().as_deref(), Some("b.HEIC"));
+
+        fs::rename(&path, dir.path().join("moved")).unwrap();
+        assert_eq!(name(), None);
     }
 
     #[test]

@@ -1172,6 +1172,11 @@ impl AppState {
         Ok(self.app_settings.clone())
     }
 
+    pub fn set_preview_cache_limit(&mut self, gigabytes: u32) -> Result<(), String> {
+        self.app_settings.preview_cache_gb = gigabytes;
+        self.storage.save_settings(&self.app_settings)
+    }
+
     pub fn complete_first_run(&mut self) -> Result<(), String> {
         self.app_settings.first_run_completed = true;
         self.storage.save_settings(&self.app_settings)

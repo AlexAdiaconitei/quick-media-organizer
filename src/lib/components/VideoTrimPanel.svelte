@@ -26,7 +26,7 @@
   let duration = $state(0);
   let trimStart = $state(0);
   let trimEnd = $state(0);
-  let lastVideoSrc = $state("");
+  let lastVideo = "";
 
   const canApply = $derived(
     ffmpegAvailable &&
@@ -66,9 +66,11 @@
     const nextDuration = videoRef.duration;
     if (!Number.isFinite(nextDuration) || nextDuration <= 0) return;
 
-    const src = videoRef.currentSrc || videoRef.src;
-    if (src !== lastVideoSrc) {
-      lastVideoSrc = src;
+    // Not its address: the same video may go on in a copy made for it, and the
+    // marks have to stay.
+    const video = videoRef.dataset.media || videoRef.currentSrc || videoRef.src;
+    if (video !== lastVideo) {
+      lastVideo = video;
       duration = nextDuration;
       if (screenshotDemo) {
         trimStart = nextDuration * 0.12;
@@ -82,8 +84,10 @@
       return;
     }
 
+    // A copy may last some milliseconds more, and that is nothing to trim.
+    const untouched = trimEnd >= duration - 0.05;
     duration = nextDuration;
-    trimEnd = Math.min(trimEnd, nextDuration);
+    trimEnd = untouched ? nextDuration : Math.min(trimEnd, nextDuration);
     trimStart = Math.min(trimStart, trimEnd - 0.05);
   }
 

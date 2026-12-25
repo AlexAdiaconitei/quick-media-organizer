@@ -14,6 +14,7 @@ mod cut;
 #[cfg(test)]
 mod data_loss_tests;
 mod details;
+mod encoder_gate;
 mod error_log;
 mod file_locks;
 mod fs_util;
@@ -28,7 +29,9 @@ mod models;
 #[cfg(test)]
 mod opening_tests;
 mod path_util;
+mod preview;
 mod queue_order;
+mod readers;
 mod rename;
 mod shutdown;
 mod state;
@@ -41,7 +44,6 @@ mod video;
 mod workspace_tests;
 mod workspaces;
 
-use app_paths::CacheDir;
 use batch::checkpoint::CheckpointStore;
 use batch::desktop::{EncoderSource, JobGate, Sequence};
 use batch::JobQueue;
@@ -72,6 +74,7 @@ macro_rules! command_handler {
             $crate::commands::workspace::open_folder,
             $crate::commands::workspace::get_bootstrap,
             $crate::commands::workspace::list_workspaces,
+            $crate::commands::workspace::get_workspace_cover,
             $crate::commands::workspace::open_workspace,
             $crate::commands::workspace::add_workspace,
             $crate::commands::workspace::update_workspace,
@@ -94,6 +97,12 @@ macro_rules! command_handler {
             $crate::commands::organize::toggle_favorite_folder,
             // Video
             $crate::commands::video::resolve_video_preview,
+            $crate::commands::video::fall_back_video_preview,
+            $crate::commands::video::focus_video_preview,
+            $crate::commands::video::cancel_video_preview,
+            $crate::commands::video::close_video_preview,
+            $crate::commands::video::request_filmstrip,
+            $crate::commands::video::get_waveform,
             $crate::commands::video::diagnose_media_file,
             $crate::commands::video::trim_current_video,
             $crate::commands::video::probe_video_duration,
@@ -123,6 +132,7 @@ macro_rules! command_handler {
             $crate::commands::settings::complete_first_run,
             $crate::commands::settings::set_locale,
             $crate::commands::settings::set_ui_preferences,
+            $crate::commands::settings::set_preview_cache_limit,
             // System
             $crate::commands::system::check_ffmpeg,
             $crate::commands::system::report_error,
@@ -161,8 +171,12 @@ fn manage_state<R: Runtime>(
     });
     app.manage(Arc::clone(&state.storage));
     app.manage(state.locks.clone());
+    app.manage(preview::desktop::connect(
+        app,
+        &cache_dir,
+        state.app_settings.preview_cache_gb,
+    ));
     app.manage(SharedState::new(state));
-    app.manage(CacheDir(cache_dir));
     app.manage(Closing::default());
     app.manage(StateQueue::default());
     app.manage(JobQueue::default());
@@ -245,6 +259,7 @@ pub fn run() {
         .run(|app, event| {
             // Ways out that never ask the window, like Cmd+Q or a restart.
             if let RunEvent::Exit = event {
+                app.state::<preview::VideoPreviews>().close_all();
                 let _ = app.state::<Arc<Storage>>().flush();
             }
         });

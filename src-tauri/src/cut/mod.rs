@@ -21,6 +21,7 @@ mod verify;
 pub use files::{move_to_free_name, names_beside, set_aside, Fingerprint, Publication};
 pub use note::{TrimNote, TrimStage};
 pub use publish::PreparedCut;
+pub use space::available as available_space;
 
 use crate::batch::video_backend::{next_attempt_index, resolve_video_encoding, VideoEncodeAttempt};
 use crate::batch::{VideoBackendCapability, VideoCodec, VideoSettings};

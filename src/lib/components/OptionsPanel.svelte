@@ -8,29 +8,36 @@
   let {
     locale,
     open,
+    hasFolder = true,
     repositoryUrl = null,
     sortMode = $bindable<SortMode>("exif_date"),
     scanRecursive = $bindable(false),
     renameMode = $bindable<RenameMode>("free"),
     layoutMode = $bindable<LayoutMode>("sidebar"),
     videoWithSound = $bindable(false),
+    previewCacheGb = 5,
     errorLogCount = 0,
     errorLogPath = "",
     onClose,
     onLocaleChange,
+    onPreviewCacheChange,
   }: {
     locale: Locale;
     open: boolean;
+    /// Without one, what belongs to a folder has nothing to act on.
+    hasFolder?: boolean;
     repositoryUrl?: string | null;
     sortMode?: SortMode;
     scanRecursive?: boolean;
     renameMode?: RenameMode;
     layoutMode?: LayoutMode;
     videoWithSound?: boolean;
+    previewCacheGb?: number;
     errorLogCount?: number;
     errorLogPath?: string;
     onClose: () => void;
     onLocaleChange: (locale: Locale) => void;
+    onPreviewCacheChange: (gigabytes: number) => void;
   } = $props();
 
   const sortOptions = $derived([
@@ -43,6 +50,13 @@
     { value: "free" as RenameMode, label: t(locale, "options.renameFree") },
     { value: "prefix_counter" as RenameMode, label: t(locale, "options.renamePrefix") },
   ]);
+
+  /// Also one set by hand in the settings file.
+  const cacheOptions = $derived(
+    [...new Set([2, 5, 10, 20, 50, previewCacheGb])]
+      .sort((a, b) => a - b)
+      .map((value) => ({ value, label: `${value} GB` })),
+  );
 
   const layoutOptions = $derived([
     { value: "sidebar" as LayoutMode, label: t(locale, "options.layoutSidebar") },
@@ -66,21 +80,23 @@
     >
       <h2>{t(locale, "options.title")}</h2>
       <div class="options-grid">
-        <div class="field-label">
-          {t(locale, "options.sort")}
-          <Select
-            value={sortMode}
-            options={sortOptions}
-            onchange={(mode) => (sortMode = mode)}
-            ariaLabel={t(locale, "options.sort")}
-          />
-        </div>
+        {#if hasFolder}
+          <div class="field-label">
+            {t(locale, "options.sort")}
+            <Select
+              value={sortMode}
+              options={sortOptions}
+              onchange={(mode) => (sortMode = mode)}
+              ariaLabel={t(locale, "options.sort")}
+            />
+          </div>
 
-        <Switch
-          bind:checked={scanRecursive}
-          label={t(locale, "options.recursive")}
-          hint={t(locale, "options.recursiveHint")}
-        />
+          <Switch
+            bind:checked={scanRecursive}
+            label={t(locale, "options.recursive")}
+            hint={t(locale, "options.recursiveHint")}
+          />
+        {/if}
 
         <Switch
           bind:checked={videoWithSound}
@@ -89,14 +105,27 @@
         />
 
         <div class="field-label">
-          {t(locale, "options.renameMode")}
+          {t(locale, "options.previewCache")}
           <Select
-            value={renameMode}
-            options={renameOptions}
-            onchange={(mode) => (renameMode = mode)}
-            ariaLabel={t(locale, "options.renameMode")}
+            value={previewCacheGb}
+            options={cacheOptions}
+            onchange={onPreviewCacheChange}
+            ariaLabel={t(locale, "options.previewCache")}
           />
+          <span class="option-hint">{t(locale, "options.previewCacheHint")}</span>
         </div>
+
+        {#if hasFolder}
+          <div class="field-label">
+            {t(locale, "options.renameMode")}
+            <Select
+              value={renameMode}
+              options={renameOptions}
+              onchange={(mode) => (renameMode = mode)}
+              ariaLabel={t(locale, "options.renameMode")}
+            />
+          </div>
+        {/if}
 
         <div class="field-label">
           {t(locale, "options.layout")}

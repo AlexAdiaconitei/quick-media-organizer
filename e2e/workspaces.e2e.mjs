@@ -4,21 +4,13 @@ import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promise
 import { join } from "node:path";
 import { expect } from "playwright/test";
 
-import { test } from "./app.mjs";
+import { invoke, test } from "./app.mjs";
 
 /** Asks the window to close, as its X button does. @param {any} app */
 async function closeWindow(app) {
   const exited = once(app.child, "exit");
   execFileSync("taskkill", ["/PID", String(app.child.pid)]);
   await exited;
-}
-
-/** @param {any} app @param {string} command @param {object} [args] */
-function invoke(app, command, args = {}) {
-  return app.page.evaluate(
-    ([name, payload]) => /** @type {any} */ (window).__TAURI_INTERNALS__.invoke(name, payload),
-    [command, args],
-  );
 }
 
 test("closing right after skipping keeps the position and the album clean", async ({
@@ -38,6 +30,7 @@ test("closing right after skipping keeps the position and the album clean", asyn
 
   expect(await readdir(album)).toEqual(before);
   app = await launch("data", { settings: undefined });
+  await app.page.keyboard.press("Enter");
   await expect.poll(async () => (await invoke(app, "get_state")).current_index).toBe(2);
 });
 

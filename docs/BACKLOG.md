@@ -471,6 +471,8 @@ El orden de `keep` en 4.3 es ascendente para quitar partes. Para unir clips reor
 solapados, V5 amplía el contrato con una bandera explícita y sus tests.
 
 #### V6. Previsualización de vídeos largos (L)
+**Estado: integrada en `3ac088f`.** 368 pruebas de Rust, 244 de frontend, 12 de la línea de tiempo y 26 e2e. Tres e2e usan PowerShell, que se colgó en todo el equipo al caer Microsoft Defender (evento 5008); se pasaron con copias temporales que bloquean el archivo con Python y leen el título con `tasklist`, sin cambiar lo que comprueban. En el vídeo de 2 h en H.264: primera imagen en 739-891 ms (antes 712-1037, sin mejora) y tira en 2,6-3,0 s. En HEVC sin decodificador, una de cinco primeras imágenes pasó de 1 s (1103 ms); con el equipo saturado no se cumplen los tiempos. HEVC sin la extensión solo está simulado: este equipo la tiene. La tira y la onda se conectan en V4. Sin verificar: macOS, Linux, GPU que no sea NVIDIA, vídeos reales, disco lleno.
+
 Depende de: F3, S1. Resuelve: H16, H17.
 
 - Orden de intentos: original, cambio de contenedor y versión ligera a 540p. El paso al
@@ -484,9 +486,9 @@ Depende de: F3, S1. Resuelve: H16, H17.
 - Forma de onda bajo demanda, en segundo plano y guardada en caché.
 
 Aceptación:
-- [ ] Test de H16: un archivo mayor que el límite sigue existiendo tras la limpieza.
-- [ ] En el vídeo de 2 h, la primera imagen sale en menos de 1 s y la tira en menos de 10 s.
-- [ ] Un HEVC se ve en una máquina sin la extensión. Si no se puede probar, se dice.
+- [x] Test de H16: un archivo mayor que el límite sigue existiendo tras la limpieza.
+- [x] En el vídeo de 2 h, la primera imagen sale en menos de 1 s y la tira en menos de 10 s.
+- [x] Un HEVC se ve en una máquina sin la extensión. Si no se puede probar, se dice.
 
 ### Fase O: organización
 

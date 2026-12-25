@@ -19,6 +19,18 @@ import type {
   MediaItem,
 } from "../types";
 
+/// The one that matters most: working, then waiting for its disk, then over
+/// but impossible to record.
+export function jobToShow(jobs: BatchJobStatus[], unrecorded: string[]): BatchJobStatus | null {
+  const pending = jobs.filter((job) => job.running);
+  return (
+    pending.find((job) => !job.waiting_for) ??
+    pending[0] ??
+    jobs.find((job) => unrecorded.includes(job.job_id)) ??
+    null
+  );
+}
+
 /// The queue of conversions and cuts, and the batch panel, as the rest of the
 /// app sees them. Jobs never stop the user from organizing: the backend only
 /// refuses to touch the files that one is using.
@@ -28,6 +40,8 @@ export class Jobs {
   list = $state<BatchJobStatus[]>([]);
   readonly pending = $derived(this.list.filter((job) => job.running));
   readonly running = $derived(this.pending.length > 0);
+  /// Those that are over but could not be recorded: the user has to help.
+  unrecorded = $state.raw<string[]>([]);
   /// Records a job that is over in the open workspace. Set by `Workspace`.
   finalize: (job: BatchJobStatus) => Promise<void> = async () => {};
 
@@ -49,8 +63,7 @@ export class Jobs {
   #changed = new Set<Set<string>>();
 
   #setKnown = () => {};
-  /// Settles when the jobs of the last run are on the list, or cannot be. That
-  /// takes as long as opening the last folder does.
+  /// Settles when the jobs of the last run are on the list, or cannot be.
   readonly known = new Promise<void>((resolve) => (this.#setKnown = resolve));
 
   /// Follows the queue until the returned function is called.
@@ -119,6 +132,8 @@ export class Jobs {
 
   async #record(job: BatchJobStatus) {
     await this.finalize(job);
+    const others = this.unrecorded.filter((id) => id !== job.job_id);
+    this.unrecorded = job.finalized ? others : [...others, job.job_id];
     this.#touch(job.job_id);
   }
 
