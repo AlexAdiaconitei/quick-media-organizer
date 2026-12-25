@@ -42,6 +42,7 @@ describe("the list of shortcuts", () => {
     expect(all.filter((action) => !actions(false, false).includes(action))).toEqual([
       "trimStart",
       "trimEnd",
+      "edit",
       "cancel",
     ]);
   });

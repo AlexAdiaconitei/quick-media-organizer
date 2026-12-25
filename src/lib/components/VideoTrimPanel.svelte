@@ -10,7 +10,9 @@
     notice = "",
     disabled = false,
     screenshotDemo = false,
+    takeMarks,
     onApply,
+    onOpenEditor,
   }: {
     locale: Locale;
     videoRef?: HTMLVideoElement | null;
@@ -20,7 +22,10 @@
     notice?: string;
     disabled?: boolean;
     screenshotDemo?: boolean;
+    /// What was marked on this video when it left the screen.
+    takeMarks?: (video: string) => { start: number; end: number } | null;
     onApply: (trimStart: number, trimEnd: number) => void;
+    onOpenEditor: () => void;
   } = $props();
 
   let duration = $state(0);
@@ -77,9 +82,9 @@
         trimEnd = nextDuration * 0.78;
         videoRef.currentTime = trimStart + (trimEnd - trimStart) * 0.35;
       } else {
-        trimStart = 0;
-        trimEnd = nextDuration;
-        videoRef.currentTime = 0;
+        const marks = takeMarks?.(video);
+        trimStart = marks?.start ?? 0;
+        trimEnd = Math.min(marks?.end ?? nextDuration, nextDuration);
       }
       return;
     }
@@ -246,6 +251,10 @@
       {t(locale, "trim.apply")}
     </button>
   </div>
+
+  <button type="button" class="ghost-btn trim-editor" {disabled} onclick={onOpenEditor}>
+    {t(locale, "trim.openEditor")}
+  </button>
 
   <p class="trim-hint">
     {format(locale, "trim.hint", {

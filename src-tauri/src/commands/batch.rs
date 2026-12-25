@@ -1,9 +1,9 @@
 use super::{blocking, with_state};
 use crate::batch::desktop;
 use crate::batch::runner::FfmpegEncoder;
-use crate::batch::{BatchEstimate, BatchJobStatus, BatchPreset, BatchSettings};
+use crate::batch::{BatchEstimate, BatchJobStatus, BatchPreset, BatchSettings, JobKind};
 use crate::capabilities::CapabilityStore;
-use crate::cut::CutRequest;
+use crate::cut::{ChosenName, CutRequest};
 use crate::media::{IMAGE_EXTENSIONS, VIDEO_EXTENSIONS};
 use crate::models::MediaItem;
 use std::path::{Path, PathBuf};
@@ -139,6 +139,36 @@ pub async fn start_cut_job<R: Runtime>(
 ) -> Result<BatchJobStatus, String> {
     blocking(&app, "start_cut_job", move |app| {
         desktop::start_cut(app, &request)
+    })
+    .await
+}
+
+/// The names that the files of a cut would have, one per name wanted, and why
+/// those that are not the wanted one had to change.
+#[tauri::command]
+pub async fn check_cut_names<R: Runtime>(
+    app: AppHandle<R>,
+    path: String,
+    folder: Option<String>,
+    exact: bool,
+    names: Vec<String>,
+) -> Result<Vec<ChosenName>, String> {
+    blocking(&app, "check_cut_names", move |_| {
+        let folder = folder.as_deref().map(Path::new);
+        crate::cut::check_names(Path::new(&path), folder, exact, &names)
+    })
+    .await
+}
+
+/// Where the originals would be kept if a job replaced them.
+#[tauri::command]
+pub async fn get_backup_folders<R: Runtime>(
+    app: AppHandle<R>,
+    kind: JobKind,
+    paths: Vec<String>,
+) -> Result<Vec<String>, String> {
+    blocking(&app, "get_backup_folders", move |app| {
+        desktop::backup_folders(app, kind, &paths)
     })
     .await
 }

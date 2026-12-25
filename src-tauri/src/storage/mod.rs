@@ -5,12 +5,15 @@
 //! <data>/workspaces.json               the folders worked on
 //! <data>/workspaces/<id>/session.json  queue position, undo and counters
 //! <data>/workspaces/<id>/imported/     sessions found inside the album
+//! <data>/workspaces/<id>/edits/       cuts that were not exported: see `edits`
+//! <data>/edits/                        same, of videos outside every workspace
 //! <data>/app.lock                      held while the app runs: see `instance`
 //! ```
 //!
 //! Nothing is written inside the user's albums. See [`json`] for how a file is
 //! kept from being lost.
 
+mod edits;
 pub mod folder;
 pub mod json;
 mod notices;
@@ -20,6 +23,7 @@ mod sessions;
 mod settings;
 mod writer;
 
+pub use edits::{OpenedEdit, VideoEdit};
 pub use folder::{Folder, Identity, Match};
 pub use notices::{Notice, Notices};
 pub use paths::{is_inside, rebase, same_path};

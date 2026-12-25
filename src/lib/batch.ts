@@ -6,10 +6,17 @@ import type {
   BatchItemStatus,
   BatchPreset,
   BatchSettings,
+  CutRequest,
   FfmpegCapabilities,
   ImageFormat,
   MediaItem,
+  QueueItems,
 } from "./types";
+
+/// Where the originals would be kept if a job replaced them.
+export function backupFolders(kind: BatchJobStatus["kind"], paths: string[]): Promise<string[]> {
+  return invokeLogged<string[]>("get_backup_folders", { kind, paths });
+}
 
 /// False in a plain browser (`pnpm dev` without the Tauri shell): there is no
 /// IPC bridge, so invoke/listen would throw on every call.
@@ -171,7 +178,7 @@ export function savingsPercent(before: number, after: number): number {
 
 /// Every file the selection touches. Live Photos carry two paths and must be
 /// converted together, otherwise the pair breaks.
-export function selectedPaths(items: MediaItem[], selected: Set<string>): string[] {
+export function selectedPaths(items: readonly MediaItem[], selected: ReadonlySet<string>): string[] {
   return items
     .filter((item) => selected.has(item.id))
     .flatMap((item) => item.paths);
@@ -220,10 +227,10 @@ export function shouldReseedQueue(input: {
 /// returned start selected, which is what makes the counter move when the
 /// toggle adds subfolder files.
 export function applyRescan(
-  current: MediaItem[],
+  current: readonly MediaItem[],
   scannedFolders: string[],
   rescanned: MediaItem[],
-  selected: Set<string>,
+  selected: ReadonlySet<string>,
 ): { items: MediaItem[]; selected: Set<string> } {
   const kept = current.filter(
     (item) => !scannedFolders.some((folder) => itemIsInsideFolder(item, folder)),
@@ -254,7 +261,7 @@ export async function loadCapabilities(): Promise<FfmpegCapabilities> {
 }
 
 export async function loadQueueItems(): Promise<MediaItem[]> {
-  return invokeLogged<MediaItem[]>("list_queue_items");
+  return (await invokeLogged<QueueItems>("list_queue_items")).items;
 }
 
 export async function pickFiles(): Promise<MediaItem[]> {
@@ -282,6 +289,10 @@ export async function startJob(
   settings: BatchSettings,
 ): Promise<BatchJobStatus> {
   return invokeLogged<BatchJobStatus>("start_batch_job", { paths, settings });
+}
+
+export async function startCut(request: CutRequest): Promise<BatchJobStatus> {
+  return invokeLogged<BatchJobStatus>("start_cut_job", { request });
 }
 
 export async function cancelJob(jobId: string): Promise<void> {

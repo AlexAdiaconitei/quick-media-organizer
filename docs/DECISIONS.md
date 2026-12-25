@@ -265,3 +265,69 @@ Tarea: V2 · Commit: 4b0583d · Revisar: no
 Motivo: la 0.2.0 no guardaba a cuál pertenecía. Al terminar se avisa de dónde están las copias, porque no se puede deshacer desde la app.
 Descartado: adivinar la carpeta.
 Para cambiarlo: `import_legacy` en `src-tauri/src/batch/checkpoint.rs`.
+
+## 42. Los cortes sin exportar se guardan solos y siguen al vídeo si cambia de nombre
+Tarea: V4 · Commit: 8db63b6 · Revisar: no
+Motivo: cerrar la app o salir del editor no cuesta trabajo hecho. Los de un vídeo de un álbum van con el álbum; los demás, en `edits/` de los datos de la app.
+Descartado: guardarlos junto al vídeo; pedir que se guarde a mano.
+Para cambiarlo: `src-tauri/src/storage/edits.rs`.
+
+## 43. Quitar una carpeta de la lista borra sus cortes sin exportar
+Tarea: V4 · Commit: 8db63b6 · Revisar: sí
+Motivo: van con el resto de los datos de esa carpeta, y la pregunta ahora lo dice. Los vídeos no se tocan.
+Descartado: conservarlos sin ninguna pantalla desde la que verlos.
+Para cambiarlo: guardar esos cortes en `<datos>/edits` al quitar la carpeta.
+
+## 44. Comprimir obliga al corte exacto
+Tarea: V4 · Commit: 8db63b6 · Revisar: no
+Motivo: comprimir ya recodifica el vídeo, así que el corte puede empezar justo donde se marcó. El exacto sin comprimir usa calidad alta (CRF 18 en H.264, 20 en HEVC).
+Descartado: cortar rápido y comprimir después, que tarda más.
+Para cambiarlo: `setCompress` y `#videoSettings` en `src/lib/state/videoExport.svelte.ts`.
+
+## 45. Exportar a otro archivo no gasta los cortes
+Tarea: V4 · Commit: 8db63b6 · Revisar: no
+Motivo: al volver al vídeo siguen ahí para sacar otra versión. Si se reemplaza el original no se aplican otra vez, y vuelven al deshacer.
+Descartado: borrarlos al exportar.
+Para cambiarlo: `markExported` en `src/lib/state/videoEditing.svelte.ts`.
+
+## 46. Al cerrar la ventana se espera a que se guarden los cortes
+Tarea: V4 · Commit: 8db63b6 · Revisar: no
+Motivo: cerrar con un corte a medio guardar lo perdía. Se espera hasta 10 segundos; si no se pudo guardar, se avisa y no se cierra, y un segundo intento sí la cierra (como en la decisión 20).
+Descartado: cerrar sin mirar; no dejar cerrar nunca.
+Para cambiarlo: `WINDOW_WAIT` en `src-tauri/src/shutdown.rs`.
+
+## 47. En la cuadrícula no se borra, salta ni deshace hasta que existan las acciones en grupo
+Tarea: O2 · Commit: 4f7d5d2 · Revisar: no
+Motivo: esas teclas actuarían sobre el archivo en revisión, que ahí no se ve. O3 las añade para lo seleccionado.
+Descartado: aplicarlas al archivo oculto.
+Para cambiarlo: el contexto `grid` de `src/lib/keyboard/contexts.ts`.
+
+## 48. Lo seleccionado que un filtro oculta sigue seleccionado
+Tarea: O2 · Commit: 4f7d5d2 · Revisar: sí
+Motivo: así se puede buscar varias veces e ir sumando archivos. Se dice cuántos quedan ocultos. En «Optimizar en lote», esos archivos también se convierten.
+Descartado: quitarlos de la selección al filtrar.
+Para cambiarlo: `selectedItems` en `src/lib/state/mediaBrowser.svelte.ts`.
+
+## 49. `G` abre la cuadrícula; mientras se escribe un nombre es `Alt+G`
+Tarea: O2 · Commit: 4f7d5d2 · Revisar: no
+Motivo: dentro del nombre, `G` es una letra. Es la misma regla que `E` y `Alt+E` para el editor, y también hay un botón en la cabecera.
+Descartado: una tecla distinta de la que pedía el backlog.
+Para cambiarlo: `isGridKey` e `isAltGridKey` en `src/lib/keyboard/contexts.ts`.
+
+## 50. Un nombre de clip no válido, repetido u ocupado se cambia y se avisa antes de exportar
+Tarea: V5 · Commit: 569eece · Revisar: no
+Motivo: nunca se sobrescribe nada y no hay que volver a la lista a corregirlo. El diálogo enseña el nombre final.
+Descartado: impedir la exportación hasta corregirlo.
+Para cambiarlo: `check_names` en `src-tauri/src/cut/names.rs`.
+
+## 51. «Quitar partes» y «Sacar clips» guardan su trabajo por separado
+Tarea: V5 · Commit: 569eece · Revisar: no
+Motivo: cambiar de modo no puede borrar lo hecho en el otro. Exportar los clips no los gasta, y desde ese modo no se puede reemplazar el original.
+Descartado: convertir los cortes en clips al cambiar de modo.
+Para cambiarlo: `VideoEdit` en `src-tauri/src/storage/edits.rs`.
+
+## 52. Al unir, dos clips seguidos que se tocan se tratan como uno
+Tarea: V5 · Commit: 569eece · Revisar: no
+Motivo: entre ellos no hay nada que cortar, y en rápido se repetiría un trozo.
+Descartado: cortarlos por separado siempre.
+Para cambiarlo: `merge_continued` en `src-tauri/src/cut/ranges.rs`.

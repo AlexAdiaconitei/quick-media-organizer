@@ -6,6 +6,7 @@
 //! [`with_state`] instead.
 
 pub mod batch;
+pub mod edits;
 pub mod organize;
 pub mod settings;
 pub mod system;

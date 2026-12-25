@@ -60,6 +60,14 @@
             <button type="button" class="ghost-btn" onclick={home.addFolder}>
               {t(locale, "home.add")}
             </button>
+            <button
+              type="button"
+              class="ghost-btn"
+              title={t(locale, "home.editVideoHint")}
+              onclick={app.pickVideo}
+            >
+              {t(locale, "home.editVideo")}
+            </button>
           </div>
         </div>
       {:else}
@@ -77,6 +85,14 @@
               bind:this={home.searchField}
             />
           {/if}
+          <button
+            type="button"
+            class="ghost-btn"
+            title={t(locale, "home.editVideoHint")}
+            onclick={app.pickVideo}
+          >
+            {t(locale, "home.editVideo")}
+          </button>
           <button
             type="button"
             class="ghost-btn"
@@ -161,6 +177,10 @@
 
   .heading h1 {
     margin-right: auto;
+  }
+
+  .heading button {
+    flex: none;
   }
 
   .heading input {

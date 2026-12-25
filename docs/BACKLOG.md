@@ -432,6 +432,8 @@ Aceptación:
 - [x] Arrastrar en un vídeo de 2 h con 50 segmentos no baja de 50 fps.
 
 #### V4. Editor: quitar partes (L)
+**Estado: integrada en `8db63b6`.** 430 pruebas de Rust, 315 de frontend, 12 de la línea de tiempo y 58 e2e, tres de ellas con sustitutos de PowerShell (ver V6). Con un vídeo sintético de 2 h, quitar tres partes (automatizado) tarda 0,16 s y exportar 863 MB, 5,0 s (4,4–6,5 s). «Ver resultado» enseña lo quitado 59 ms como mucho. La entrada desde la cuadrícula la pone O2. Se corrigió en la revisión que el diálogo indicaba una carpeta equivocada para la copia del original, también en el lote. Si el disco no deja mover el original a la carpeta del álbum, la copia se queda junto al vídeo y el diálogo no puede saberlo antes. Sin verificar: HEVC sin extensión y fps variable dentro del editor, los diálogos nativos de elegir archivo, vídeos de cámara reales y macOS.
+
 Depende de: S1, V1, V2, V3. Resuelve: D3, D4.
 
 - Vista de editor a pantalla completa, desde el workspace (`E`), la cuadrícula o Inicio con
@@ -451,12 +453,14 @@ Depende de: S1, V1, V2, V3. Resuelve: D3, D4.
   en el editor".
 
 Aceptación:
-- [ ] E2E con el vídeo largo: quitar tres partes, exportar y comprobar duración, sincronía y
+- [x] E2E con el vídeo largo: quitar tres partes, exportar y comprobar duración, sincronía y
       hash intacto del original.
-- [ ] Cerrar la app a mitad de edición y recuperarla.
-- [ ] "Ver resultado" no enseña ningún fragmento quitado más de 150 ms.
+- [x] Cerrar la app a mitad de edición y recuperarla.
+- [x] "Ver resultado" no enseña ningún fragmento quitado más de 150 ms.
 
 #### V5. Editor: varios clips (M)
+**Estado: integrada en `569eece`.** 444 pruebas de Rust, 406 de frontend, 12 de la línea de tiempo y 66 e2e, tres de ellas con sustitutos de PowerShell (ver V6); otras 2 solo hacen capturas y se omiten. `CutRequest` gana `any_order` para clips reordenados o solapados; sin ella, la regla de 4.3 no cambia. Límites: tras reiniciar la app no se ofrece reintentar los clips fallidos, y hay que exportarlos otra vez; al unir en rápido, cada tramo puede traer hasta unos 0,2 s de más, así que los siguientes entran algo más tarde (el sonido sigue sincronizado, y con el corte exacto no pasa por esa causa). Sin verificar: vídeos de cámara reales.
+
 Depende de: V4.
 
 - Modo "Sacar clips" sobre la misma línea de tiempo. Aquí los rangos pueden solaparse, así
@@ -468,8 +472,8 @@ Depende de: V4.
 - Progreso por clip. Si uno falla, los demás terminan y se puede reintentar.
 
 Aceptación:
-- [ ] E2E: cinco clips con dos solapados, nombres y duraciones correctos.
-- [ ] E2E: unir tres clips en un orden distinto al original.
+- [x] E2E: cinco clips con dos solapados, nombres y duraciones correctos.
+- [x] E2E: unir tres clips en un orden distinto al original.
 
 El orden de `keep` en 4.3 es ascendente para quitar partes. Para unir clips reordenados o
 solapados, V5 amplía el contrato con una bandera explícita y sus tests.
@@ -514,6 +518,8 @@ Aceptación:
       anotan tiempos antes y después.
 
 #### O2. Cuadrícula de exploración (L)
+**Estado: integrada en `4f7d5d2`.** 431 pruebas de Rust, 381 de frontend, 12 de la línea de tiempo y 62 e2e, tres de ellas con sustitutos de PowerShell (ver V6); otras 2 solo hacen capturas y se omiten. Con 5.000 archivos en compilación de depuración: 63 miniaturas como máximo y 58,8 fps a 900×600; 180 y 60,1 fps a 1920×1080. El orden y el tamaño de miniatura se recuerdan; los filtros, no. Las acciones en grupo son de O3. Un aviso puede tapar un momento los filtros a 900×600: queda para U1. Sin verificar: un álbum real, Live Photos reales, lector de pantalla y macOS.
+
 Depende de: F2, S1, O1. Resuelve: H24.
 
 - Cambio entre Revisar (uno a uno, como hoy) y Cuadrícula con `G`, conservando posición.
@@ -526,8 +532,8 @@ Depende de: F2, S1, O1. Resuelve: H24.
 - El lote reutiliza esta cuadrícula y se elimina `BatchSelectGrid`.
 
 Aceptación:
-- [ ] Con 5.000 elementos, menos de 300 miniaturas en el DOM y desplazamiento a 50 fps o más.
-- [ ] Filtrar u ordenar no cambia qué archivo recibe una acción. Hay un test.
+- [x] Con 5.000 elementos, menos de 300 miniaturas en el DOM y desplazamiento a 50 fps o más.
+- [x] Filtrar u ordenar no cambia qué archivo recibe una acción. Hay un test.
 
 #### O3. Acciones en bloque y arrastre (L)
 Depende de: O2. Resuelve: D3.

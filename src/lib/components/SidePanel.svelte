@@ -60,7 +60,9 @@
           disabled={app.workspaceDisabled}
           screenshotDemo={app.screenshotMode === "workspace-video"}
           notice={notices.trim}
+          takeMarks={workspace.takeResumeTrim}
           onApply={workspace.trimVideo}
+          onOpenEditor={app.editCurrent}
         />
       {/if}
     </div>

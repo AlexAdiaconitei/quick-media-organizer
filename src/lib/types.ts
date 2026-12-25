@@ -18,6 +18,13 @@ export interface MediaItem {
   duration_ms?: number | null;
 }
 
+/// Answer of `list_queue_items`.
+export interface QueueItems {
+  items: MediaItem[];
+  /// `id` of the ones already dealt with.
+  processed: string[];
+}
+
 /// What the backend only knows after opening the file.
 export interface MediaDetails {
   captured_at: string | null;
@@ -120,6 +127,76 @@ export interface VideoPreviewInfo {
 export interface PhotoPreviewInfo {
   file: string | null;
   error: "unreadable" | "noFfmpeg" | "cancelled" | null;
+}
+
+/// Answer of `probe_media`.
+export interface MediaProbe {
+  duration_ms: number;
+  width: number;
+  height: number;
+  fps: number;
+  video_codec: string;
+  audio_codec: string | null;
+  rotation: number;
+  size_bytes: number;
+  captured_at: string | null;
+}
+
+// --- Cutting videos ------------------------------------------------------
+
+export interface KeepRange {
+  start_ms: number;
+  end_ms: number;
+  name?: string | null;
+}
+
+export type CutDestination =
+  | { mode: "sibling" }
+  | { mode: "folder"; path: string }
+  | { mode: "replace_original"; confirmed: boolean };
+
+export interface CutRequest {
+  source: string;
+  /// What stays, in order and without overlaps unless `any_order`.
+  keep: KeepRange[];
+  /// They are clips: they go as listed, and may overlap.
+  any_order?: boolean;
+  output: "joined" | "separate";
+  precision: { mode: "keyframe" } | { mode: "exact"; video: VideoSettings };
+  destination: CutDestination;
+}
+
+/// Answer of `check_cut_names`: what the file of a cut would be called.
+export interface ChosenName {
+  wanted: string;
+  /// Without the extension.
+  name: string;
+  file: string;
+  /// Why it is not the name that was asked for.
+  problem: "invalid" | "repeated" | "taken" | null;
+}
+
+export type EditMode = "parts" | "clips";
+
+/// What has not been exported, as it is stored. Each mode has its own.
+export interface VideoEdit {
+  keep: KeepRange[];
+  playhead_ms: number;
+  exact: boolean;
+  exported: boolean;
+  mode: EditMode;
+  clips: KeepRange[];
+  /// Null for the usual one.
+  clip_names: string | null;
+}
+
+/// Answer of `open_video_edit`.
+export interface OpenedEdit {
+  /// Tells two versions of the video apart.
+  version: string;
+  edit: VideoEdit | null;
+  /// The cuts were made on another version of the video.
+  changed: boolean;
 }
 
 export interface MediaFileDiagnosis {

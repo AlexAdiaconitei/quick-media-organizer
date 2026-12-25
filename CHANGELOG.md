@@ -39,9 +39,37 @@ entries out of `Unreleased` and into a `## [x.y.z]` section.
 - HEIC and TIFF photos are now shown on Windows, through a JPEG copy in the cache
   folder. It needs FFmpeg; the original is not touched.
 - Videos now show their capture date, dimensions and length.
+- Added a full screen video editor to remove parts of a video, such as the
+  warm-up and the break of a match, and export the rest as one new file. It opens
+  with `E` or `Alt+E` in a folder, from the trim panel, or with "Edit a video…" on
+  Home, without adding any folder.
+- The editor plays the result before exporting it, and shows the length and
+  approximate size it will have, and which parts start earlier in a fast cut.
+- Exporting can be fast, without re-encoding, or exact, compress the video at the
+  same time, and save it anywhere or replace the original, which asks first and
+  keeps a backup.
+- Cuts that have not been exported are saved as they are made. They are there when
+  you open the video again, also after moving or renaming it, and the app warns you
+  if the video has changed since.
+- The editor can also take clips out of a video, one file for each. Clips can
+  overlap, and be duplicated, renamed, played and put in another order. All of them
+  or only the chosen ones are exported, apart or joined in one video in the order of
+  the list. If one fails the others go on, and it can be tried again alone. Clips are
+  saved next to the cuts of the same video, and neither changes the other.
+- Added a grid with the whole folder, opened with `G`, `Alt+G` or the switch in the
+  header, on the file you were looking at. It filters by photos, videos, Live Photos,
+  pending and done, searches by name, and sorts by date taken, name, date modified,
+  size or length in both directions, with a heading for each day. The size of the
+  thumbnails can be changed.
+- Files in the grid are selected with the mouse, with a box or with the keyboard.
+  `Enter` opens one in Review, and `E` opens a video in the editor.
 
 ### Changed
 
+- The batch panel uses the same grid, so files can also be searched, filtered,
+  sorted and selected with a box there. Files hidden by a filter stay selected, and
+  the panel says so.
+- Holding `Enter` down no longer saves more than one file.
 - You can keep organizing while a job runs. Only the files it is using cannot be
   renamed, moved, deleted or restored until it is done with them, and the app
   says so if you try.
@@ -89,6 +117,8 @@ entries out of `Unreleased` and into a `## [x.y.z]` section.
 
 ### Fixed
 
+- Before a batch replaces files from several folders, the app now lists every
+  folder where the originals are kept, not only the first one.
 - The welcome screen no longer flashes at every start, nor comes back when "Don't
   show again" was not ticked.
 - `Esc` closes Help and Options when they are opened from the welcome screen.

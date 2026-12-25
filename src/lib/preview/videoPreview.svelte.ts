@@ -57,14 +57,15 @@ export class VideoPreview {
   #stripUrls = new Map<number, string>();
   #player: PiecePlayer | null = null;
   #video: HTMLVideoElement | null = null;
-  /// Where the version that failed was, to go on from there.
+  /// Where to start: asked for, or where the version that failed was.
   #resumeAt = 0;
   #closed = false;
   #stopListening: (() => void)[] = [];
   #ready: Promise<void>;
 
-  constructor(path: string, version = "") {
+  constructor(path: string, version = "", startAt = 0) {
     this.path = path;
+    this.#resumeAt = startAt;
     this.#version = version;
     this.#ready = this.#open();
     this.#ready.catch(() => {

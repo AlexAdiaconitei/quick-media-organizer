@@ -69,6 +69,10 @@ impl MediaEncoder for HeldEncoder {
             return Err(CutError::Cancelled);
         }
         fs::remove_file(&draft).unwrap();
+        let name = request.keep[0].name.as_deref().unwrap_or_default();
+        if source.with_file_name(format!("{name}.broken")).exists() {
+            return Err(CutError::Unreliable("test".into()));
+        }
         let content = b"cut";
         Ok(PreparedCut::fake(
             request,
@@ -412,6 +416,53 @@ fn a_cut_that_replaces_its_video_can_be_undone() {
 }
 
 #[test]
+fn originals_are_kept_where_the_user_was_told() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir_all(dir.path().join("album/trip")).unwrap();
+    let names = ["a.jpg", "trip/b.jpg", "trip/c.mp4", "../loose.mp4"];
+    let (album, files) = album(dir.path(), &names);
+    let loose = dir.path().join("loose.mp4");
+    let bench = Bench::open(&dir.path().join("data"), &album);
+    let told = |kind: &str, paths: &[&Path]| -> Vec<PathBuf> {
+        let args = json!({ "kind": kind, "paths": paths });
+        let folders = bench.ok("get_backup_folders", args);
+        let folders = folders.as_array().unwrap().iter();
+        folders
+            .map(|folder| folder.as_str().unwrap().into())
+            .collect()
+    };
+    let content = |file: &Path| fs::read(file).unwrap();
+    let kept = |folder: &Path| -> Vec<Vec<u8>> {
+        let files = fs::read_dir(folder).unwrap();
+        files.map(|file| content(&file.unwrap().path())).collect()
+    };
+
+    for (video, home) in [(&files[2], &album), (&loose, &dir.path().to_path_buf())] {
+        let original = content(video);
+        let folders = told("cut", &[video]);
+        assert_eq!(folders.len(), 1);
+        assert!(folders[0].starts_with(home.join(".quick-media-organizer")));
+        let job = bench.cut(video, replace_with_cut());
+        bench.wait_for_start();
+        bench.release();
+        bench.wait_for_end(&job);
+        assert!(kept(&folders[0]).contains(&original), "{}", video.display());
+    }
+
+    let photos = [files[0].as_path(), files[1].as_path()];
+    let originals = photos.map(content);
+    let folders = told("convert", &[photos[0], photos[1], photos[1]]);
+    assert_eq!(folders.len(), 2);
+    let job = bench.convert(&photos, replace());
+    bench.release();
+    bench.release();
+    bench.wait_for_end(&job);
+    for (folder, original) in folders.iter().zip(&originals) {
+        assert_eq!(&kept(folder), std::slice::from_ref(original));
+    }
+}
+
+#[test]
 fn an_interrupted_cut_starts_over_and_the_queue_goes_on() {
     let dir = tempfile::tempdir().unwrap();
     let data = dir.path().join("data");
@@ -486,6 +537,77 @@ fn each_piece_of_a_cut_is_an_item() {
         (&json!("cut"), &json!(2))
     );
     assert_eq!(names(&album), ["goal.mp4", "match.mp4", "match_01.mp4"]);
+}
+
+#[test]
+fn a_clip_that_fails_stops_no_other_and_can_be_tried_again_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let (album, files) = album(dir.path(), &["match.mp4"]);
+    let bench = Bench::open(&dir.path().join("data"), &album);
+    fs::write(album.join("b.broken"), b"").unwrap();
+    let clip =
+        |start: u64, name: &str| json!({ "start_ms": start, "end_ms": start + 3000, "name": name });
+    let run = |clips: Vec<Value>| {
+        let mut request = cut_request(&files[0], json!({ "mode": "sibling" }));
+        request["output"] = json!("separate");
+        request["any_order"] = json!(true);
+        let count = clips.len();
+        request["keep"] = json!(clips);
+        let job = id_of(&bench.ok("start_cut_job", json!({ "request": request })));
+        for _ in 0..count {
+            bench.wait_for_start();
+            bench.release();
+        }
+        let status = bench.wait_for_end(&job);
+        bench.finalize(&job);
+        let states = status["items"].as_array().unwrap().iter();
+        states.map(|item| item["state"].clone()).collect::<Vec<_>>()
+    };
+
+    // The last one first, and two that overlap.
+    let states = run(vec![clip(9000, "a"), clip(1000, "b"), clip(2000, "c")]);
+    assert_eq!(states, ["done", "failed", "done"]);
+    assert_eq!(names(&album), ["a.mp4", "b.broken", "c.mp4", "match.mp4"]);
+
+    fs::remove_file(album.join("b.broken")).unwrap();
+    assert_eq!(run(vec![clip(1000, "b")]), ["done"]);
+    assert_eq!(names(&album), ["a.mp4", "b.mp4", "c.mp4", "match.mp4"]);
+}
+
+/// Jobs saved before clips could be joined in any order do not say so.
+#[test]
+fn an_interrupted_cut_from_before_the_clips_goes_on() {
+    let dir = tempfile::tempdir().unwrap();
+    let (album, files) = album(dir.path(), &["match.mp4"]);
+    let data = dir.path().join("data");
+    let before = Bench::open(&data, &album);
+    let job = before.cut(&files[0], json!({ "mode": "sibling" }));
+    before.wait_for_start();
+    let file = data.join("jobs").join(format!("{job}.json"));
+    let saved = fs::read(&file).unwrap();
+
+    let mut old: Value = serde_json::from_slice(&saved).unwrap();
+    let text = old.to_string();
+    remove_key(&mut old, "any_order");
+    assert_ne!(old.to_string(), text);
+    fs::write(&file, old.to_string()).unwrap();
+
+    let after = Bench::new(&data);
+    after.wait_for_start();
+    after.release();
+    assert_eq!(after.wait_for_end(&job)["items"][0]["state"], "done");
+    assert_eq!(names(&album), ["match.mp4", "match_cut.mp4"]);
+}
+
+fn remove_key(value: &mut Value, key: &str) {
+    match value {
+        Value::Object(fields) => {
+            fields.remove(key);
+            fields.values_mut().for_each(|field| remove_key(field, key));
+        }
+        Value::Array(items) => items.iter_mut().for_each(|item| remove_key(item, key)),
+        _ => {}
+    }
 }
 
 /// Someone saves a file where the result was going to be.

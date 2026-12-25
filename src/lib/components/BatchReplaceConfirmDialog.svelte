@@ -8,7 +8,7 @@
     open,
     fileCount,
     totalBytes,
-    backupPath,
+    backupFolders,
     onConfirm,
     onCancel,
   }: {
@@ -16,10 +16,14 @@
     open: boolean;
     fileCount: number;
     totalBytes: number;
-    backupPath: string;
+    backupFolders: string[];
     onConfirm: () => void;
     onCancel: () => void;
   } = $props();
+
+  /// More would not fit, and they all follow the same rule.
+  const shownFolders = $derived(backupFolders.slice(0, backupFolders.length > 5 ? 4 : 5));
+  const hidden = $derived(backupFolders.length - shownFolders.length);
 
   let acknowledged = $state(false);
   let cancelButton = $state<HTMLButtonElement | null>(null);
@@ -67,7 +71,21 @@
       </p>
 
       <ul class="replace-points">
-        <li>{format(locale, "batch.replaceConfirm.point1", { path: backupPath })}</li>
+        <li>
+          {#if backupFolders.length === 1}
+            {format(locale, "batch.replaceConfirm.point1", { path: backupFolders[0] })}
+          {:else}
+            {t(locale, "batch.replaceConfirm.point1Many")}
+            <ul class="backup-folders">
+              {#each shownFolders as folder (folder)}
+                <li>{folder}</li>
+              {/each}
+              {#if hidden > 0}
+                <li>{format(locale, "batch.replaceConfirm.point1More", { count: hidden })}</li>
+              {/if}
+            </ul>
+          {/if}
+        </li>
         <li>{t(locale, "batch.replaceConfirm.point2")}</li>
         <li>{t(locale, "batch.replaceConfirm.point3")}</li>
         <li>{t(locale, "batch.replaceConfirm.point4")}</li>

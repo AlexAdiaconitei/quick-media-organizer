@@ -214,3 +214,24 @@ for (const [locale, text] of Object.entries(TEXT)) {
     await expect.poll(() => readdir(join(workDir, "data", "jobs"))).toEqual([]);
   });
 }
+
+for (const locale of /** @type {const} */ (["en", "es"])) {
+  test(`says every folder where a batch keeps the originals, in ${locale}`, async ({ workDir, launch }) => {
+    const album = join(workDir, "album");
+    const folders = ["one", "two", "three"].map((name) => join(album, name));
+    for (const folder of folders) {
+      await mkdir(folder, { recursive: true });
+      await run("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "testsrc2=size=320x240",
+        "-frames:v", "1", join(folder, "photo.jpg")]);
+    }
+    const app = await launch("data", { settings: { locale, first_run_completed: true } });
+    const { page } = app;
+    await app.openFolder(album);
+    await page.keyboard.press("Control+b");
+    await page.getByRole("button", { name: locale === "en" ? "Next" : "Siguiente", exact: true }).click();
+    await page.getByText(locale === "en" ? "Replace the original files" : "Reemplazar los archivos originales").click();
+    const dialog = page.getByRole("alertdialog");
+    for (const folder of folders) await expect(dialog).toContainText(join(folder, ".quick-media-organizer"));
+    await app.capture(`batch-backups-${locale}`);
+  });
+}

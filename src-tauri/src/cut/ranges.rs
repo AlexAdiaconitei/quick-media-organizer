@@ -11,27 +11,42 @@ const ROUNDING_MS: u64 = 1;
 /// Checks the ranges against the video and clamps the last one to its end.
 /// They must be in order and must not overlap.
 pub fn normalize(keep: &[KeepRange], duration_ms: u64) -> Result<Vec<KeepRange>, CutError> {
+    let in_order = |pair: &[KeepRange]| pair[0].end_ms.min(duration_ms) <= pair[1].start_ms;
+    if !keep.windows(2).all(in_order) {
+        return Err(CutError::InvalidRanges);
+    }
+    check_clips(keep, duration_ms)
+}
+
+/// Same, for ranges that can be in any order and overlap.
+pub fn check_clips(keep: &[KeepRange], duration_ms: u64) -> Result<Vec<KeepRange>, CutError> {
     if keep.is_empty() {
         return Err(CutError::InvalidRanges);
     }
-    let mut ranges: Vec<KeepRange> = Vec::with_capacity(keep.len());
-    for range in keep {
+    let check = |range: &KeepRange| {
         let end_ms = range.end_ms.min(duration_ms);
-        if ranges
-            .last()
-            .is_some_and(|last| range.start_ms < last.end_ms)
-        {
-            return Err(CutError::InvalidRanges);
-        }
         if end_ms < range.start_ms.saturating_add(MIN_PIECE_MS) {
             return Err(CutError::TooShort);
         }
-        ranges.push(KeepRange {
+        Ok(KeepRange {
             end_ms,
             ..range.clone()
-        });
+        })
+    };
+    keep.iter().map(check).collect()
+}
+
+/// Joins each clip with the next one when that goes on where it ends: there
+/// is nothing to cut between them.
+pub fn merge_continued(clips: Vec<KeepRange>) -> Vec<KeepRange> {
+    let mut merged: Vec<KeepRange> = Vec::with_capacity(clips.len());
+    for clip in clips {
+        match merged.last_mut() {
+            Some(last) if last.end_ms == clip.start_ms => last.end_ms = clip.end_ms,
+            _ => merged.push(clip),
+        }
     }
-    Ok(ranges)
+    merged
 }
 
 /// What `keep` leaves out, as `(start, end)`. Slivers too short to notice do
@@ -100,6 +115,25 @@ mod tests {
         assert!(matches!(check(&[(3000, 3020)]), CutError::TooShort));
         assert!(matches!(check(&[(20_000, 30_000)]), CutError::TooShort));
         assert!(matches!(check(&[(u64::MAX, u64::MAX)]), CutError::TooShort));
+    }
+
+    #[test]
+    fn clips_can_be_in_any_order_and_overlap() {
+        let clips = ranges(&[(5000, 99_000), (0, 6000), (2000, 3000)]);
+        let checked = check_clips(&clips, 10_000).unwrap();
+        assert_eq!(checked, ranges(&[(5000, 10_000), (0, 6000), (2000, 3000)]));
+        assert_eq!(check_clips(&[], 10_000), Err(CutError::InvalidRanges));
+        assert_eq!(
+            check_clips(&ranges(&[(0, 6000), (3000, 3020)]), 10_000),
+            Err(CutError::TooShort)
+        );
+    }
+
+    #[test]
+    fn only_clips_that_go_on_one_after_another_become_one() {
+        let clips = ranges(&[(5000, 6000), (6000, 7000), (0, 5000), (4000, 9000)]);
+        let merged = ranges(&[(5000, 7000), (0, 5000), (4000, 9000)]);
+        assert_eq!(merge_continued(clips), merged);
     }
 
     #[test]

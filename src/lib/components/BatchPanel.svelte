@@ -1,13 +1,15 @@
 <script lang="ts">
   import BatchProgress from "./BatchProgress.svelte";
   import BatchReplaceConfirmDialog from "./BatchReplaceConfirmDialog.svelte";
-  import BatchSelectGrid from "./BatchSelectGrid.svelte";
   import BatchSettingsForm from "./BatchSettingsForm.svelte";
   import ConfirmDialog from "./ConfirmDialog.svelte";
   import JobQueue from "./JobQueue.svelte";
+  import MediaGrid from "./MediaGrid.svelte";
+  import MediaToolbar from "./MediaToolbar.svelte";
   import Switch from "./Switch.svelte";
   import {
     applyRescan,
+    backupFolders,
     builtInPresets,
     dedupeItems,
     defaultBatchSettings,
@@ -34,6 +36,7 @@
     MediaItem,
   } from "../types";
   import type { Jobs } from "../state/jobs.svelte";
+  import { MediaBrowser } from "../state/mediaBrowser.svelte";
 
   let {
     locale,
@@ -72,8 +75,11 @@
   type Step = "select" | "settings" | "run";
 
   let step = $state<Step>("select");
-  let items = $state<MediaItem[]>([]);
-  let selected = $state<Set<string>>(new Set());
+  /// The files to choose from, and the ones that take part.
+  const browser = new MediaBrowser();
+  browser.tileSize = 130;
+  const items = $derived(browser.items);
+  const selected = $derived(browser.selected);
   let settings = $state<BatchSettings>(defaultBatchSettings());
   let capabilities = $state<FfmpegCapabilities>({
     available: true,
@@ -113,7 +119,7 @@
 
   const presets = $derived([...builtInPresets(locale), ...savedPresets]);
   const activePreset = $derived(matchingPreset(presets, settings));
-  const selectedItems = $derived(items.filter((item) => selected.has(item.id)));
+  const selectedItems = $derived(browser.selectedItems);
   const selectedBytes = $derived(
     selectedItems.reduce((sum, item) => sum + item.size_bytes, 0),
   );
@@ -123,9 +129,8 @@
     selectedItems.some((item) => ["heic", "heif"].includes(item.extension)),
   );
   const replacesOriginals = $derived(settings.output.mode === "replace_original");
-  const backupHint = $derived(
-    `${selectedItems[0]?.paths[0]?.replace(/[/\\][^/\\]*$/, "") ?? ""}/.quick-media-organizer/batch-backups/`,
-  );
+  /// Where the originals would go: next to each file, so one per folder.
+  let backups = $state.raw<string[]>([]);
   const estimateFingerprint = $derived(
     JSON.stringify([selectedPaths(items, selected), settings]),
   );
@@ -145,11 +150,20 @@
     void openPanel();
   });
 
+  /// Every file takes part until the user says otherwise.
+  function useAll(files: MediaItem[]) {
+    const unique = dedupeItems(files);
+    browser.show(unique, { selected: new Set(unique.map((item) => item.id)) });
+  }
+
+  function selectOnly(matches: (item: MediaItem) => boolean) {
+    browser.selected = new Set(items.filter(matches).map((item) => item.id));
+  }
+
   async function openPanel() {
     if (demoMode) {
       if (initialItems) {
-        items = dedupeItems(initialItems);
-        selected = new Set(items.map((item) => item.id));
+        useAll(initialItems);
       }
       jobId = jobs.list[0]?.job_id ?? null;
       if (demoStep === "settings") {
@@ -177,8 +191,7 @@
     // as "it skipped the settings". Start at the beginning unless a job is
     // running, which is what they come to see, or a file was handed in.
     if (initialItems && initialItems.length > 0) {
-      items = dedupeItems(initialItems);
-      selected = new Set(items.map((item) => item.id));
+      useAll(initialItems);
       step = "settings";
     } else if (jobs.running) {
       showPending();
@@ -267,8 +280,7 @@
 
     busy = true;
     try {
-      items = await loadQueueItems();
-      selected = new Set(items.map((item) => item.id));
+      useAll(await loadQueueItems());
       // The queue is a folder scan too, so "Include subfolders" and "Change
       // folder" both have something to act on.
       scannedFolders = queueFolder ? [queueFolder] : [];
@@ -349,8 +361,7 @@
       }
       const rebuilt = applyRescan(items, scannedFolders, scanned, selected);
       scannedFolders = [folder];
-      items = rebuilt.items;
-      selected = rebuilt.selected;
+      browser.show(rebuilt.items, { selected: rebuilt.selected });
     } catch (error) {
       onError(String(error));
     } finally {
@@ -377,8 +388,7 @@
       }
 
       const rebuilt = applyRescan(items, scannedFolders, rescanned, selected);
-      items = rebuilt.items;
-      selected = rebuilt.selected;
+      browser.show(rebuilt.items, { selected: rebuilt.selected });
     } catch (error) {
       onError(String(error));
     } finally {
@@ -388,9 +398,9 @@
 
   function mergeItems(added: MediaItem[]) {
     const merged = dedupeItems([...items, ...added]);
-    const addedIds = new Set(added.map((item) => item.id));
-    items = merged;
-    selected = new Set([...selected, ...addedIds]);
+    browser.show(merged, {
+      selected: new Set([...selected, ...added.map((item) => item.id)]),
+    });
   }
 
   async function pickOutputFolder() {
@@ -428,6 +438,15 @@
   async function deletePreset(id: string) {
     try {
       savedPresets = await invokeLogged<BatchPreset[]>("delete_batch_preset", { id });
+    } catch (error) {
+      onError(String(error));
+    }
+  }
+
+  async function requestReplaceMode() {
+    try {
+      backups = await backupFolders("convert", selectedPaths(items, selected));
+      showReplaceConfirm = true;
     } catch (error) {
       onError(String(error));
     }
@@ -632,7 +651,61 @@
               onchange={(next) => void applyRecursiveScan(next)}
             />
           </div>
-          <BatchSelectGrid {locale} {items} bind:selected {busy} {demoMode} />
+          {#if items.length === 0}
+            <p class="batch-empty">{t(locale, "batch.select.empty")}</p>
+          {:else}
+            <div class="batch-select">
+              <MediaToolbar {locale} {browser} />
+              <div class="batch-select-toolbar">
+                <button
+                  type="button"
+                  class="ghost-btn"
+                  disabled={busy}
+                  onclick={() => browser.selectShown()}
+                >
+                  {t(locale, "batch.select.all")}
+                </button>
+                <button
+                  type="button"
+                  class="ghost-btn"
+                  disabled={busy}
+                  onclick={() => browser.clearSelection()}
+                >
+                  {t(locale, "batch.select.none")}
+                </button>
+                <button
+                  type="button"
+                  class="ghost-btn"
+                  disabled={busy}
+                  onclick={() => selectOnly((item) => item.is_video)}
+                >
+                  {t(locale, "batch.select.onlyVideos")}
+                </button>
+                <button
+                  type="button"
+                  class="ghost-btn"
+                  disabled={busy}
+                  onclick={() => selectOnly((item) => !item.is_video)}
+                >
+                  {t(locale, "batch.select.onlyImages")}
+                </button>
+                <span class="batch-select-count">
+                  {format(locale, "batch.select.selected", {
+                    count: selectedItems.length,
+                    size: formatSize(selectedBytes),
+                  })}
+                  {#if browser.selectedOutOfSight > 0}
+                    {format(locale, "grid.outOfSight", { count: browser.selectedOutOfSight })}
+                  {/if}
+                </span>
+              </div>
+              {#if browser.shown.length === 0}
+                <p class="batch-empty">{t(locale, "grid.noMatches")}</p>
+              {:else}
+                <MediaGrid {locale} {browser} toggling disabled={busy} {demoMode} />
+              {/if}
+            </div>
+          {/if}
         {:else if step === "settings"}
           <BatchSettingsForm
             {locale}
@@ -646,7 +719,7 @@
             onDeletePreset={(id) => void deletePreset(id)}
             onApplyPreset={applyPreset}
             onPickOutputFolder={() => void pickOutputFolder()}
-            onRequestReplaceMode={() => (showReplaceConfirm = true)}
+            onRequestReplaceMode={() => void requestReplaceMode()}
           />
           {#if hasVideos || !capabilities.available}
             <div class="encoder-detection">
@@ -777,7 +850,7 @@
   open={showReplaceConfirm}
   fileCount={selectedItems.length}
   totalBytes={selectedBytes}
-  backupPath={backupHint}
+  backupFolders={backups}
   onConfirm={confirmReplaceMode}
   onCancel={cancelReplaceMode}
 />

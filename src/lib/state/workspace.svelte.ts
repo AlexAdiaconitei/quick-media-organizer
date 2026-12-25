@@ -51,6 +51,36 @@ export class Workspace {
   video = $state<HTMLVideoElement | null>(null);
   trimPanel = $state<TrimPanelHandle | null>(null);
 
+  /// Where the editor left a video, for when it is on screen again.
+  resumeVideo: { path: string; seconds: number } | null = null;
+  /// Same for what was marked to trim.
+  #resumeTrim: { path: string; start: number; end: number } | null = null;
+
+  /// The whole folder is on screen instead of one file.
+  gridOpen = $state(false);
+
+  /// Only the first time that the video is shown.
+  takeResumeTime = (path: string): number => {
+    const seconds = this.resumeVideo?.path === path ? this.resumeVideo.seconds : 0;
+    this.resumeVideo = null;
+    return seconds;
+  };
+
+  takeResumeTrim = (path: string): { start: number; end: number } | null => {
+    const range = this.#resumeTrim?.path === path ? this.#resumeTrim : null;
+    this.#resumeTrim = null;
+    return range;
+  };
+
+  /// Before the video leaves the screen for a while.
+  rememberVideo() {
+    const path = this.data.item?.is_video && this.data.item.paths[0];
+    if (!path || !this.video) return;
+    this.resumeVideo = { path, seconds: this.video.currentTime };
+    const range = this.trimPanel?.getTrimRange();
+    this.#resumeTrim = range ? { path, ...range } : null;
+  }
+
   readonly progress = $derived(queueProgress(this.data));
   /// A file is on screen and can be worked on.
   readonly ready = $derived.by(
@@ -171,6 +201,7 @@ export class Workspace {
   }
 
   #leaveFile() {
+    this.gridOpen = false;
     this.resumeBanner = false;
     this.renameValue = "";
     this.#notices.trim = "";
@@ -253,6 +284,21 @@ export class Workspace {
     if (!moved) return;
     this.renameValue = "";
     if (!this.data.session_complete) this.focusRename();
+  }
+
+  /// Puts that file on screen. False if it is no longer there.
+  async goTo(path: string): Promise<boolean> {
+    if (!this.idle || this.skipping) return false;
+    const before = this.data.item?.id;
+    this.#skipsInFlight += 1;
+    const moved = await this.#replaceState("go_to_file", { path });
+    this.#skipsInFlight -= 1;
+    // What was being typed is for the file that was on screen.
+    if (moved && this.data.item?.id !== before) {
+      this.renameValue = "";
+      this.#notices.trim = "";
+    }
+    return moved;
   }
 
   /// The backend knows the dates that the order of the queue was waiting for.
