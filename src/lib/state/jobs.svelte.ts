@@ -7,6 +7,7 @@ import {
   isTauriAvailable,
   listJobs,
   matchingPreset,
+  retryJob,
   shouldFinalizeRecoveredJob,
   startJob,
 } from "../batch";
@@ -43,6 +44,10 @@ export class Jobs {
   /// Screenshot mode only.
   demoStep = $state<"select" | "settings" | "run" | null>(null);
 
+  /// For each `refresh` that has no answer yet, the jobs that changed since it
+  /// was asked for: what it says about them is old.
+  #changed = new Set<Set<string>>();
+
   /// Follows the queue until the returned function is called.
   follow(): () => void {
     if (!isTauriAvailable()) return () => {};
@@ -69,7 +74,14 @@ export class Jobs {
     const job = await startJob(paths, settings);
     // A short one can be over before this answer arrives.
     if (!this.find(job.job_id)) this.list.push(job);
+    this.#touch(job.job_id);
     return job;
+  }
+
+  /// Fails if the disk that the job waits for is still not there.
+  async retry(id: string) {
+    await retryJob(id);
+    await this.refresh();
   }
 
   cancel(id: string): Promise<void> {
@@ -77,16 +89,37 @@ export class Jobs {
   }
 
   async refresh() {
-    const known = await listJobs();
-    this.list = known;
+    const changed = new Set<string>();
+    this.#changed.add(changed);
+    let known: BatchJobStatus[];
+    try {
+      known = await listJobs();
+    } finally {
+      this.#changed.delete(changed);
+    }
+    const newer = this.list.filter((job) => changed.has(job.job_id));
+    const isNew = (job: BatchJobStatus) => known.every((other) => other.job_id !== job.job_id);
+    this.list = [
+      ...known.map((job) => newer.find((other) => other.job_id === job.job_id) ?? job),
+      ...newer.filter(isNew),
+    ];
     await this.recordFinished();
+  }
+
+  #touch(id: string) {
+    for (const changed of this.#changed) changed.add(id);
+  }
+
+  async #record(job: BatchJobStatus) {
+    await this.finalize(job);
+    this.#touch(job.job_id);
   }
 
   /// A job whose undo could not be saved keeps its files until it can. Called
   /// again whenever the reason may be gone.
   async recordFinished() {
     for (const job of this.list) {
-      if (shouldFinalizeRecoveredJob(job)) await this.finalize(job);
+      if (shouldFinalizeRecoveredJob(job)) await this.#record(job);
     }
   }
 
@@ -94,10 +127,12 @@ export class Jobs {
     const items = this.find(job_id)?.items;
     const index = items?.findIndex((other) => other.id === item.id) ?? -1;
     if (items && index >= 0) items[index] = item;
+    this.#touch(job_id);
   }
 
   applyProgress(summary: BatchProgressSummary) {
     const job = this.find(summary.job_id);
+    this.#touch(summary.job_id);
     if (job) Object.assign(job, summary);
     else void this.refresh();
   }
@@ -106,8 +141,9 @@ export class Jobs {
     const index = this.list.findIndex((job) => job.job_id === finished.job_id);
     if (index < 0) this.list.push(finished);
     else this.list[index] = finished;
+    this.#touch(finished.job_id);
     const job = this.find(finished.job_id);
-    if (job && shouldFinalizeRecoveredJob(job)) await this.finalize(job);
+    if (job && shouldFinalizeRecoveredJob(job)) await this.#record(job);
   }
 
   openPanel = () => {

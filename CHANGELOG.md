@@ -23,6 +23,9 @@ entries out of `Unreleased` and into a `## [x.y.z]` section.
 - Several batch jobs can wait in line. They run one after another, and each can
   be cancelled on its own.
 - A job shows how much of it is done, its speed and the time left.
+- A job whose disk is disconnected waits for it instead of failing, also after a
+  restart, and the other jobs go on. It can be tried again or cancelled, and what
+  it had already done can still be undone.
 
 ### Changed
 
@@ -96,8 +99,12 @@ entries out of `Unreleased` and into a `## [x.y.z]` section.
 - `[`, `]` and `Esc` work after clicking the video or a button.
 - Pressing the arrows quickly can no longer leave a different file on screen
   from the one the next action applies to.
-- If the app closes just after a batch job replaces a file, reopening it no longer
-  converts that file a second time, and the original can still be restored.
+- If the app closes while a batch job is replacing a file, at any moment,
+  reopening it finishes the replacement or puts the original back. It no longer
+  stays hidden, nor is the file converted a second time.
+- A job that cannot be saved no longer replaces originals, and the app says so.
+- A damaged file of an interrupted job is kept as a copy, and one from a newer
+  version of the app is left alone. The app says so in both cases.
 - A converted file never overwrites one that took its name while the job was
   running.
 

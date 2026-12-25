@@ -230,6 +230,9 @@ export interface BatchProgressSummary {
   /// Seconds of video done per second. Null if there is none, or not known yet.
   speed?: number | null;
   seconds_left?: number | null;
+  /// A folder that is not there. The job goes on with `retry_batch_job`. If it
+  /// is not `running` it was discarded, and is recorded when the disk is back.
+  waiting_for?: string | null;
 }
 
 /// Payload of `batch://done`, and what the commands return.

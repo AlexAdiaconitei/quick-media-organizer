@@ -9,6 +9,7 @@
     job,
     cancelling = false,
     onCancel,
+    onRetry,
     onError = () => {},
   }: {
     locale: Locale;
@@ -16,6 +17,8 @@
     cancelling?: boolean;
     /// Without it there is no button here.
     onCancel?: () => void;
+    /// The same, for a job that waits for its disk.
+    onRetry?: () => void;
     onError?: (message: string) => void;
   } = $props();
 
@@ -59,6 +62,7 @@
   }
 
   function stateLabel(item: BatchItemStatus): string {
+    if (job.waiting_for && isPending(item)) return t(locale, "batch.run.statePending");
     return t(locale, `batch.run.state${item.state[0].toUpperCase()}${item.state.slice(1)}`);
   }
 
@@ -100,13 +104,20 @@
   </div>
   <div class="batch-progress-head">
     <span class="batch-pace">
-      {#if job.queued}
+      {#if job.running && job.waiting_for}
+        {t(locale, "batch.queue.folderAway")}
+      {:else if job.queued}
         {t(locale, "batch.run.queued")}
       {:else}
         {format(locale, "batch.run.running", { done: finished, total: job.total })}
         {#if job.running}· {pace}{/if}
       {/if}
     </span>
+    {#if job.running && job.waiting_for && onRetry}
+      <button type="button" class="ghost-btn" disabled={cancelling} onclick={onRetry}>
+        {t(locale, "batch.queue.retry")}
+      </button>
+    {/if}
     {#if job.running && onCancel}
       <button type="button" class="ghost-btn" disabled={cancelling} onclick={onCancel}>
         {cancelling ? t(locale, "batch.run.cancelling") : t(locale, "batch.run.cancel")}
@@ -114,7 +125,11 @@
     {/if}
   </div>
 
-  {#if job.running}
+  {#if job.running && job.waiting_for}
+    <p class="option-hint" role="status">
+      {format(locale, "batch.run.folderAway", { path: job.waiting_for })}
+    </p>
+  {:else if job.running}
     <p class="option-hint">{t(locale, "batch.run.backgroundNotice")}</p>
   {:else}
     <div class="batch-summary">
@@ -156,7 +171,7 @@
       <li class="batch-item" data-state={item.state}>
         <span class="batch-item-name" title={item.source_path}>{item.file_name}</span>
         <span class="batch-item-state">
-          {#if item.state === "running"}
+          {#if item.state === "running" && !job.waiting_for}
             {stateLabel(item)} {Math.round(item.progress * 100)}%
           {:else}
             {stateLabel(item)}

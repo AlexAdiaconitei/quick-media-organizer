@@ -90,6 +90,45 @@ describe("the queue of jobs", () => {
     expect(app.notices.message).toContain("D:/backups");
   });
 
+  it("does not let an old list undo what happened while it was on its way", async () => {
+    app.jobs.list = [job("a"), job("b"), job("c")];
+    let answer: (list: BatchJobStatus[]) => void = () => {};
+    backend.answers.list_jobs = new Promise((resolve) => (answer = resolve));
+    const refreshed = app.jobs.refresh();
+    await app.jobs.applyDone(job("a", true));
+    await app.jobs.applyDone(job("short", true));
+    app.jobs.applyProgress({ ...job("b"), waiting_for: "E:/album" });
+    answer([job("a"), job("b"), { ...job("c"), progress: 0.9 }]);
+    await refreshed;
+
+    expect(app.jobs.list.map((one) => one.job_id)).toEqual(["a", "b", "c", "short"]);
+    expect(app.jobs.find("a")).toMatchObject({ running: false, finalized: true });
+    expect(app.jobs.find("b")?.waiting_for).toBe("E:/album");
+    expect(app.jobs.find("c")?.progress).toBe(0.9);
+    const recorded = backend.calls.filter((call) => call.startsWith("finalize"));
+    expect(recorded).toEqual(["finalize_batch_job a", "finalize_batch_job short"]);
+  });
+
+  it("waits in silence to record a job that was discarded without its disk", async () => {
+    const recorded = backend.answers.finalize_batch_job;
+    backend.answers.finalize_batch_job = new Error("jobs.folderAway");
+    await app.jobs.applyDone({ ...job("a", true), cancelled: true, waiting_for: "E:/album" });
+    expect(app.notices.message).toBe("");
+    expect(app.jobs.find("a")?.finalized).toBe(false);
+
+    backend.answers.finalize_batch_job = recorded;
+    await app.jobs.recordFinished();
+    expect(app.jobs.find("a")?.finalized).toBe(true);
+  });
+
+  it("tries again with a job whose disk is back", async () => {
+    app.jobs.list = [{ ...job("a"), queued: true, waiting_for: "E:/album" }];
+    backend.answers.list_jobs = [job("a")];
+    await app.jobs.retry("a");
+    expect(backend.calls).toEqual(["retry_batch_job a", "list_jobs"]);
+    expect(app.jobs.find("a")?.waiting_for).toBeUndefined();
+  });
+
   it("finds out about jobs it had not seen", async () => {
     backend.answers.list_jobs = [job("new")];
     app.jobs.applyProgress(job("new"));

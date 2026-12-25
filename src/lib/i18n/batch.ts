@@ -3,6 +3,14 @@ export const batch = {
     /// Named by the backend.
     jobs: {
       fileInUse: "Another job is using it. Try again when that one is done.",
+      folderAway:
+        "The folder of this job is still not available. Connect its disk and try again.",
+      saveFailed:
+        "This job could not be saved, so no original is replaced until it can be. Check that there is free disk space.",
+      newerVersion:
+        "A job was saved by a newer version of the app, so it was left as it is. Update to finish it: {path}",
+      checkpointCorrupt:
+        "The saved progress of a job was damaged, so it cannot go on. A copy was kept, because it may say where the backups of your originals are: {path}",
     },
     batch: {
       title: "Batch optimize",
@@ -155,6 +163,8 @@ export const batch = {
         closeWarning:
           "There is still work in progress. Close the panel and leave it running in the background? You can keep organizing meanwhile.",
         queued: "Waiting for the job before it",
+        folderAway:
+          "Waiting for {path}, which is not available. Connect its disk and try again, or cancel the job. What was already done can still be undone.",
         speed: "{speed}× speed",
         timeLeft: "{time} left",
         addAnother: "Add another job",
@@ -166,6 +176,9 @@ export const batch = {
         files: "{count} files",
         cut: "Cut {name}",
         cancel: "Cancel {name}",
+        folderAway: "Disk not available",
+        retry: "Try again",
+        retryJob: "Try again with {name}",
       },
       replaceConfirm: {
         title: "Replace the original files?",
@@ -185,6 +198,14 @@ export const batch = {
   es: {
     jobs: {
       fileInUse: "Otro trabajo lo está usando. Inténtalo cuando termine.",
+      folderAway:
+        "La carpeta de este trabajo sigue sin estar disponible. Conecta su disco y vuelve a intentarlo.",
+      saveFailed:
+        "No se ha podido guardar este trabajo, así que no se reemplaza ningún original hasta que se pueda. Comprueba que haya espacio en el disco.",
+      newerVersion:
+        "Un trabajo se guardó con una versión más nueva de la app, así que se ha dejado como estaba. Actualiza para terminarlo: {path}",
+      checkpointCorrupt:
+        "El progreso guardado de un trabajo estaba dañado y no puede continuar. Se ha conservado una copia, porque puede decir dónde están las copias de tus originales: {path}",
     },
     batch: {
       title: "Optimizar en lote",
@@ -337,6 +358,8 @@ export const batch = {
         closeWarning:
           "Aún hay trabajo en marcha. ¿Cerrar el panel y dejarlo en segundo plano? Mientras tanto puedes seguir organizando.",
         queued: "Esperando a que termine el trabajo anterior",
+        folderAway:
+          "Esperando a {path}, que no está disponible. Conecta su disco y vuelve a intentarlo, o cancela el trabajo. Lo que ya se hizo se podrá deshacer.",
         speed: "velocidad {speed}×",
         timeLeft: "quedan {time}",
         addAnother: "Añadir otro trabajo",
@@ -348,6 +371,9 @@ export const batch = {
         files: "{count} archivos",
         cut: "Cortar {name}",
         cancel: "Cancelar {name}",
+        folderAway: "Disco no disponible",
+        retry: "Reintentar",
+        retryJob: "Reintentar {name}",
       },
       replaceConfirm: {
         title: "¿Reemplazar los archivos originales?",

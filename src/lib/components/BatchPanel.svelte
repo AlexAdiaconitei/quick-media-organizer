@@ -181,7 +181,8 @@
       selected = new Set(items.map((item) => item.id));
       step = "settings";
     } else if (jobs.running) {
-      jobId = jobs.pending[0].job_id;
+      const active = jobs.pending.find((other) => !other.waiting_for);
+      jobId = (active ?? jobs.pending[0]).job_id;
       step = "run";
     } else {
       step = "select";
@@ -489,7 +490,15 @@
       await jobs.cancel(id);
     } catch (error) {
       cancelling = new Set([...cancelling].filter((other) => other !== id));
-      onError(String(error));
+      onError(t(locale, String(error)));
+    }
+  }
+
+  async function retry(id: string) {
+    try {
+      await jobs.retry(id);
+    } catch (error) {
+      onError(t(locale, String(error)));
     }
   }
 
@@ -677,6 +686,7 @@
               {cancelling}
               onSelect={(id) => (jobId = id)}
               onCancel={(id) => void cancel(id)}
+              onRetry={(id) => void retry(id)}
             />
           {/if}
           <BatchProgress
@@ -684,6 +694,7 @@
             {job}
             cancelling={cancelling.has(job.job_id)}
             onCancel={showQueue ? undefined : () => void cancel(job.job_id)}
+            onRetry={showQueue ? undefined : () => void retry(job.job_id)}
             {onError}
           />
         {/if}

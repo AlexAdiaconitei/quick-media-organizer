@@ -236,7 +236,9 @@ export class Workspace {
         if (notice) this.#notices.showStorage(this.#preferences.locale, notice);
       });
     } catch (error) {
-      // It is tried again later: see `Jobs.recordFinished`.
+      // It is tried again later: see `Jobs.recordFinished`. The user already
+      // knows that the disk of a discarded job is not there.
+      if (job.waiting_for) return;
       this.#notices.fail(error);
       return;
     }

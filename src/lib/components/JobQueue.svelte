@@ -9,6 +9,7 @@
     cancelling,
     onSelect,
     onCancel,
+    onRetry,
   }: {
     locale: Locale;
     /// Those that are not over, in the order they run.
@@ -17,6 +18,8 @@
     cancelling: Set<string>;
     onSelect: (id: string) => void;
     onCancel: (id: string) => void;
+    /// Only for those that wait for their disk.
+    onRetry: (id: string) => void;
   } = $props();
 
   function name(job: BatchJobStatus): string {
@@ -43,11 +46,26 @@
         >
           <span class="job-name">{name(job)}</span>
           <span class="job-state">
-            {job.queued
-              ? t(locale, "batch.run.statePending")
-              : `${Math.floor(job.progress * 100)}%`}
+            {#if job.waiting_for}
+              {t(locale, "batch.queue.folderAway")}
+            {:else if job.queued}
+              {t(locale, "batch.run.statePending")}
+            {:else}
+              {Math.floor(job.progress * 100)}%
+            {/if}
           </span>
         </button>
+        {#if job.waiting_for}
+          <button
+            type="button"
+            class="ghost-btn"
+            disabled={stopping}
+            aria-label={format(locale, "batch.queue.retryJob", { name: name(job) })}
+            onclick={() => onRetry(job.job_id)}
+          >
+            {t(locale, "batch.queue.retry")}
+          </button>
+        {/if}
         <button
           type="button"
           class="ghost-btn"

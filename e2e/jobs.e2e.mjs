@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdir, readdir, utimes } from "node:fs/promises";
+import { mkdir, readdir, rename, utimes } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { expect } from "playwright/test";
@@ -25,6 +25,10 @@ const TEXT = {
     close: "Close",
     cancel: "Cancel a.mp4",
     waiting: "Waiting for the job before it",
+    batch: "Batch optimize",
+    away: "Disk not available",
+    retry: "Try again",
+    stillAway: "is still not available",
     left: / · \d+% · .*× speed · .* left/,
   },
   es: {
@@ -35,6 +39,10 @@ const TEXT = {
     close: "Cerrar",
     cancel: "Cancelar a.mp4",
     waiting: "Esperando a que termine el trabajo anterior",
+    batch: "Optimizar en lote",
+    away: "Disco no disponible",
+    retry: "Reintentar",
+    stillAway: "sigue sin estar disponible",
     left: / · \d+% · velocidad .*× · quedan /,
   },
 };
@@ -59,6 +67,20 @@ async function makeAlbum(folder) {
   }
 }
 
+/**
+ * Set QMO_SHOTS to a folder to keep them.
+ *
+ * @param {import("playwright/test").Page} page @param {string} name
+ */
+async function takePictures(page, name) {
+  if (!process.env.QMO_SHOTS) return;
+  await mkdir(process.env.QMO_SHOTS, { recursive: true });
+  for (const [width, height] of [[900, 600], [1320, 900]]) {
+    await page.setViewportSize({ width, height });
+    await page.screenshot({ path: join(process.env.QMO_SHOTS, `${name}-${width}.png`) });
+  }
+}
+
 for (const [locale, text] of Object.entries(TEXT)) {
   test(`organizes while jobs wait in a queue (${locale})`, async ({ workDir, launch }) => {
     const album = join(workDir, "album");
@@ -71,15 +93,7 @@ for (const [locale, text] of Object.entries(TEXT)) {
         ([command, args]) => /** @type {any} */ (window).__TAURI_INTERNALS__.invoke(command, args),
         /** @type {const} */ ([command, args]),
       );
-    /** Set QMO_SHOTS to a folder to keep pictures. @param {string} name */
-    const picture = async (name) => {
-      if (!process.env.QMO_SHOTS) return;
-      await mkdir(process.env.QMO_SHOTS, { recursive: true });
-      for (const [width, height] of [[900, 600], [1320, 900]]) {
-        await page.setViewportSize({ width, height });
-        await page.screenshot({ path: join(process.env.QMO_SHOTS, `${name}-${locale}-${width}.png`) });
-      }
-    };
+    const picture = (/** @type {string} */ name) => takePictures(page, `${name}-${locale}`);
     const button = (/** @type {string} */ name) => page.getByRole("button", { name, exact: true });
     await app.openFolder(album);
     await expect(page.locator(".preview-panel video")).toBeVisible();
@@ -157,3 +171,41 @@ test("a job goes on after the app is closed halfway", async ({ workDir, launch }
     .toEqual(["a.mp4", "c.jpg"]);
   await expect.poll(() => readdir(join(workDir, "data", "jobs"))).toEqual([]);
 });
+
+for (const [locale, text] of Object.entries(TEXT)) {
+  test(`a job waits for its disk (${locale})`, async ({ workDir, launch }) => {
+    const album = join(workDir, "album");
+    await makeAlbum(album);
+    const first = await launch("data", { settings: { locale, first_run_completed: true } });
+    await first.openFolder(album);
+    await expect(first.page.locator(".preview-panel video")).toBeVisible();
+    await first.page.evaluate(
+      ([paths, settings]) =>
+        /** @type {any} */ (window).__TAURI_INTERNALS__.invoke("start_batch_job", { paths, settings }),
+      /** @type {const} */ ([
+        [join(album, "a.mp4"), join(album, "c.jpg")],
+        { ...SLOW, video: { ...SLOW.video, speed_preset: "ultrafast" }, concurrency: 1 },
+      ]),
+    );
+    const outputs = () => readdir(join(album, "_optimized")).catch(() => []);
+    await expect.poll(outputs).toEqual([expect.stringMatching(/^\.qmo-tmp-/)]);
+    await first.close();
+
+    const away = join(workDir, "away");
+    await expect(() => rename(album, away)).toPass();
+    const { page } = await launch("data");
+    await page.getByRole("button", { name: text.batch }).first().click();
+    await expect(page.locator(".batch-pace")).toHaveText(text.away);
+    await expect(page.locator(".batch-progress .option-hint")).toContainText(album);
+    await takePictures(page, `disk-away-${locale}`);
+    const retry = page.getByRole("button", { name: text.retry, exact: true });
+    await retry.click();
+    await expect(page.getByText(text.stillAway)).toBeVisible();
+    await takePictures(page, `disk-still-away-${locale}`);
+
+    await rename(away, album);
+    await retry.click();
+    await expect.poll(outputs, { timeout: 90_000 }).toEqual(["a.mp4", "c.jpg"]);
+    await expect.poll(() => readdir(join(workDir, "data", "jobs"))).toEqual([]);
+  });
+}

@@ -288,6 +288,11 @@ export async function cancelJob(jobId: string): Promise<void> {
   await invokeLogged("cancel_batch_job", { jobId });
 }
 
+/// For one with `waiting_for`. Fails if its folder is still not there.
+export async function retryJob(jobId: string): Promise<BatchJobStatus> {
+  return invokeLogged<BatchJobStatus>("retry_batch_job", { jobId });
+}
+
 /// Every job that is not over, and the last ones that are, in order.
 export async function listJobs(): Promise<BatchJobStatus[]> {
   return invokeLogged<BatchJobStatus[]>("list_jobs");
