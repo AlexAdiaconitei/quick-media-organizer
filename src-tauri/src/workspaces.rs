@@ -114,6 +114,7 @@ impl AppState {
 
     #[cfg(test)]
     pub fn open_now(&mut self, request: &Request) -> Result<(), String> {
+        self.open_requests += 1;
         let storage = Arc::clone(&self.storage);
         let folder = find_folder(&storage, request)?;
         self.storage.flush()?;
@@ -170,8 +171,10 @@ impl AppState {
 
 /// Points a workspace to where its album is now.
 ///
-/// If none of the files it knows are there, that is a [`DIFFERENT_ALBUM`]
-/// error unless `confirmed`.
+/// Without `confirmed`, two things are an error: that the album holds another
+/// history from an older version ([`OTHER_SESSION`]), which would be archived
+/// unused when opening it, and that none of the files this one knows are there
+/// ([`DIFFERENT_ALBUM`]).
 pub fn relocate(
     state: &Mutex<AppState>,
     id: &WorkspaceId,
@@ -186,8 +189,7 @@ pub fn relocate(
         _ => Ok(()),
     };
     ensure_free()?;
-    // Accepting it would archive that history here, away from its album.
-    if storage.has_foreign_session(id, &folder)? {
+    if !confirmed && storage.has_foreign_session(id, &folder)? {
         return Err(OTHER_SESSION.into());
     }
     storage.flush()?;
@@ -201,6 +203,8 @@ pub fn relocate(
     let mut guard = lock(state)?;
     ensure_free()?;
     storage.flush()?;
+    // An album being opened from the old place must not finish.
+    guard.cancel_opening(&workspace);
     if guard.workspace_id.as_ref() == Some(id) {
         let target = Target {
             id: id.clone(),
@@ -209,8 +213,6 @@ pub fn relocate(
         };
         open_exclusively(&mut guard, target)?;
     } else {
-        // An album being opened from the old place must not finish.
-        guard.cancel_opening(&workspace);
         // The registry decides where the album is; the session repeats it only
         // to rebuild the registry. Hence this order.
         storage.change_workspace(id, |workspace| workspace.move_to(&folder))?;
@@ -305,7 +307,6 @@ fn put_in_place(current: &mut AppState, prepared: Prepared) -> Result<Outcome, S
 }
 
 fn open_exclusively(state: &mut AppState, target: Target) -> Result<(), String> {
-    state.open_requests += 1;
     let storage = Arc::clone(&state.storage);
     match put_in_place(state, prepare(&storage, target)?)? {
         Outcome::Opened(imported) => {

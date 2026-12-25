@@ -1,7 +1,8 @@
 //! Ways in which the app could lose a photo or a history, found by reviewing
 //! it. Every one of them happened before.
 
-use crate::batch::BatchReplacement;
+use crate::batch::runner::new_job_status;
+use crate::batch::{BatchJobStatus, BatchReplacement};
 use crate::cut::Fingerprint;
 use crate::models::PathPair;
 use crate::state::AppState;
@@ -136,6 +137,102 @@ fn an_undo_that_cannot_finish_moves_nothing_and_keeps_what_the_app_generated() {
     assert_eq!(files(&album)["a.webp"], "album/a.bak");
 }
 
+/// The user empties `_deleted`.
+#[test]
+fn an_undo_whose_files_are_gone_makes_room_for_the_older_ones() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data");
+    let album = album(dir.path(), "album", &["a.jpg", "b.jpg", "c.jpg"]);
+    let mut state = open(&data, &album);
+    state.rename_current("beach").unwrap();
+    state.trash_current().unwrap();
+    fs::remove_dir_all(album.join("_deleted")).unwrap();
+
+    // Another card in the reader, or none, proves nothing.
+    let away = dir.path().join("away");
+    fs::rename(&album, &away).unwrap();
+    let result = state.undo_last().unwrap();
+    assert_eq!(result.message_key, "action.undoMissing");
+    assert_eq!(state.undo_stack.len(), 2);
+    fs::rename(&away, &album).unwrap();
+
+    let result = state.undo_last().unwrap();
+    assert!(!result.success);
+    assert_eq!(result.message_key, "action.undoGone");
+    drop(state);
+    let mut state = open(&data, &album);
+    assert_eq!(state.undo_stack.len(), 1);
+    assert!(state.undo_last().unwrap().success);
+    assert!(album.join("a.jpg").exists());
+}
+
+/// Without the backup, what is in the place of the original is the result.
+#[test]
+fn a_converted_file_does_not_pass_for_the_original() {
+    let dir = tempfile::tempdir().unwrap();
+    let (album, mut replaced) = converted_album(dir.path());
+    let mut state = open(&dir.path().join("data"), &album);
+    let id = state.workspace_id.clone();
+    for remembers in [true, false] {
+        if !remembers {
+            replaced[0].converted_file = None;
+        }
+        fs::write(album.join("a.bak"), "backup").unwrap();
+        state.record_batch(&job(id.as_ref(), &replaced)).unwrap();
+        fs::remove_file(album.join("a.bak")).unwrap();
+        let result = state.undo_last().unwrap();
+        assert_eq!(result.message_key, "action.undoGone");
+        assert!(state.undo_stack.is_empty());
+        assert_eq!(files(&album)["a.jpg"], "album/a.jpg");
+    }
+}
+
+#[test]
+fn an_undo_that_only_lost_a_part_is_not_forgotten() {
+    let dir = tempfile::tempdir().unwrap();
+    let album = album(dir.path(), "album", &["a.heic", "a.mov", "b.jpg"]);
+    let mut state = open(&dir.path().join("data"), &album);
+    state.trash_current().unwrap();
+    let hidden = dir.path().join("a.mov");
+    fs::rename(album.join("_deleted/a.mov"), &hidden).unwrap();
+    let before = files(&album);
+
+    let result = state.undo_last().unwrap();
+    assert!(!result.success);
+    assert_eq!(result.message_key, "action.undoMissing");
+    assert_eq!(result.message_args["name"], "a.mov");
+    assert_eq!(files(&album), before);
+
+    fs::rename(&hidden, album.join("_deleted/a.mov")).unwrap();
+    assert!(state.undo_last().unwrap().success);
+    assert_eq!(files(&album).len(), 3);
+}
+
+/// Killed after moving some files, or all of them, and before saving.
+#[test]
+fn an_undo_that_was_cut_short_is_finished_the_next_time() {
+    for already_back in [&["a.heic"][..], &["a.heic", "a.mov"]] {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("data");
+        let album = album(dir.path(), "album", &["a.heic", "a.mov", "b.jpg", "c.jpg"]);
+        let mut state = open(&data, &album);
+        let start = files(&album);
+        state.trash_current().unwrap();
+        drop(state);
+        for name in already_back {
+            fs::rename(album.join("_deleted").join(name), album.join(name)).unwrap();
+        }
+
+        let mut state = open(&data, &album);
+        let result = state.undo_last().unwrap();
+        assert_eq!(result.message_key, "action.undone");
+        assert_eq!(files(&album), start);
+        assert_eq!(state.items.len(), 3);
+        assert_eq!(state.stats.trashed, 0);
+        assert!(state.undo_stack.is_empty());
+    }
+}
+
 // --- Pointing a workspace to the wrong folder --------------------------------
 
 #[test]
@@ -201,25 +298,59 @@ fn a_workspace_that_knows_no_files_can_be_located_anywhere() {
 }
 
 #[test]
-fn an_album_with_its_own_old_session_is_not_taken_over() {
+fn an_album_with_another_history_needs_confirmation_and_the_history_is_archived() {
+    for is_open in [true, false] {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("data");
+        let first = album(dir.path(), "first", &["a.jpg", "b.jpg"]);
+        let mut state = open(&data, &first);
+        state.trash_current().unwrap();
+        let id = state.workspace_id.clone().unwrap();
+        if !is_open {
+            state.close_workspace().unwrap();
+        }
+        // Moved, and then used with 0.2.0.
+        let moved = dir.path().join("moved");
+        fs::rename(&first, &moved).unwrap();
+        let old_session = leave_old_session(&moved);
+
+        let state = Mutex::new(state);
+        let error = relocate(&state, &id, &moved, false).unwrap_err();
+        assert_eq!(error, storage::OTHER_SESSION);
+        assert_eq!(fs::read_to_string(&old_session).unwrap(), OLD_SESSION);
+
+        relocate(&state, &id, &moved, true).unwrap();
+        let mut state = state.into_inner().unwrap();
+        state.open_folder(moved.clone()).unwrap();
+        assert_eq!(state.workspace_id.as_ref(), Some(&id));
+        assert_eq!(state.undo_stack.len(), 1);
+        assert!(state.storage.has_unused_session(&id));
+        assert!(!old_session.exists());
+        assert!(state.undo_last().unwrap().success);
+        assert_eq!(files(&moved)["a.jpg"], "first/a.jpg");
+    }
+}
+
+/// The last folder of 0.2.0 is on the list before it is opened for the first
+/// time. If its drive letter changed, its history is still in the album.
+#[test]
+fn an_album_never_opened_here_is_located_and_its_old_history_imported() {
     let dir = tempfile::tempdir().unwrap();
     let data = dir.path().join("data");
-    let first = album(dir.path(), "first", &["a.jpg", "b.jpg"]);
-    let other = album(dir.path(), "Album", &["IMG_0006.jpg", "IMG_0007.jpg"]);
-    let old_session = leave_old_session(&other);
-    let state = open(&data, &first);
-    let id = state.workspace_id.clone().unwrap();
+    fs::create_dir(&data).unwrap();
+    let last = serde_json::json!({ "last_folder_path": dir.path().join("old place") });
+    fs::write(data.join("settings.json"), last.to_string()).unwrap();
+    let album = album(dir.path(), "Album", &["IMG_0006.jpg", "IMG_0007.jpg"]);
+    leave_old_session(&album);
+    let state = AppState::new(data);
+    let id = state.storage.workspaces().unwrap()[0].id.clone();
 
     let state = Mutex::new(state);
-    for confirmed in [false, true] {
-        let error = relocate(&state, &id, &other, confirmed).unwrap_err();
-        assert_eq!(error, storage::OTHER_SESSION);
-    }
-    assert_eq!(fs::read_to_string(&old_session).unwrap(), OLD_SESSION);
+    relocate(&state, &id, &album, false).unwrap();
     let mut state = state.into_inner().unwrap();
-    assert_eq!(state.folder_path.as_deref(), Some(first.as_path()));
-    state.open_folder(other).unwrap();
+    state.open_now(&Request::Known(id.clone())).unwrap();
     assert_eq!(state.undo_stack.len(), 5);
+    assert!(!state.storage.has_unused_session(&id));
 }
 
 // --- Batches that end without their workspace --------------------------------
@@ -237,6 +368,15 @@ fn replacement(album: &Path, backup: &str, original: &str, converted: &str) -> B
         original_path: text(&album.join(original)),
         converted_path: text(&album.join(converted)),
         converted_file: Fingerprint::of(&album.join(converted)).ok(),
+    }
+}
+
+fn job(workspace: Option<&WorkspaceId>, replaced: &[BatchReplacement]) -> BatchJobStatus {
+    BatchJobStatus {
+        running: false,
+        workspace_id: workspace.cloned(),
+        replacements: replaced.to_vec(),
+        ..new_job_status("job".into(), Vec::new(), None, true)
     }
 }
 
@@ -260,7 +400,7 @@ fn undoing_a_conversion_only_deletes_what_it_wrote() {
                 .iter_mut()
                 .for_each(|item| item.converted_file = None);
         }
-        state.record_batch(id.as_ref(), &replaced).unwrap();
+        state.record_batch(&job(id.as_ref(), &replaced)).unwrap();
         for name in ["a.webp", "b.jpg", "a.jpg"] {
             fs::write(album.join(name), format!("another {name}")).unwrap();
         }
@@ -301,12 +441,12 @@ fn a_batch_is_undone_from_the_workspace_it_was_started_in() {
     let mut state = open(&data, &first);
     let id = state.workspace_id.clone();
     // Finalising can be repeated: open, with another one open, and with none.
-    assert_eq!(state.record_batch(id.as_ref(), &replaced), Ok(true));
+    assert_eq!(state.record_batch(&job(id.as_ref(), &replaced)), Ok(true));
     state.open_folder(other).unwrap();
-    assert_eq!(state.record_batch(id.as_ref(), &replaced), Ok(true));
+    assert_eq!(state.record_batch(&job(id.as_ref(), &replaced)), Ok(true));
     assert!(state.undo_stack.is_empty());
     state.close_workspace().unwrap();
-    assert_eq!(state.record_batch(id.as_ref(), &replaced), Ok(true));
+    assert_eq!(state.record_batch(&job(id.as_ref(), &replaced)), Ok(true));
     drop(state);
 
     let mut state = open(&data, &first);
@@ -323,7 +463,7 @@ fn a_batch_registers_in_a_closed_workspace_it_was_never_recorded_in() {
     let mut state = open(&data, &first);
     let id = state.workspace_id.clone();
     state.close_workspace().unwrap();
-    assert_eq!(state.record_batch(id.as_ref(), &replaced), Ok(true));
+    assert_eq!(state.record_batch(&job(id.as_ref(), &replaced)), Ok(true));
 
     state.open_folder(first.clone()).unwrap();
     assert!(state.undo_last().unwrap().success);
@@ -342,10 +482,10 @@ fn a_batch_that_cannot_be_recorded_is_not_finished() {
             state.close_workspace().unwrap();
         }
         let fault = inject(&session_file(&data, &id), Fault::Fails);
-        assert!(state.record_batch(Some(&id), &replaced).is_err());
+        assert!(state.record_batch(&job(Some(&id), &replaced)).is_err());
         drop(fault);
 
-        assert_eq!(state.record_batch(Some(&id), &replaced), Ok(true));
+        assert_eq!(state.record_batch(&job(Some(&id), &replaced)), Ok(true));
         drop(state);
         assert_eq!(open(&data, &first).undo_stack.len(), 1);
     }
@@ -358,12 +498,94 @@ fn a_batch_without_a_workspace_keeps_the_backups_and_says_so() {
     let before = files(&first);
     let mut state = open(&dir.path().join("data"), &first);
     let removed = WorkspaceId::parse("removed");
-    assert_eq!(state.record_batch(None, &replaced), Ok(false));
-    assert_eq!(state.record_batch(removed.as_ref(), &replaced), Ok(false));
+    assert_eq!(state.record_batch(&job(None, &replaced)), Ok(false));
+    assert_eq!(
+        state.record_batch(&job(removed.as_ref(), &replaced)),
+        Ok(false)
+    );
     assert!(state.undo_stack.is_empty());
     assert_eq!(files(&first), before);
     // Nothing was replaced, so there is nothing to say.
-    assert_eq!(state.record_batch(None, &[]), Ok(true));
+    assert_eq!(state.record_batch(&job(None, &[])), Ok(true));
+}
+
+/// Recorded, but the app closed before it could forget the batch.
+#[test]
+fn a_batch_that_was_already_undone_is_not_recorded_again() {
+    for is_open in [true, false] {
+        let dir = tempfile::tempdir().unwrap();
+        let (first, replaced) = converted_album(dir.path());
+        let mut state = open(&dir.path().join("data"), &first);
+        let id = state.workspace_id.clone();
+        state.record_batch(&job(id.as_ref(), &replaced)).unwrap();
+        assert!(state.undo_last().unwrap().success);
+        fs::rename(first.join("a.jpg"), first.join("moved.jpg")).unwrap();
+        if !is_open {
+            state.close_workspace().unwrap();
+        }
+        assert_eq!(state.record_batch(&job(id.as_ref(), &replaced)), Ok(true));
+        state.open_folder(first).unwrap();
+        assert!(state.undo_stack.is_empty());
+    }
+}
+
+/// The backups of a disk that is not there are not known to be gone.
+#[test]
+fn a_batch_is_recorded_while_its_album_is_disconnected() {
+    let dir = tempfile::tempdir().unwrap();
+    let (first, replaced) = converted_album(dir.path());
+    let mut state = open(&dir.path().join("data"), &first);
+    let id = state.workspace_id.clone();
+    state.close_workspace().unwrap();
+    let away = dir.path().join("away");
+    fs::rename(&first, &away).unwrap();
+    assert_eq!(state.record_batch(&job(id.as_ref(), &replaced)), Ok(true));
+    fs::rename(&away, &first).unwrap();
+    state.open_folder(first).unwrap();
+    assert!(state.undo_last().unwrap().success);
+}
+
+#[test]
+fn a_batch_follows_its_album_to_another_place() {
+    for is_open in [true, false] {
+        let dir = tempfile::tempdir().unwrap();
+        let (first, replaced) = converted_album(dir.path());
+        let mut state = open(&dir.path().join("data"), &first);
+        let id = state.workspace_id.clone().unwrap();
+        if !is_open {
+            state.close_workspace().unwrap();
+        }
+        let batch = BatchJobStatus {
+            workspace_root: Some(text(&first)),
+            ..job(Some(&id), &replaced)
+        };
+        let moved = dir.path().join("moved");
+        fs::rename(&first, &moved).unwrap();
+        let state = Mutex::new(state);
+        relocate(&state, &id, &moved, false).unwrap();
+        let mut state = state.into_inner().unwrap();
+
+        assert_eq!(state.record_batch(&batch), Ok(true));
+        state.open_folder(moved.clone()).unwrap();
+        assert!(state.undo_last().unwrap().success);
+        assert_eq!(files(&moved)["a.jpg"], "album/a.bak");
+    }
+}
+
+#[test]
+fn a_batch_waits_for_a_damaged_session_and_says_what_to_do() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data");
+    let (first, replaced) = converted_album(dir.path());
+    let mut state = open(&data, &first);
+    let id = state.workspace_id.clone().unwrap();
+    state.close_workspace().unwrap();
+    fs::write(session_file(&data, &id), "{ half").unwrap();
+    let error = state.record_batch(&job(Some(&id), &replaced)).unwrap_err();
+    assert_eq!(error, storage::CLOSED_SESSION_CORRUPT);
+    state.open_folder(first).unwrap();
+    assert_eq!(state.record_batch(&job(Some(&id), &replaced)), Ok(true));
+    assert_eq!(state.undo_stack.len(), 1);
 }
 
 // --- Rebuilding the list of folders ------------------------------------------
@@ -428,6 +650,36 @@ fn a_list_is_not_rebuilt_without_the_sessions_that_cannot_be_read() {
     state.open_folder(second).unwrap();
     state.open_folder(first).unwrap();
     assert_eq!(state.undo_stack.len(), 1);
+}
+
+#[test]
+fn a_session_of_a_newer_version_does_not_block_the_other_folders() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data");
+    let first = album(dir.path(), "first", &["a.jpg"]);
+    let second = album(dir.path(), "second", &["a.jpg"]);
+    let id = open(&data, &first).workspace_id.clone().unwrap();
+    for (newer, is_listed) in [
+        (serde_json::json!({ "schema_version": 9 }), false),
+        (
+            serde_json::json!({ "schema_version": 9, "folder_path": first }),
+            true,
+        ),
+    ] {
+        let newer = newer.to_string();
+        fs::write(session_file(&data, &id), &newer).unwrap();
+        fs::write(data.join("workspaces.json"), "{ half").unwrap();
+        let mut state = AppState::new(data.clone());
+        state.open_folder(second.clone()).unwrap();
+        assert!(notice_keys(&state).contains(&"storage.newerSessionKept".to_string()));
+        assert_eq!(state.storage.workspace(&id).is_ok(), is_listed);
+        if is_listed {
+            let error = state.open_folder(first.clone()).unwrap_err();
+            assert_eq!(error, storage::NEWER_VERSION);
+        }
+        let kept = fs::read_to_string(session_file(&data, &id)).unwrap();
+        assert_eq!(kept, newer);
+    }
 }
 
 // --- Removing ----------------------------------------------------------------
@@ -554,4 +806,19 @@ fn the_old_session_is_only_deleted_after_reading_its_copy_back() {
     }
     state.open_folder(album).unwrap();
     assert_eq!(state.undo_stack.len(), 5);
+}
+
+#[test]
+fn locating_the_open_workspace_does_not_cancel_opening_another() {
+    let dir = tempfile::tempdir().unwrap();
+    let first = album(dir.path(), "first", &["a.jpg"]);
+    let other = album(dir.path(), "other", &["a.jpg"]);
+    let moved = album(dir.path(), "moved", &["a.jpg"]);
+    let mut state = open(&dir.path().join("data"), &first);
+    let id = state.workspace_id.clone().unwrap();
+    state.opening = Some(Request::Path(other));
+    let ticket = state.open_requests;
+    let state = Mutex::new(state);
+    relocate(&state, &id, &moved, false).unwrap();
+    assert_eq!(state.lock().unwrap().open_requests, ticket);
 }

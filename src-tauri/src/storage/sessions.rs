@@ -5,7 +5,7 @@ use super::folder::Folder;
 use super::json::{self, Parsed};
 use super::paths::{is_windows_path, relative_session, session_at};
 use super::registry::WorkspaceSummary;
-use super::{Storage, WorkspaceId, NEWER_VERSION, UNREADABLE};
+use super::{Storage, WorkspaceId, CLOSED_SESSION_CORRUPT, NEWER_VERSION, UNREADABLE};
 use crate::models::{SessionData, UndoAction};
 use crate::path_util::{APP_FOLDER_NAME, LEGACY_APP_FOLDER_NAME};
 use std::fs;
@@ -207,9 +207,13 @@ impl Storage {
             .any(|path| path.to_string_lossy().ends_with(UNUSED_SUFFIX))
     }
 
-    /// Whether the album at `folder` holds a history that workspace `id` has
-    /// not imported, so it belongs to another one.
+    /// Whether the album at `folder` holds a history that workspace `id` would
+    /// archive without using it. While it has none of its own, it would go on
+    /// from that one.
     pub fn has_foreign_session(&self, id: &WorkspaceId, folder: &Folder) -> Result<bool, String> {
+        if json::read_bytes(&self.session_file(id))?.is_none() {
+            return Ok(false);
+        }
         Ok(find_legacy(&folder.path)?
             .iter()
             .any(|file| !self.is_archived(id, file)))
@@ -230,7 +234,8 @@ impl Storage {
     }
 
     /// Changes the session of a workspace that is not open, with absolute
-    /// paths as in memory. The album does not have to be there.
+    /// paths as in memory. The album does not have to be there. A damaged
+    /// session is only replaced when its album is opened.
     pub fn change_session(
         &self,
         id: &WorkspaceId,
@@ -240,7 +245,7 @@ impl Storage {
         let stored = match json::parse::<SessionData>(&bytes) {
             Parsed::Ready(stored) => stored,
             Parsed::Newer => return Err(NEWER_VERSION.into()),
-            Parsed::Corrupt => return Err(UNREADABLE.into()),
+            Parsed::Corrupt => return Err(CLOSED_SESSION_CORRUPT.into()),
         };
         let mut session = session_at(Path::new(&stored.folder_path), &stored);
         change(&mut session);

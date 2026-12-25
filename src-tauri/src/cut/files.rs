@@ -61,13 +61,17 @@ pub fn move_to_free_name(from: &Path, names: impl Iterator<Item = PathBuf>) -> i
     ))
 }
 
-/// Gets whatever is at `path` out of the way without losing it.
-pub fn set_aside(path: &Path) -> io::Result<PathBuf> {
+/// `match (2).mp4`, `match (3).mp4`... for when `path` is taken.
+pub fn names_beside(path: &Path) -> impl Iterator<Item = PathBuf> {
     let text =
         |part: Option<&std::ffi::OsStr>| part.unwrap_or_default().to_string_lossy().into_owned();
     let folder = path.parent().unwrap_or(Path::new("."));
-    let names = numbered_names(folder, &text(path.file_stem()), &text(path.extension()));
-    move_to_free_name(path, names.skip(1))
+    numbered_names(folder, &text(path.file_stem()), &text(path.extension())).skip(1)
+}
+
+/// Gets whatever is at `path` out of the way without losing it.
+pub fn set_aside(path: &Path) -> io::Result<PathBuf> {
+    move_to_free_name(path, names_beside(path))
 }
 
 /// Fails when another program keeps the file from being renamed.

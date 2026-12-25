@@ -83,6 +83,19 @@ pub fn to_relative(root: &str, path: &str) -> Option<String> {
     })
 }
 
+pub fn is_inside(root: &Path, path: &str) -> bool {
+    to_relative(&root.to_string_lossy(), path).is_some()
+}
+
+/// Where `path` is after its album moved from `old_root` to `new_root`.
+/// Anything outside the album stays where it was.
+pub fn rebase(old_root: &str, new_root: &Path, path: &str) -> String {
+    match to_relative(old_root, path) {
+        Some(relative) => to_absolute(new_root, &relative),
+        None => path.to_string(),
+    }
+}
+
 pub fn to_absolute(root: &Path, stored: &str) -> String {
     if Path::new(stored).is_absolute() || is_windows_path(stored) {
         return stored.to_string();

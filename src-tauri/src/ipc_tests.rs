@@ -390,6 +390,7 @@ fn a_batch_keeps_its_checkpoint_until_its_undo_is_saved() {
     app.call("close_workspace", json!({})).result.unwrap();
 
     let path = |name: &str| album.join(name).to_string_lossy().to_string();
+    std::fs::write(path("a.bak"), "original").unwrap();
     let store = BatchCheckpointStore::new(&data);
     let finish = |name: &str, workspace: &Value| {
         let mut job = new_job_status(name.into(), vec![], None, true);

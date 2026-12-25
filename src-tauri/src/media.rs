@@ -1,6 +1,6 @@
 use crate::models::{MediaItem, MediaKind, SortMode};
 use crate::path_util::{is_path_in_ignored_dir, IGNORED_FOLDER_NAMES};
-use crate::path_util::{BATCH_TEMP_PREFIX, TRIM_TEMP_PREFIX};
+use crate::path_util::{BATCH_TEMP_PREFIX, TRIM_TEMP_PREFIX, UNDO_TEMP_PREFIX};
 use chrono::{DateTime, Utc};
 use rayon::prelude::*;
 use std::collections::HashMap;
@@ -241,7 +241,9 @@ fn is_supported_file(path: &Path) -> bool {
         .file_name()
         .and_then(|name| name.to_str())
         .is_some_and(|name| {
-            name.starts_with(TRIM_TEMP_PREFIX) || name.starts_with(BATCH_TEMP_PREFIX)
+            [TRIM_TEMP_PREFIX, BATCH_TEMP_PREFIX, UNDO_TEMP_PREFIX]
+                .iter()
+                .any(|prefix| name.starts_with(prefix))
         });
     !unfinished
         && path
@@ -477,6 +479,7 @@ mod tests {
         assert!(is_supported_file(Path::new("/album/clip.mp4")));
         assert!(!is_supported_file(Path::new("/album/.trim-tmp-clip.mp4")));
         assert!(!is_supported_file(Path::new("/album/.qmo-tmp-3.mp4")));
+        assert!(!is_supported_file(Path::new("/album/.qmo-undo-1-a.mp4")));
     }
 
     #[test]

@@ -222,6 +222,7 @@ export interface BatchJobStatus {
   finalized: boolean;
   /// The workspace where the batch can be undone.
   workspace_id?: string | null;
+  workspace_root?: string | null;
 }
 
 export interface BatchProgressSummary {

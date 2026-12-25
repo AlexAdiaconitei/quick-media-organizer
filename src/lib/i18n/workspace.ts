@@ -38,6 +38,10 @@ export const workspace = {
       undoBlocked:
         "Not undone, because there is another file called “{name}” in its place. Move or rename that one and try again.",
       trimInterrupted: "The video changed or was moved while it was being trimmed, so it was left as it is.",
+      undoMissing:
+        "Not undone, because “{name}” is no longer where the app left it. Put it back and try again.",
+      undoGone:
+        "This change can no longer be undone: its files were deleted or moved outside the app. You can still undo the earlier ones.",
       undoneKept: "Undone. The file that was in its place is now “{name}”.",
       undoneKeptMany:
         "Undone. {count} files that were in the way have a new name now, such as “{name}”.",
@@ -113,6 +117,10 @@ export const workspace = {
       undoBlocked:
         "No se ha deshecho porque hay otro archivo llamado «{name}» en su lugar. Muévelo o cámbiale el nombre y vuelve a intentarlo.",
       trimInterrupted: "El vídeo ha cambiado o se ha movido durante el recorte, así que se ha dejado como estaba.",
+      undoMissing:
+        "No se ha deshecho, porque «{name}» ya no está donde lo dejó la app. Devuélvelo a su sitio y vuelve a intentarlo.",
+      undoGone:
+        "Este cambio ya no se puede deshacer: sus archivos se borraron o se movieron fuera de la app. Los anteriores sí se pueden deshacer.",
       undoneKept: "Deshecho. El archivo que ocupaba su lugar ahora es «{name}».",
       undoneKeptMany:
         "Deshecho. {count} archivos que estorbaban tienen ahora otro nombre, como «{name}».",

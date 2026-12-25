@@ -5,6 +5,8 @@
 use crate::cut::{set_aside, Fingerprint};
 use crate::fs_util::move_file_preserve;
 use crate::models::PathPair;
+use crate::path_util::UNDO_TEMP_PREFIX;
+use crate::storage::is_inside;
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 
@@ -12,6 +14,8 @@ use std::path::{Path, PathBuf};
 pub enum RestoreError {
     /// Another file has taken this place meanwhile.
     Taken(PathBuf),
+    /// This one is not where the app left it.
+    Missing(PathBuf),
     Failed(String),
 }
 
@@ -29,6 +33,43 @@ impl Written {
         self.fingerprint
             .is_some_and(|fingerprint| fingerprint.matches(&self.path))
     }
+
+    /// Whether what is at `path` can be this file and not the original.
+    fn could_be(&self, path: &Path) -> bool {
+        self.path == path && (self.fingerprint.is_none() || self.is_still_ours())
+    }
+}
+
+/// What is left to do of `moves`. The app may have died after some of the
+/// files were back, or the user may have returned them by hand.
+pub fn pending(moves: &[PathPair], written: &[Written]) -> Vec<PathPair> {
+    let is_back = |pair: &PathPair| {
+        let original = Path::new(&pair.to);
+        is_gone(Path::new(&pair.from))
+            && is_taken(original)
+            && !written.iter().any(|file| file.could_be(original))
+    };
+    moves
+        .iter()
+        .filter(|pair| !is_back(pair))
+        .cloned()
+        .collect()
+}
+
+/// Whether none of `files` exists any more, for certain. A disk that does not
+/// answer is not enough, and neither is a file outside the album, whose disk
+/// may be another one.
+pub fn are_all_gone<'a>(album: &Path, files: impl IntoIterator<Item = &'a str>) -> bool {
+    files.into_iter().all(|file| {
+        let path = Path::new(file);
+        is_inside(album, file)
+            && is_gone(path)
+            && path
+                .ancestors()
+                .skip(1)
+                .find(|folder| is_taken(folder))
+                .is_some_and(|folder| folder.read_dir().is_ok())
+    })
 }
 
 /// What happens to a file in the place of an original.
@@ -43,9 +84,8 @@ pub enum InTheWay<'a> {
 
 /// Runs `moves`. Returns where the files that were in the way are now.
 pub fn restore(moves: &[PathPair], in_the_way: InTheWay<'_>) -> Result<Vec<PathBuf>, RestoreError> {
-    if let Some(pair) = moves.iter().find(|pair| !is_taken(Path::new(&pair.from))) {
-        let error = format!("Undo failed: {} is missing", pair.from);
-        return Err(RestoreError::Failed(error));
+    if let Some(pair) = moves.iter().find(|pair| is_gone(Path::new(&pair.from))) {
+        return Err(RestoreError::Missing(PathBuf::from(&pair.from)));
     }
     let mut done = Undoable::default();
     let mut ours = 0;
@@ -83,6 +123,12 @@ pub fn restore(moves: &[PathPair], in_the_way: InTheWay<'_>) -> Result<Vec<PathB
 /// Broken links and folders take a name too.
 fn is_taken(path: &Path) -> bool {
     path.symlink_metadata().is_ok()
+}
+
+/// Not the opposite of [`is_taken`]: some paths cannot be checked.
+fn is_gone(path: &Path) -> bool {
+    path.symlink_metadata()
+        .is_err_and(|error| error.kind() == ErrorKind::NotFound)
 }
 
 fn failed(error: io::Error) -> RestoreError {
@@ -129,5 +175,5 @@ fn displaced_path(path: &Path) -> PathBuf {
         .file_name()
         .map_or_else(|| "media".into(), |name| name.to_string_lossy());
     let stamp = chrono::Local::now().format("%Y%m%d_%H%M%S_%f");
-    path.with_file_name(format!(".qmo-undo-{stamp}-{name}"))
+    path.with_file_name(format!("{UNDO_TEMP_PREFIX}{stamp}-{name}"))
 }

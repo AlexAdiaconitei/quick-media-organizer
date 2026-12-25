@@ -1,4 +1,4 @@
-use crate::batch::BatchReplacement;
+use crate::batch::{BatchJobStatus, BatchReplacement};
 use crate::cut::{CutReport, CutWarning, Fingerprint};
 use crate::fs_util::execute_moves;
 use crate::media::{
@@ -16,9 +16,10 @@ use crate::rename::{
 };
 use crate::storage::json::SCHEMA_VERSION;
 use crate::storage::{
-    same_path, Folder, Identity, Snapshot, Storage, WorkspaceId, WorkspaceSummary, UNAVAILABLE,
+    rebase, same_path, Folder, Identity, Match, Snapshot, Storage, Workspace, WorkspaceId,
+    WorkspaceSummary, UNAVAILABLE,
 };
-use crate::undo::{restore, InTheWay, RestoreError, Written};
+use crate::undo::{are_all_gone, pending, restore, InTheWay, RestoreError, Written};
 use crate::workspaces::Request;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -567,15 +568,27 @@ impl AppState {
         };
 
         let written = written_by(&action);
+        let remaining = pending(&moves, written.as_deref().unwrap_or_default());
+        let resumed = remaining.len() < moves.len();
+        if !remaining.is_empty() && self.are_gone(moves.iter().map(|pair| pair.from.as_str())) {
+            // It would stand in the way of the older ones forever.
+            self.undo_stack.pop();
+            self.save();
+            return Ok(self.fail("action.undoGone"));
+        }
         let in_the_way = match &written {
             Some(results) => InTheWay::MakesWay(results),
             None => InTheWay::Blocks,
         };
-        let kept = match restore(&moves, in_the_way) {
+        let kept = match restore(&remaining, in_the_way) {
             Ok(kept) => kept,
             Err(RestoreError::Taken(path)) => {
                 let args = vec![("name", file_name(&path))];
                 return Ok(self.result(false, "action.undoBlocked", args));
+            }
+            Err(RestoreError::Missing(path)) => {
+                let args = vec![("name", file_name(&path))];
+                return Ok(self.result(false, "action.undoMissing", args));
             }
             Err(RestoreError::Failed(error)) => return Err(error),
         };
@@ -589,7 +602,7 @@ impl AppState {
         }
         self.session_complete = false;
         self.apply_undo_to_queue(&action, &focus_paths, &moves);
-        if !kept.is_empty() {
+        if resumed || !kept.is_empty() {
             self.rescan_preserving_position(&focus_paths);
         }
         self.save();
@@ -723,31 +736,67 @@ impl AppState {
     /// Leaves a finished batch undoable from the workspace it was started in,
     /// open or not. `false` if there is none to keep it: the user has to be
     /// told, because only the backups are left. After an error nothing may be
-    /// taken for finished; doing it again is safe.
-    pub fn record_batch(
-        &mut self,
-        workspace: Option<&WorkspaceId>,
-        replacements: &[BatchReplacement],
-    ) -> Result<bool, String> {
-        let is_open = workspace.is_some() && workspace == self.workspace_id.as_ref();
-        if is_open || replacements.is_empty() {
-            self.apply_batch_replacements(replacements)?;
-            // Saving is retried on its own, but here it has to have worked.
+    /// taken for finished; doing it again is safe, even once it was undone.
+    pub fn record_batch(&mut self, job: &BatchJobStatus) -> Result<bool, String> {
+        if job.replacements.is_empty() {
+            self.apply_batch_replacements(&[])?;
             self.storage.flush()?;
             return Ok(true);
         }
         let mut registered = self.storage.workspaces()?.into_iter();
-        let owner = workspace.filter(|id| registered.any(|entry| entry.id == **id));
-        if let Some(id) = owner {
-            self.storage.change_session(id, |session| {
-                if !has_conversion(&session.undo_stack, replacements) {
-                    push_capped(&mut session.undo_stack, conversion(replacements));
+        let owner = registered.find(|entry| Some(&entry.id) == job.workspace_id.as_ref());
+        let Some(owner) = owner else {
+            self.rescan_where_it_is();
+            return Ok(false);
+        };
+
+        let is_open = self.workspace_id.as_ref() == Some(&owner.id);
+        let root = match &self.folder_path {
+            Some(folder) if is_open => folder.clone(),
+            _ => PathBuf::from(&owner.path),
+        };
+        let mut replacements = job.replacements.clone();
+        if let Some(old_root) = &job.workspace_root {
+            for replaced in &mut replacements {
+                for path in [
+                    &mut replaced.backup_path,
+                    &mut replaced.original_path,
+                    &mut replaced.converted_path,
+                ] {
+                    *path = rebase(old_root, &root, path);
+                }
+            }
+        }
+        let backups = replacements.iter().map(|item| item.backup_path.as_str());
+        if is_present(&owner) && are_all_gone(&root, backups) {
+            // Already undone, or the user deleted them.
+            self.rescan_where_it_is();
+        } else if is_open {
+            self.apply_batch_replacements(&replacements)?;
+        } else {
+            self.storage.change_session(&owner.id, |session| {
+                if !has_conversion(&session.undo_stack, &replacements) {
+                    push_capped(&mut session.undo_stack, conversion(&replacements));
                 }
             })?;
+            // The open queue can show some of those files too.
+            self.rescan_where_it_is();
         }
-        // The open queue can show some of those files too.
-        self.rescan_where_it_is();
-        Ok(owner.is_some())
+        // Saving is retried on its own, but here it has to have worked.
+        self.storage.flush()?;
+        Ok(true)
+    }
+
+    /// Whether none of `files` of the open album exists any more.
+    fn are_gone<'a>(&self, files: impl IntoIterator<Item = &'a str>) -> bool {
+        let workspace = self
+            .workspace_id
+            .as_ref()
+            .and_then(|id| self.storage.workspace(id).ok());
+        match (&self.folder_path, workspace) {
+            (Some(album), Some(workspace)) => is_present(&workspace) && are_all_gone(album, files),
+            _ => false,
+        }
     }
 
     fn rescan_where_it_is(&mut self) {
@@ -1206,6 +1255,12 @@ impl AppState {
             state: self.to_frontend_state(),
         }
     }
+}
+
+/// Whether the album itself is there, and not another disk with its path.
+fn is_present(workspace: &Workspace) -> bool {
+    Folder::probe(Path::new(&workspace.path))
+        .is_ok_and(|folder| workspace.is_at(&folder) == Match::Same)
 }
 
 /// Returns whether the oldest actions had to go.

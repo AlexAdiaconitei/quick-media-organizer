@@ -20,9 +20,9 @@ mod sessions;
 mod settings;
 mod writer;
 
-pub use folder::{Folder, Identity};
+pub use folder::{Folder, Identity, Match};
 pub use notices::{Notice, Notices};
-pub use paths::same_path;
+pub use paths::{is_inside, rebase, same_path};
 pub use registry::{Workspace, WorkspaceSummary};
 pub use sessions::{ImportedFiles, SavedSession};
 pub use writer::Snapshot;
@@ -40,7 +40,8 @@ pub const SAVE_FAILED: &str = "storage.saveFailed";
 pub const UNKNOWN_WORKSPACE: &str = "storage.unknownWorkspace";
 pub const BUSY: &str = "storage.busy";
 pub const ALREADY_REGISTERED: &str = "storage.alreadyRegistered";
-/// These two ask before going on: see `workspaces::relocate` and
+pub const CLOSED_SESSION_CORRUPT: &str = "storage.closedSessionCorrupt";
+/// These ask before going on: see `workspaces::relocate` and
 /// `AppState::remove_workspace`.
 pub const DIFFERENT_ALBUM: &str = "storage.differentAlbum";
 pub const UNUSED_SESSION: &str = "storage.unusedSession";

@@ -15,18 +15,22 @@ export const storage = {
         "Your latest progress could not be saved. Free some disk space, or close again to leave without saving it.",
       closeActionRunning:
         "Files are still being moved. Wait a moment and close again; closing now could leave that change without undo.",
-      /// These two are questions: asking again with `confirmed` goes ahead.
+      /// These three are questions: asking again with `confirmed` goes ahead.
       differentAlbum:
         "This does not look like the same album: none of its files are in that folder. Use it anyway?",
       unusedSession:
         "This folder also has progress saved by an older version of the app, which was never used here. Removing it deletes that history too. Remove it anyway?",
       otherSession:
-        "That folder has its own saved progress from an older version of the app. Open it as a separate folder instead, so nothing is lost.",
+        "That folder also has progress saved by an older version of the app. If it is the same album, go on: yours from this version stays in use and the other is archived. If it is not, open it as a separate folder. Go on?",
       batchNotUndoable:
         "This batch does not belong to any folder on your list, so it cannot be undone from the app. Your originals were kept in {path}",
       unknownWorkspace: "This folder is no longer on the list.",
       alreadyRegistered: "That folder is already on the list as another workspace.",
       busy: "This folder is being changed by another window of the app. Try again.",
+      newerSessionKept:
+        "The history of {path} was saved by a newer version of the app. It was kept as it is; update to use it.",
+      closedSessionCorrupt:
+        "This batch cannot be finished yet, because the saved progress of its folder is damaged. Open that folder and then batch optimization again. The backups of your originals are safe.",
       sessionCorrupt:
         "The saved progress of this folder was damaged. A copy was kept and your files were not touched.",
       registryCorrupt:
@@ -60,12 +64,16 @@ export const storage = {
       unusedSession:
         "Esta carpeta tiene además un progreso guardado por una versión anterior de la app que nunca se ha usado aquí. Al quitarla se borra también ese historial. ¿Quitarla de todos modos?",
       otherSession:
-        "Esa carpeta tiene su propio progreso guardado por una versión anterior de la app. Ábrela como una carpeta aparte para no perder nada.",
+        "Esa carpeta tiene además un progreso guardado por una versión anterior de la app. Si es el mismo álbum, continúa: seguirá en uso el de esta versión y el otro se archivará. Si no lo es, ábrela como una carpeta aparte. ¿Continuar?",
       batchNotUndoable:
         "Este lote no pertenece a ninguna carpeta de tu lista, así que no se puede deshacer desde la app. Tus originales se han conservado en {path}",
       unknownWorkspace: "Esta carpeta ya no está en la lista.",
       alreadyRegistered: "Esa carpeta ya está en la lista como otro espacio de trabajo.",
       busy: "Otra ventana de la app está cambiando esta carpeta. Vuelve a intentarlo.",
+      newerSessionKept:
+        "El historial de {path} se guardó con una versión más nueva de la app. Se ha dejado como estaba; actualiza para usarlo.",
+      closedSessionCorrupt:
+        "Este lote no se puede terminar todavía, porque el progreso guardado de su carpeta está dañado. Abre esa carpeta y después la optimización por lotes. Las copias de tus originales están a salvo.",
       sessionCorrupt:
         "El progreso guardado de esta carpeta estaba dañado. Se ha conservado una copia y no se han tocado tus archivos.",
       registryCorrupt:

@@ -50,8 +50,16 @@ entries out of `Unreleased` and into a `## [x.y.z]` section.
 - A folder with nothing left to review opens as finished instead of failing, and
   one that is missing or disconnected says so.
 - Moving an album no longer breaks its position, processed files and undo.
-- Undo no longer replaces a file that has taken the place of the original: it
-  names the file and changes nothing. No other move can replace a file either.
+- Undoing a rename, a delete or a move no longer replaces a file that has taken
+  the place of the original: it names the file and changes nothing. No other
+  move can replace a file either.
+- Undoing a trim or a batch conversion only deletes the resulting file if it is
+  still the one the app wrote. Another file in the place of the original is kept
+  under a free name, and the app says so.
+- An undo whose files are gone no longer blocks the older ones, and one that was
+  cut short is finished the next time.
+- A batch no longer overwrites a file that appears under the name of its result
+  while it works, nor replaces an original that changes meanwhile.
 - Undoing a batch that replaced originals works from the folder it was started
   in, even if that folder was closed or another one was open when it finished.
 - Opening the app twice no longer lets one window overwrite the history of the
@@ -64,8 +72,6 @@ entries out of `Unreleased` and into a `## [x.y.z]` section.
   instead of replacing the original.
 - A trimmed video keeps its capture date, the tags that Android phones write and,
   on Windows, the creation date of the file.
-- Undoing a trim never deletes a trimmed video that was edited afterwards, nor
-  another file that took the name of the original: it stays under a free name.
 - Trimming a video that another program has open is refused right away, with an
   explanation.
 - A video preview interrupted halfway is no longer reused as if it were

@@ -334,6 +334,10 @@ pub struct BatchJobStatus {
     /// Missing in checkpoints from 0.2.0.
     #[serde(default)]
     pub workspace_id: Option<WorkspaceId>,
+    /// Where its album was then. It can be located elsewhere before the batch
+    /// is recorded.
+    #[serde(default)]
+    pub workspace_root: Option<String>,
 }
 
 impl BatchJobStatus {

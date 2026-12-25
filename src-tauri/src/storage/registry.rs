@@ -48,6 +48,14 @@ struct Registry {
     workspaces: Vec<Workspace>,
 }
 
+/// All that is taken from the session of a later version.
+#[derive(Deserialize)]
+struct NewerSession {
+    folder_path: String,
+    #[serde(default)]
+    identity: Identity,
+}
+
 impl Workspace {
     fn new(id: WorkspaceId, path: &Path) -> Self {
         Self {
@@ -272,7 +280,20 @@ impl Storage {
                     workspace.identity = session.identity;
                     workspaces.push(workspace);
                 }
-                Parsed::Newer => return Err(NEWER_VERSION.into()),
+                Parsed::Newer => {
+                    // It is listed if it says where its album is, and opening
+                    // it explains why it cannot be used. The file stays.
+                    let header = serde_json::from_slice::<NewerSession>(&bytes).ok();
+                    let name = header.as_ref().map(|header| header.folder_path.as_str());
+                    let name = name.unwrap_or(id.as_str()).to_string();
+                    self.notices
+                        .add("storage.newerSessionKept", &[("path", name)]);
+                    if let Some(header) = header {
+                        let mut workspace = Workspace::new(id, Path::new(&header.folder_path));
+                        workspace.identity = header.identity;
+                        workspaces.push(workspace);
+                    }
+                }
                 // Without its folder there is nothing to list. The file stays.
                 Parsed::Corrupt => self.notices.add("storage.sessionCorrupt", &[]),
             }

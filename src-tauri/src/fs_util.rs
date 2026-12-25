@@ -29,11 +29,49 @@ pub fn copy_file_preserve(from: &Path, to: &Path) -> io::Result<u64> {
         fs::create_dir_all(parent)?;
     }
     let copied = fs::copy(from, to)?;
-    if let Err(error) = apply_timestamps(to, &snap) {
-        let _ = fs::remove_file(to);
+    let dated = with_write_access(to, |path| apply_timestamps(path, &snap));
+    if let Err(error) = dated {
+        let _ = remove_file(to);
         return Err(error);
     }
     Ok(copied)
+}
+
+/// Read-only files too, which Windows refuses to delete.
+pub fn remove_file(path: &Path) -> io::Result<()> {
+    match fs::remove_file(path) {
+        Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
+            with_write_access(path, |path| fs::remove_file(path))
+        }
+        result => result,
+    }
+}
+
+/// Windows does not let anyone date or delete a read-only file. Elsewhere that
+/// depends on its folder and its owner.
+#[cfg(windows)]
+#[expect(
+    clippy::permissions_set_readonly_false,
+    reason = "it only opens a file to everyone on Unix"
+)]
+fn with_write_access(path: &Path, act: impl Fn(&Path) -> io::Result<()>) -> io::Result<()> {
+    let original = fs::metadata(path)?.permissions();
+    if !original.readonly() {
+        return act(path);
+    }
+    let mut writable = original.clone();
+    writable.set_readonly(false);
+    fs::set_permissions(path, writable)?;
+    let result = act(path);
+    if path.exists() {
+        fs::set_permissions(path, original)?;
+    }
+    result
+}
+
+#[cfg(not(windows))]
+fn with_write_access(path: &Path, act: impl Fn(&Path) -> io::Result<()>) -> io::Result<()> {
+    act(path)
 }
 
 /// Moves a file with its timestamps. Never replaces another one: if `to` is
@@ -60,11 +98,11 @@ fn move_to_another_disk(from: &Path, to: &Path) -> io::Result<()> {
     ));
     if let Err(error) = copy_file_preserve(from, &arriving).and_then(|_| rename_new(&arriving, to))
     {
-        let _ = fs::remove_file(&arriving);
+        let _ = remove_file(&arriving);
         return Err(error);
     }
-    fs::remove_file(from).inspect_err(|_| {
-        let _ = fs::remove_file(to);
+    remove_file(from).inspect_err(|_| {
+        let _ = remove_file(to);
     })
 }
 
@@ -227,9 +265,13 @@ mod tests {
 
             fs::remove_file(&to).unwrap();
             let before = read_timestamps(&from).unwrap().modified;
+            let mut permissions = fs::metadata(&from).unwrap().permissions();
+            permissions.set_readonly(true);
+            fs::set_permissions(&from, permissions).unwrap();
             way(&from, &to).unwrap();
             assert_eq!(fs::read_to_string(&to).unwrap(), "mine");
             assert_eq!(read_timestamps(&to).unwrap().modified, before);
+            assert!(fs::metadata(&to).unwrap().permissions().readonly());
             assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
         }
     }

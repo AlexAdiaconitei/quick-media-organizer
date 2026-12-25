@@ -243,12 +243,15 @@ pub fn start_job<R: Runtime>(
         runner.next_job_id()
     };
     let mut status = new_job_status(job_id.clone(), statuses, output_dir, replaces_originals);
-    status.workspace_id = app
-        .state::<SharedState>()
-        .lock()
-        .map_err(|error| error.to_string())?
-        .workspace_id
-        .clone();
+    {
+        let state = app.state::<SharedState>();
+        let state = state.lock().map_err(|error| error.to_string())?;
+        status.workspace_id = state.workspace_id.clone();
+        status.workspace_root = state
+            .folder_path
+            .as_ref()
+            .map(|path| path.to_string_lossy().into_owned());
+    }
     let job = Arc::new(Mutex::new(status));
     let cancel = Arc::new(AtomicBool::new(false));
 
@@ -295,28 +298,24 @@ pub fn finalize_job<R: Runtime>(app: &AppHandle<R>, job_id: &str) -> Result<Fina
     let gate = app.state::<JobGate>();
     let _turn = gate.enter();
     let batch = app.state::<SharedBatchState>();
-    let (job_handle, workspace, replacements) = {
+    let (job_handle, job) = {
         let runner = batch.lock().map_err(|e| e.to_string())?;
         let handle = runner
             .job(job_id)
             .ok_or_else(|| format!("Unknown batch job: {job_id}"))?;
-        let guard = handle.lock().map_err(|e| e.to_string())?;
-        if guard.running {
+        let mut job = handle.lock().map_err(|e| e.to_string())?.clone();
+        if job.running {
             return Err("The batch job is still running.".into());
         }
-        let replacements = if guard.finalized {
-            Vec::new()
-        } else {
-            guard.replacements.clone()
-        };
-        let workspace = guard.workspace_id.clone();
-        drop(guard);
-        (handle, workspace, replacements)
+        if job.finalized {
+            job.replacements.clear();
+        }
+        (handle, job)
     };
 
     let state = app.state::<SharedState>();
     let mut guard = state.lock().map_err(|e| e.to_string())?;
-    let undoable = guard.record_batch(workspace.as_ref(), &replacements)?;
+    let undoable = guard.record_batch(&job)?;
     let frontend = guard.to_frontend_state();
     let store = BatchCheckpointStore::new(guard.storage.data_dir());
     drop(guard);
@@ -336,7 +335,7 @@ pub fn finalize_job<R: Runtime>(app: &AppHandle<R>, job_id: &str) -> Result<Fina
     store.clear()?;
     Ok(FinalizedJob {
         state: frontend,
-        notice: (!undoable).then(|| backups_notice(&replacements)),
+        notice: (!undoable).then(|| backups_notice(&job.replacements)),
     })
 }
 
