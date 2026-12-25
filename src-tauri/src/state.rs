@@ -7,8 +7,8 @@ use crate::media::{
     build_media_item_from_paths, read_album, refresh_item_size, sort_items, Album, Scope,
 };
 use crate::models::{
-    ActionResult, AppSettings, FrontendState, LayoutMode, MediaItem, PathPair, RenameMode,
-    SessionData, SessionStats, SortMode, UndoAction, UndoStatKind,
+    ActionResult, AppSettings, FrontendState, LayoutMode, MediaItem, PathPair, QueueItems,
+    RenameMode, SessionData, SessionStats, SortMode, UndoAction, UndoStatKind,
 };
 use crate::path_util::{resolve_dest_dir, validate_rel_folder};
 use crate::queue_order::{QueueOrder, ResumedAt};
@@ -874,9 +874,30 @@ impl AppState {
         }
     }
 
-    /// Full queue, for the batch selection grid.
-    pub fn list_items(&self) -> Vec<MediaItem> {
-        self.items.clone()
+    /// The whole queue, to be looked at in any order.
+    pub fn list_items(&self) -> QueueItems {
+        let processed = self
+            .items
+            .iter()
+            .filter(|item| self.is_item_processed(item));
+        QueueItems {
+            items: self.items.clone(),
+            processed: processed.map(|item| item.id.clone()).collect(),
+        }
+    }
+
+    /// Puts the file at `path` on screen. By path and never by position, which
+    /// the window may know from an older queue. `false` if it is not there any
+    /// more, and then nothing changes.
+    pub fn go_to(&mut self, path: &str) -> bool {
+        let holds = |item: &MediaItem| item.paths.iter().any(|own| own == path);
+        let Some(index) = self.items.iter().position(holds) else {
+            return false;
+        };
+        self.current_index = index;
+        self.session_complete = false;
+        self.save_soon();
+        true
     }
 
     /// Takes in what a finished job did, in the workspace it was started in,
