@@ -1,6 +1,7 @@
 /** What a machine can tell about how a screen looks. */
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
+import { join } from "node:path";
 import { expect } from "playwright/test";
 
 const axe = createRequire(import.meta.url).resolve("axe-core/axe.min.js");
@@ -30,6 +31,8 @@ export const cutTexts = (page) =>
       if (wide && !/visible|auto|scroll/.test(overflowX)) {
         const isKnown = textOverflow === "ellipsis" && element.closest("[title], [aria-label]");
         if (!isKnown) say("cut", element);
+        // Dots after one letter are no name.
+        else if (element.clientWidth < 40) say("squeezed", element);
       }
       if (element.scrollHeight - element.clientHeight > 3 && /hidden|clip/.test(overflowY)) {
         const isClamped = getComputedStyle(element).webkitLineClamp !== "none";
@@ -102,12 +105,37 @@ export async function accessProblems(page) {
   });
 }
 
+/** The groups of texts: `batch`, `editor`... */
+const GROUPS = (async () => {
+  const dir = join(import.meta.dirname, "..", "src", "lib", "i18n");
+  const files = (await readdir(dir)).filter((name) => !/test|index/.test(name));
+  const codes = await Promise.all(files.map((name) => readFile(join(dir, name), "utf8")));
+  return codes.flatMap((code) => [...code.matchAll(/^ {4}(\w+): \{/gm)].map((match) => match[1]));
+})();
+
+/**
+ * The name of a text where the text should be, as in "batch.run.start".
+ *
+ * @param {import("playwright/test").Page} page @returns {Promise<string[]>}
+ */
+export const namesOfTexts = async (page) =>
+  page.evaluate((groups) => {
+    const name = new RegExp(`(?<![\\w./\\\\-])(?:${groups.join("|")})(?:\\.[a-z]\\w*)+(?![\\w/\\\\])`, "g");
+    const attributes = ["aria-label", "aria-description", "title", "placeholder", "alt"];
+    const texts = [...document.querySelectorAll("body, body *")].flatMap((element) => [
+      ...[...element.childNodes].map((node) => (node.nodeType === 3 ? (node.textContent ?? "") : "")),
+      ...attributes.map((attribute) => element.getAttribute(attribute) ?? ""),
+    ]);
+    return [...new Set(texts.flatMap((text) => text.match(name) ?? []))];
+  }, await GROUPS);
+
 /** @param {import("playwright/test").Page} page @param {string} name */
 export async function expectGoodLooks(page, name) {
   // Nothing half way through a fade.
   await page.evaluate(() => Promise.allSettled(document.getAnimations()
     .filter(({ effect }) => effect?.getComputedTiming().endTime !== Infinity)
     .map(({ finished }) => finished)));
+  expect.soft(await namesOfTexts(page), `${name}: texts that are missing`).toEqual([]);
   expect.soft(await cutTexts(page), `${name}: texts that do not fit`).toEqual([]);
   expect.soft(await accessProblems(page), `${name}: axe`).toEqual([]);
 }
