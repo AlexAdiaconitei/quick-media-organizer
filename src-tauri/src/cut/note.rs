@@ -16,7 +16,7 @@ use std::io::{self, Write};
 use std::path::{Component, Path, PathBuf};
 
 const SCHEMA: u32 = 1;
-const SUFFIX: &str = ".trim.json";
+pub(super) const SUFFIX: &str = ".trim.json";
 
 /// Paths are relative to the folder of the note, with `/`, so that it is still
 /// valid if the album is moved.
@@ -39,12 +39,13 @@ pub struct TrimNote {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TrimStage {
     /// The original never moved, or it is back. At most, there is a temporary
-    /// file to delete.
+    /// file to delete and a second link to the original in the backup folder.
     Untouched,
     /// The original is in the backup folder and its place is empty.
     /// `result_ready` says whether the temporary file can still take it.
     OriginalAside { result_ready: bool },
-    /// Both renames were done and only the undo entry may be missing.
+    /// Both renames were done and only the undo entry may be missing. If the
+    /// temporary file is still there, it is a second link to the result.
     Replaced,
     /// Some file is not the one that the note describes. Nothing can be
     /// overwritten or deleted.
@@ -117,13 +118,18 @@ impl TrimNote {
         let output = file_at(&self.output);
         let result_ready = temporary == Some(self.result_file);
 
-        if backup.is_none() && original == Some(self.original_file) {
+        // Where a rename is a link and a removal, stopping in between leaves
+        // the same file under both names.
+        let is_replaced = output == Some(self.result_file);
+        if original == Some(self.original_file)
+            && (backup.is_none() || (backup == original && !is_replaced))
+        {
             return TrimStage::Untouched;
         }
         if backup != Some(self.original_file) {
             return TrimStage::Unclear;
         }
-        if temporary.is_none() && output == Some(self.result_file) {
+        if is_replaced && (temporary.is_none() || result_ready) {
             return TrimStage::Replaced;
         }
         if original.is_none() && (temporary.is_none() || result_ready) {
@@ -234,6 +240,28 @@ mod tests {
                 TrimStage::Unclear,
             ),
             ([None, Some(OTHER), None, Some(RESULT)], TrimStage::Unclear),
+            // Without a rename that refuses to replace, the file is linked to
+            // its new name and then removed from the old one.
+            (
+                [Some(ORIGINAL), Some(ORIGINAL), Some(RESULT), None],
+                TrimStage::Untouched,
+            ),
+            (
+                [None, Some(ORIGINAL), Some(RESULT), Some(RESULT)],
+                TrimStage::Replaced,
+            ),
+            (
+                [Some(ORIGINAL), Some(OTHER), Some(RESULT), None],
+                TrimStage::Unclear,
+            ),
+            (
+                [None, Some(ORIGINAL), Some(OTHER), Some(RESULT)],
+                TrimStage::Unclear,
+            ),
+            (
+                [None, Some(ORIGINAL), Some(RESULT), Some(OTHER)],
+                aside(true),
+            ),
             ([Some(OTHER), None, None, None], TrimStage::Unclear),
             ([None, None, None, None], TrimStage::Unclear),
         ];
@@ -257,6 +285,11 @@ mod tests {
             _ => None,
         });
         assert_eq!(replaced, TrimStage::Replaced);
+        let linked = note.stage(|path| match path {
+            "clip_1.mts" => Some(ORIGINAL),
+            _ => Some(RESULT),
+        });
+        assert_eq!(linked, TrimStage::Replaced);
         let taken = note.stage(|path| match path {
             "../../clip.mts" => Some(OTHER),
             "clip_1.mts" => Some(ORIGINAL),

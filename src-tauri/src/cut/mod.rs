@@ -26,10 +26,11 @@ use crate::batch::video_backend::{next_attempt_index, resolve_video_encoding, Vi
 use crate::batch::{VideoBackendCapability, VideoCodec, VideoSettings};
 use crate::video::{EncodeRequest, FfmpegTools, CANCELLED};
 use args::{
-    apple_hevc_tag, copy_span, encode_span, join, wants_faststart, Arguments, Span, Target,
+    apple_hevc_tag, copy_span, encode_span, is_mov_family, join, wants_faststart, Arguments, Span,
+    Target,
 };
 use container::{select_tracks, Container, TrackSelection};
-use probe::{to_ms, SourceInfo, TrackKind};
+use probe::{to_ms, SourceInfo, Track, TrackKind};
 use publish::Workspace;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -321,12 +322,20 @@ pub fn prepare(request: &CutRequest, context: &CutContext<'_>) -> Result<Prepare
     let from_the_start = files
         .iter()
         .any(|file| file.spans.iter().any(|span| span.start <= 0.0));
-    let starts_hidden = matches!(method, Method::Copy)
-        && container.is_mov_family()
-        && from_the_start
-        && source
-            .starts_hidden(context.tools, path)
-            .map_err(CutError::Failed)?;
+    let is_hidden = |track: &Track| {
+        source
+            .starts_hidden(track, context.tools, path)
+            .map_err(CutError::Failed)
+    };
+    let is_copy = matches!(method, Method::Copy);
+    let starts_hidden =
+        is_copy && container.is_mov_family() && from_the_start && is_hidden(&source.video)?;
+    let mut skips_sound = false;
+    if !is_copy && is_mov_family(&source) {
+        for track in &source.tracks {
+            skips_sound |= track.kind == TrackKind::Audio && is_hidden(track)?;
+        }
+    }
 
     let mut work = Work {
         path,
@@ -336,6 +345,7 @@ pub fn prepare(request: &CutRequest, context: &CutContext<'_>) -> Result<Prepare
         space: Workspace::new(folder, context.temp_tag),
         context,
         starts_hidden,
+        skips_sound,
         needed,
         total: kept,
         done: 0.0,
@@ -510,6 +520,8 @@ struct Work<'a> {
     context: &'a CutContext<'a>,
     /// See [`Target::starts_hidden`].
     starts_hidden: bool,
+    /// See [`Target::skips_sound`].
+    skips_sound: bool,
     /// Bytes this cut was expected to write.
     needed: u64,
     /// Seconds of video to write, and those already written.
@@ -739,6 +751,7 @@ impl Work<'_> {
             tracks,
             is_segment,
             starts_hidden: self.starts_hidden,
+            skips_sound: self.skips_sound,
             source: self.source,
         }
     }

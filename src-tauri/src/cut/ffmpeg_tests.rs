@@ -890,6 +890,196 @@ fn a_piece_after_the_sound_ends_is_accepted() {
     }
 }
 
+/// Lengths of the exact and the fast cut of `pieces`.
+fn both_ways(fixture: &Fixture, pieces: &[(f64, f64)]) -> [Result<f64, String>; 2] {
+    [exact(AudioMode::Aac), CutPrecision::Keyframe].map(|precision| {
+        let mut request = fixture.request(pieces);
+        request.precision = precision;
+        let report = fixture
+            .cut_with(&request, &|_| {})
+            .map_err(|error| error.to_string())?;
+        let info = SourceInfo::read(&fixture.tools, &report.outputs[0])?;
+        fs::remove_file(&report.outputs[0]).map_err(|error| error.to_string())?;
+        Ok(info.duration)
+    })
+}
+
+fn assert_length(what: &str, length: &Result<f64, String>, expected: f64, pieces: usize) {
+    let slack = 0.25 * pieces as f64;
+    match length {
+        Ok(length) if (length - expected).abs() < slack => {}
+        other => panic!("{what}: {other:?} instead of {expected}"),
+    }
+}
+
+#[test]
+fn very_short_pieces_are_kept() {
+    let Some(fixture) = Fixture::plain("match.mp4") else {
+        return;
+    };
+    // The second one is short after moving to its keyframe too.
+    for (pieces, exact_length, fast_length) in [
+        (&[(10.0, 10.15)][..], 0.15, 0.15),
+        (&[(4.0, 4.2), (10.0, 14.0)], 4.2, 8.2),
+        (&[(10.0, 10.1), (20.0, 24.0)], 4.1, 4.1),
+    ] {
+        let [exact, fast] = both_ways(&fixture, pieces);
+        assert_length(
+            &format!("exact {pieces:?}"),
+            &exact,
+            exact_length,
+            pieces.len(),
+        );
+        assert_length(
+            &format!("fast {pieces:?}"),
+            &fast,
+            fast_length,
+            pieces.len(),
+        );
+    }
+}
+
+#[test]
+fn sound_that_starts_late_is_not_an_error() {
+    let args = [
+        &["-f", "lavfi", "-i", TESTSRC][..],
+        &["-itsoffset", "8", "-f", "lavfi", "-i", "sine=duration=22"],
+        &["-c:a", "aac"],
+        H264,
+    ]
+    .concat();
+    let Some(mut fixture) = Fixture::new("a.mp4", &args) else {
+        return;
+    };
+    let mut wrong = Vec::new();
+    for name in ["b.mkv", "c.mp4"] {
+        fixture = fixture.derive(name, &[], &[]);
+        for (pieces, exact_length, fast_length) in [
+            (&[(0.0, 5.0)][..], 5.0, 5.0),
+            (&[(4.0, 12.0)], 8.0, 12.0),
+            (&[(0.0, 5.0), (20.0, 25.0)], 10.0, 10.0),
+            (&[(4.0, 9.0), (20.0, 25.0)], 10.0, 14.0),
+        ] {
+            let [exact, fast] = both_ways(&fixture, pieces);
+            for (way, length, expected) in
+                [("exact", exact, exact_length), ("fast", fast, fast_length)]
+            {
+                let slack = 0.25 * pieces.len() as f64;
+                if !matches!(length, Ok(length) if (length - expected).abs() < slack) {
+                    wrong.push(format!("{name} {way} {pieces:?}: {length:?}"));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// The first 4 s and what comes after 13 s are in the file but hidden.
+#[test]
+fn an_exact_cut_of_an_already_trimmed_video_is_in_sync() {
+    let Some(fixture) = Fixture::plain("a.mp4") else {
+        return;
+    };
+    let mut wrong = Vec::new();
+    let mut fixture = fixture.derive("phone.mov", &["-ss", "14"], &[]);
+    for name in ["phone.mov", "both.mov"] {
+        if name == "both.mov" {
+            hide_after(&mut fixture, name, 13.0);
+        }
+        for (pieces, fast_length) in [
+            (&[(6.5, 8.0)][..], 2.0),
+            (&[(0.0, 2.0)], 2.0),
+            (&[(0.0, 3.0), (6.5, 8.0)], 5.0),
+            (&[(0.0, 3.0), (8.0, 13.0)], 10.0),
+        ] {
+            let [exact, fast] = both_ways(&fixture, pieces);
+            let exact_length = pieces.iter().map(|(start, end)| end - start).sum();
+            for (way, length, expected) in
+                [("exact", exact, exact_length), ("fast", fast, fast_length)]
+            {
+                let slack = 0.25 * pieces.len() as f64;
+                if !matches!(length, Ok(length) if (length - expected).abs() < slack) {
+                    wrong.push(format!("{name} {way} {pieces:?}: {length:?}"));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// Hidden frames only at the end, up to the next keyframe.
+#[test]
+fn what_is_hidden_after_the_end_stays_hidden() {
+    let Some(mut fixture) = Fixture::plain("a.mp4") else {
+        return;
+    };
+    hide_after(&mut fixture, "phone.mp4", 13.0);
+    for (pieces, seconds) in [
+        (&[(10.0, 13.0)][..], 3.0),
+        (&[(0.0, 3.0), (10.0, 13.0)], 6.0),
+    ] {
+        for length in both_ways(&fixture, pieces) {
+            assert_length(&format!("{pieces:?}"), &length, seconds, pieces.len());
+        }
+    }
+}
+
+/// Shortens what the edit lists of the video show, leaving the frames there.
+fn hide_after(fixture: &mut Fixture, name: &str, seconds: f64) {
+    let mut bytes = fs::read(&fixture.video).unwrap();
+    let find = |bytes: &[u8], from: usize, name: &[u8]| {
+        let found = bytes[from..].windows(4).position(|word| word == name);
+        found.map(|at| from + at)
+    };
+    let number = |bytes: &[u8], at: usize| {
+        u32::from_be_bytes(bytes[at..at + 4].try_into().unwrap()) as usize
+    };
+    let header = find(&bytes, 0, b"mvhd").unwrap();
+    // Version 0: flags, two dates, time scale.
+    let scale = number(&bytes, header + 16) as f64;
+    let mut at = 0;
+    while let Some(list) = find(&bytes, at, b"elst") {
+        assert_eq!(number(&bytes, list + 8), 1, "one edit");
+        let shown = ((seconds * scale) as u32).to_be_bytes();
+        bytes[list + 12..list + 16].copy_from_slice(&shown);
+        at = list + 4;
+    }
+    assert!(at > 0, "no edit list");
+    fs::remove_file(&fixture.video).unwrap();
+    fixture.video = fixture.dir.path().join(name);
+    fs::write(&fixture.video, bytes).unwrap();
+    let source = SourceInfo::read(&fixture.tools, &fixture.video).unwrap();
+    assert!((source.video.end.unwrap() - seconds).abs() < 0.2);
+}
+
+/// As long as the system allows, also when the extension grows.
+#[test]
+fn a_very_long_name_does_not_prevent_replacing() {
+    let Some(fixture) = Fixture::plain("a.mp4") else {
+        return;
+    };
+    let mut fixture = fixture;
+    for (letters, extension) in [(222, "mp4"), (251, "mp4"), (252, "ts")] {
+        fixture = fixture.derive(&format!("{}.{extension}", "n".repeat(letters)), &[], &[]);
+        let before = fixture.hash();
+        let mut request = fixture.request(&[(10.0, 15.0)]);
+        request.destination = CutDestination::ReplaceOriginal { confirmed: true };
+        let report = fixture
+            .cut_with(&request, &|_| {})
+            .unwrap_or_else(|error| panic!("{letters}: {error}"));
+        let (backup, note) = (report.backup.unwrap(), report.note.unwrap());
+        let folder = backup.parent().unwrap();
+        let stage = TrimNote::read(&note).unwrap().stage_on_disk(folder);
+        assert_eq!(stage, TrimStage::Replaced);
+        assert!(note
+            .to_string_lossy()
+            .starts_with(&*backup.to_string_lossy()));
+        fs::remove_file(&report.outputs[0]).unwrap();
+        fs::rename(backup, &fixture.video).unwrap();
+        assert_eq!(fixture.hash(), before);
+    }
+}
+
 #[cfg(windows)]
 #[test]
 fn the_creation_date_of_the_file_survives() {

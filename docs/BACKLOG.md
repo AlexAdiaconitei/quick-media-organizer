@@ -347,7 +347,7 @@ Aceptación:
 ### Fase V: vídeo
 
 #### V1. Motor de corte (L)
-**Estado: integrada en `1a18089`.** Vídeo sintético de 2 h (4482 MB, resultado 3247 MB, quitando tres
+**Estado: integrada en `1a18089` y `d1f634e` (remates).** Vídeo sintético de 2 h (4482 MB, resultado 3247 MB, quitando tres
 partes): corte 15,7 / 19,2 / 16,4 s; copia en disco 10,0 / 6,8 / 9,8 s; mediana 1,68 veces. Contra una copia
 ya en caché (3,4 a 4,7 s) supera el triple. Antes el desfase era de 6 s; ahora, menos de 0,1 s. Las copias siguen en
 `trim-backups/`. Cada reemplazo deja una nota `<copia>.trim.json` hasta que el deshacer está guardado: S3 la

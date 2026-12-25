@@ -16,6 +16,9 @@ const REORDER_MARGIN: f64 = 3.0 / 23.0;
 /// Transport streams have no index: aim early and drop what comes too soon.
 const UNINDEXED_MARGIN: f64 = 0.5;
 
+/// More than the hidden sound that MP4 files give out: at most a second.
+const HIDDEN_SOUND: f64 = 3.0;
+
 /// One stretch of the source, in seconds from its first instant.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Span {
@@ -33,6 +36,9 @@ pub struct Target<'a> {
     /// The source has frames before its first instant, which must stay hidden.
     /// Only MP4 and its relatives can say so, also in the segments.
     pub starts_hidden: bool,
+    /// The sound has a hidden beginning, which ffmpeg discards again after
+    /// every seek, although it is not there.
+    pub skips_sound: bool,
     pub source: &'a SourceInfo,
 }
 
@@ -45,6 +51,10 @@ pub struct Arguments {
 
 /// Copies `span`, whose start must be a keyframe or 0, without re-encoding.
 pub fn copy_span(span: Span, target: &Target<'_>) -> Arguments {
+    let span = Span {
+        end: span.end.or_else(|| visible_end(target.source)),
+        ..span
+    };
     // AVI and MPEG-PS leave presentation times out.
     let mut input = strings(&["-fflags", "+genpts"]);
     let mut output = target.maps();
@@ -80,11 +90,19 @@ pub fn copy_span(span: Span, target: &Target<'_>) -> Arguments {
 /// Re-encodes `span` with the settings behind `attempt`.
 pub fn encode_span(span: Span, attempt: &VideoEncodeAttempt, target: &Target<'_>) -> Arguments {
     let mut input = attempt.input_flags.clone();
-    if span.start > 0.0 {
-        input.extend(["-ss".into(), format!("{:.3}", span.start)]);
-    }
-
     let mut output = target.maps();
+    // Decoding from earlier gives the discarded sound time to pass.
+    let early = if target.skips_sound {
+        HIDDEN_SOUND.min(span.start)
+    } else {
+        0.0
+    };
+    if span.start - early > 0.0 {
+        input.extend(["-ss".into(), format!("{:.3}", span.start - early)]);
+    }
+    if early > 0.0 {
+        output.extend(["-ss".into(), format!("{early:.3}")]);
+    }
     output.extend(encoder_flags(attempt));
     push_end(&mut input, &mut output, span, span.start);
     if target.has(TrackKind::Subtitle) {
@@ -248,11 +266,22 @@ fn seek_correction(source: &SourceInfo) -> f64 {
     if is_unindexed(source) {
         return -UNINDEXED_MARGIN;
     }
-    match source.extension.as_str() {
-        "mp4" | "m4v" | "mov" | "3gp" => PAST_KEYFRAME,
-        _ if source.video.has_b_frames => REORDER_MARGIN + PAST_KEYFRAME,
-        _ => PAST_KEYFRAME,
+    if source.video.has_b_frames && !is_mov_family(source) {
+        REORDER_MARGIN + PAST_KEYFRAME
+    } else {
+        PAST_KEYFRAME
     }
+}
+
+/// MP4 and its relatives can have frames after the end, which a copy would
+/// take along.
+fn visible_end(source: &SourceInfo) -> Option<f64> {
+    const ROUNDING: f64 = 0.001;
+    is_mov_family(source).then_some(source.duration + ROUNDING)
+}
+
+pub fn is_mov_family(source: &SourceInfo) -> bool {
+    matches!(source.extension.as_str(), "mp4" | "m4v" | "mov" | "3gp")
 }
 
 fn is_unindexed(source: &SourceInfo) -> bool {
@@ -312,6 +341,7 @@ mod tests {
                 tracks: &selection.tracks,
                 is_segment: false,
                 starts_hidden: false,
+                skips_sound: false,
                 source: &source,
             },
         );

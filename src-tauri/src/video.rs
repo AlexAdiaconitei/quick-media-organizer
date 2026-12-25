@@ -13,6 +13,7 @@ use crate::batch::video_backend::{detect_video_backends, VideoEncodeAttempt};
 use crate::batch::FfmpegCapabilities;
 use crate::capabilities::{Detection, FfmpegIdentity};
 use crate::models::{VideoPreviewInfo, VideoPreviewMode};
+use crate::path_util::shorten_stem;
 
 const WEB_NATIVE_EXTENSIONS: &[&str] = &["mp4", "mov", "m4v", "webm"];
 
@@ -707,7 +708,8 @@ fn missing_ffmpeg_message(name: &str) -> String {
     format!("FFmpeg not found ({name}). To trim and convert videos, {hint}.")
 }
 
-/// Unique name for the original of a video that is being replaced.
+/// Unique name for the original of a video that is being replaced. Leaves room
+/// for the extension of the note that goes with it.
 pub fn backup_file_name(video_path: &Path) -> String {
     let stem = video_path
         .file_stem()
@@ -718,7 +720,9 @@ pub fn backup_file_name(video_path: &Path) -> String {
         .and_then(|e| e.to_str())
         .unwrap_or("mp4");
     let stamp = chrono::Local::now().format("%Y%m%d_%H%M%S_%f");
-    format!("{stem}_{stamp}.{ext}")
+    let end = format!("_{stamp}.{ext}");
+    let stem = shorten_stem(stem, end.len() + 16);
+    format!("{stem}{end}")
 }
 
 pub fn resolve_video_preview(source: &Path, cache_dir: &Path) -> VideoPreviewInfo {
