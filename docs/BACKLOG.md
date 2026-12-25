@@ -471,6 +471,8 @@ El orden de `keep` en 4.3 es ascendente para quitar partes. Para unir clips reor
 solapados, V5 amplía el contrato con una bandera explícita y sus tests.
 
 #### V6. Previsualización de vídeos largos (L)
+**Estado: integrada en `3ac088f`.** 368 pruebas de Rust, 244 de frontend, 12 de la línea de tiempo y 26 e2e. Tres e2e usan PowerShell, que se colgó en todo el equipo al caer Microsoft Defender (evento 5008); se pasaron con copias temporales que bloquean el archivo con Python y leen el título con `tasklist`, sin cambiar lo que comprueban. En el vídeo de 2 h en H.264: primera imagen en 739-891 ms (antes 712-1037, sin mejora) y tira en 2,6-3,0 s. En HEVC sin decodificador, una de cinco primeras imágenes pasó de 1 s (1103 ms); con el equipo saturado no se cumplen los tiempos. HEVC sin la extensión solo está simulado: este equipo la tiene. La tira y la onda se conectan en V4. Sin verificar: macOS, Linux, GPU que no sea NVIDIA, vídeos reales, disco lleno.
+
 Depende de: F3, S1. Resuelve: H16, H17.
 
 - Orden de intentos: original, cambio de contenedor y versión ligera a 540p. El paso al
@@ -484,13 +486,15 @@ Depende de: F3, S1. Resuelve: H16, H17.
 - Forma de onda bajo demanda, en segundo plano y guardada en caché.
 
 Aceptación:
-- [ ] Test de H16: un archivo mayor que el límite sigue existiendo tras la limpieza.
-- [ ] En el vídeo de 2 h, la primera imagen sale en menos de 1 s y la tira en menos de 10 s.
-- [ ] Un HEVC se ve en una máquina sin la extensión. Si no se puede probar, se dice.
+- [x] Test de H16: un archivo mayor que el límite sigue existiendo tras la limpieza.
+- [x] En el vídeo de 2 h, la primera imagen sale en menos de 1 s y la tira en menos de 10 s.
+- [x] Un HEVC se ve en una máquina sin la extensión. Si no se puede probar, se dice.
 
 ### Fase O: organización
 
 #### O1. Miniaturas y metadatos (L)
+**Estado: integrada en `d6f35a7`.** 340 pruebas de Rust y 232 de frontend en verde al integrar. La e2e dio 16 de 17 por una carrera anterior a O1: el arranque quitaba el foco a un diálogo abierto y podía cambiar la carpeta recién abierta por la última. Arreglado en `1ca02f2`, con 20 de 20. 5.000 archivos, del clic a la primera foto (mediana, builds debug, disco caliente): primera apertura de 1184 a 604 ms, con ruido (421-1406); segunda, de 1147 a 271 ms. Un solo recorrido por apertura, contado en `opening_tests.rs`. El scroll horizontal del lote a 900×600 ya existía y queda para U1. Sin verificar: disco frío o de red, build release, macOS, Linux y HEIC de un iPhone real.
+
 Depende de: F1, F3. Resuelve: H25, H26, H27, H28.
 
 - Servicio de miniaturas en `app_cache_dir`, con clave de ruta, tamaño y fecha. Prioriza lo
@@ -501,8 +505,8 @@ Depende de: F1, F3. Resuelve: H25, H26, H27, H28.
 - Un único recorrido del árbol por apertura, sin entrar en carpetas ignoradas.
 
 Aceptación:
-- [ ] Un test cuenta un solo recorrido por apertura.
-- [ ] Con 5.000 archivos se ve la primera pantalla sin esperar a todos los metadatos. Se
+- [x] Un test cuenta un solo recorrido por apertura.
+- [x] Con 5.000 archivos se ve la primera pantalla sin esperar a todos los metadatos. Se
       anotan tiempos antes y después.
 
 #### O2. Cuadrícula de exploración (L)

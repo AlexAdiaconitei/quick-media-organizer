@@ -5,6 +5,7 @@
 //! open and, once everything is ready, to put it in place. Until that last
 //! step nothing of the open workspace changes, in memory or on disk.
 
+use crate::details::AlbumDetails;
 use crate::models::SessionStats;
 use crate::state::AppState;
 use crate::storage::folder::Match;
@@ -24,6 +25,9 @@ use std::time::{Duration, Instant};
 const ATTEMPTS: usize = 3;
 /// How long the list of workspaces waits to know which folders are there.
 const AVAILABILITY_WAIT: Duration = Duration::from_millis(1500);
+/// How long an album waits for the dates of files never opened before. Most are
+/// ready by then and the queue does not have to change its order later.
+const DETAILS_WAIT: Duration = Duration::from_millis(400);
 
 #[derive(Debug, Clone)]
 pub enum Request {
@@ -68,7 +72,10 @@ pub fn open(state: &Mutex<AppState>, request: &Request) -> Result<(), String> {
         guard.opening = Some(request.clone());
         guard.open_requests
     };
-    let storage = Arc::clone(&lock(state)?.storage);
+    let (storage, details) = {
+        let guard = lock(state)?;
+        (Arc::clone(&guard.storage), Arc::clone(&guard.details))
+    };
     let folder = find_folder(&storage, request)?;
 
     for _ in 0..ATTEMPTS {
@@ -83,7 +90,7 @@ pub fn open(state: &Mutex<AppState>, request: &Request) -> Result<(), String> {
             guard.opening = Some(Request::Known(target.id.clone()));
             target
         };
-        let prepared = prepare(&storage, target)?;
+        let prepared = prepare(&storage, &details, target, DETAILS_WAIT)?;
         let mut guard = lock(state)?;
         if guard.open_requests != ticket {
             return Ok(());
@@ -102,7 +109,11 @@ pub fn open(state: &Mutex<AppState>, request: &Request) -> Result<(), String> {
     if guard.open_requests != ticket {
         return Ok(());
     }
-    open_exclusively(&mut guard, choose(&storage, request, folder)?)
+    open_exclusively(
+        &mut guard,
+        choose(&storage, request, folder)?,
+        Duration::ZERO,
+    )
 }
 
 impl AppState {
@@ -118,7 +129,9 @@ impl AppState {
         let storage = Arc::clone(&self.storage);
         let folder = find_folder(&storage, request)?;
         self.storage.flush()?;
-        open_exclusively(self, choose(&storage, request, folder)?)
+        // Tests that do not care want the final order at once.
+        let target = choose(&storage, request, folder)?;
+        open_exclusively(self, target, Duration::from_secs(30))
     }
 
     /// Saves and closes. If it cannot be saved it stays open, with the error.
@@ -211,7 +224,7 @@ pub fn relocate(
             folder,
             purpose: Purpose::Relocate,
         };
-        open_exclusively(&mut guard, target)?;
+        open_exclusively(&mut guard, target, Duration::ZERO)?;
     } else {
         // The registry decides where the album is; the session repeats it only
         // to rebuild the registry. Hence this order.
@@ -253,13 +266,20 @@ fn choose(storage: &Storage, request: &Request, folder: Folder) -> Result<Target
     })
 }
 
-fn prepare(storage: &Arc<Storage>, target: Target) -> Result<Prepared, String> {
+fn prepare(
+    storage: &Arc<Storage>,
+    details: &Arc<AlbumDetails>,
+    target: Target,
+    patience: Duration,
+) -> Result<Prepared, String> {
     let mut saved = storage.read_session(&target.id, &target.folder)?;
     let state = AppState::restore(
         target.id.clone(),
         &target.folder,
         saved.session.take(),
         Arc::clone(storage),
+        Arc::clone(details),
+        patience,
     )?;
     Ok(Prepared {
         target,
@@ -306,9 +326,15 @@ fn put_in_place(current: &mut AppState, prepared: Prepared) -> Result<Outcome, S
     Ok(Outcome::Opened(imported))
 }
 
-fn open_exclusively(state: &mut AppState, target: Target) -> Result<(), String> {
+/// With the state locked, so `patience` is for tests only.
+fn open_exclusively(
+    state: &mut AppState,
+    target: Target,
+    patience: Duration,
+) -> Result<(), String> {
     let storage = Arc::clone(&state.storage);
-    match put_in_place(state, prepare(&storage, target)?)? {
+    let prepared = prepare(&storage, &state.details, target, patience)?;
+    match put_in_place(state, prepared)? {
         Outcome::Opened(imported) => {
             imported.delete();
             Ok(())
@@ -463,7 +489,7 @@ mod tests {
         let folder = find_folder(&state.storage, &request).unwrap();
         state.storage.flush().unwrap();
         let target = choose(&state.storage, &request, folder).unwrap();
-        prepare(&state.storage, target).unwrap()
+        prepare(&state.storage, &state.details, target, DETAILS_WAIT).unwrap()
     }
 
     #[test]

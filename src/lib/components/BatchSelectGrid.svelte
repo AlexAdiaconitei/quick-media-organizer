@@ -1,8 +1,9 @@
 <script lang="ts">
-  import { convertFileSrc } from "@tauri-apps/api/core";
   import { format, t, type Locale } from "../i18n";
   import { formatSize } from "../batch";
   import type { MediaItem } from "../types";
+  import MediaThumbnail from "./MediaThumbnail.svelte";
+  import VirtualGrid from "./VirtualGrid.svelte";
 
   let {
     locale,
@@ -66,11 +67,6 @@
   function selectImages() {
     apply(new Set(items.filter((item) => !item.is_video).map((item) => item.id)));
   }
-
-  function thumbnail(item: MediaItem): string | null {
-    if (item.is_video) return null;
-    return demoMode ? item.paths[0] : convertFileSrc(item.paths[0]);
-  }
 </script>
 
 <div class="batch-select">
@@ -98,22 +94,19 @@
   {#if items.length === 0}
     <p class="batch-empty">{t(locale, "batch.select.empty")}</p>
   {:else}
-    <div class="batch-grid">
-      {#each items as item, index (item.id)}
+    <VirtualGrid {items} key={(item) => item.id} minTileWidth={132} tileHeight={146}>
+      {#snippet tile(item, index)}
         <button
           type="button"
           class="batch-tile"
           class:selected={selected.has(item.id)}
+          aria-pressed={selected.has(item.id)}
           disabled={busy}
           onclick={(event) => toggle(item, index, event)}
           title={item.paths[0]}
         >
           <span class="batch-tile-thumb">
-            {#if thumbnail(item)}
-              <img src={thumbnail(item)} alt="" loading="lazy" />
-            {:else}
-              <span class="batch-tile-ext">{item.extension.toUpperCase()}</span>
-            {/if}
+            <MediaThumbnail {locale} {item} {demoMode} />
             {#if item.is_video}
               <span class="batch-tile-badge">{t(locale, "batch.select.videoBadge")}</span>
             {/if}
@@ -124,7 +117,7 @@
           <span class="batch-tile-name">{item.file_name}</span>
           <span class="batch-tile-size">{formatSize(item.size_bytes)}</span>
         </button>
-      {/each}
-    </div>
+      {/snippet}
+    </VirtualGrid>
   {/if}
 </div>

@@ -15,6 +15,15 @@ export interface MediaItem {
   kind: MediaKind;
   width?: number | null;
   height?: number | null;
+  duration_ms?: number | null;
+}
+
+/// What the backend only knows after opening the file.
+export interface MediaDetails {
+  captured_at: string | null;
+  width: number | null;
+  height: number | null;
+  duration_ms: number | null;
 }
 
 export interface SessionStats {
@@ -62,6 +71,7 @@ export interface AppSettings {
   layout_mode?: LayoutMode;
   show_metadata?: boolean;
   video_with_sound?: boolean;
+  preview_cache_gb?: number;
   last_folder_path?: string | null;
 }
 
@@ -98,13 +108,18 @@ export interface Bootstrap {
 
 export type Locale = "en" | "es";
 
-export type VideoPreviewMode = "native" | "proxy" | "unavailable";
+/// The file itself, the same video in another container, or a 540p version.
+export type VideoPreviewMode = "native" | "proxy" | "light";
 
 export interface VideoPreviewInfo {
   playback_path: string;
   poster_path?: string | null;
   mode: VideoPreviewMode;
-  hint?: string | null;
+}
+
+export interface PhotoPreviewInfo {
+  file: string | null;
+  error: "unreadable" | "noFfmpeg" | "cancelled" | null;
 }
 
 export interface MediaFileDiagnosis {

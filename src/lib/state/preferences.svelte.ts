@@ -11,6 +11,7 @@ export class Preferences {
   showMetadata = $state(true);
   videoWithSound = $state(false);
   layoutMode = $state<LayoutMode>("sidebar");
+  previewCacheGb = $state(5);
   #saving = $state(false);
   #notices: Notices;
 
@@ -27,6 +28,7 @@ export class Preferences {
     this.showMetadata = settings.show_metadata ?? true;
     this.videoWithSound = settings.video_with_sound ?? false;
     this.layoutMode = settings.layout_mode ?? "sidebar";
+    this.previewCacheGb = settings.preview_cache_gb ?? 5;
     return settings;
   }
 
@@ -61,6 +63,17 @@ export class Preferences {
   changeLocale = async (next: Locale) => {
     this.locale = next;
     await invokeLogged("set_locale", { locale: next });
+  };
+
+  changePreviewCache = async (gigabytes: number) => {
+    const previous = this.previewCacheGb;
+    this.previewCacheGb = gigabytes;
+    try {
+      await invokeLogged("set_preview_cache_limit", { gigabytes });
+    } catch (error) {
+      this.previewCacheGb = previous;
+      this.#notices.fail(error);
+    }
   };
 
   async finishWelcome() {
