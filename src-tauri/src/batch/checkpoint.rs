@@ -114,7 +114,8 @@ impl BatchCheckpoint {
 
         let plans = &self.plans;
         let replacements = &mut self.job.replacements;
-        self.job
+        let planned: Vec<PlannedItem> = self
+            .job
             .items
             .iter_mut()
             .enumerate()
@@ -130,7 +131,14 @@ impl BatchCheckpoint {
                     plan,
                 }
             })
-            .collect()
+            .collect();
+        // If the app dies again, what it leaves has the names of these.
+        for (saved, item) in self.plans.iter_mut().zip(&planned) {
+            if item.plan.is_some() {
+                saved.clone_from(&item.plan);
+            }
+        }
+        planned
     }
 }
 

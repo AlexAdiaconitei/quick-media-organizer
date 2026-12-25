@@ -84,6 +84,22 @@ impl Bench {
     }
 }
 
+/// Runs `act` and keeps in `shots` how `world` was after each change that it
+/// made to the disk. Returns how many there were.
+fn record<T>(world: &Path, shots: &Path, act: impl FnOnce() -> T) -> (T, usize) {
+    let count = Arc::new(Mutex::new(0));
+    let (from, to, counter) = (world.to_owned(), shots.to_owned(), Arc::clone(&count));
+    let watch = steps::watch(world, move || {
+        let mut count = counter.lock().unwrap();
+        copy_tree(&from, &to.join(count.to_string()));
+        *count += 1;
+    });
+    let result = act();
+    drop(watch);
+    let moments = *count.lock().unwrap();
+    (result, moments)
+}
+
 /// A job of one file, and the disk at every moment where it can be killed.
 struct Killed {
     dir: tempfile::TempDir,
@@ -93,24 +109,27 @@ struct Killed {
 
 impl Killed {
     fn new(names: &[&str], start: impl FnOnce(&Bench, &[PathBuf]) -> String) -> Self {
+        Self::beside(names, |_| (), start)
+    }
+
+    /// `prepare` leaves in the album what was there before the job.
+    fn beside(
+        names: &[&str],
+        prepare: impl FnOnce(&Path),
+        start: impl FnOnce(&Bench, &[PathBuf]) -> String,
+    ) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let world = dir.path().join("world");
         let (album, files) = album(&world, names);
+        prepare(&album);
         let bench = Bench::open(&world.join("data"), &album);
         let job = start(&bench, &files);
         bench.wait_for_start();
-        let count = Arc::new(Mutex::new(0));
-        let (from, shots, counter) = (world.clone(), dir.path().join("shots"), Arc::clone(&count));
-        let watch = steps::watch(&world, move || {
-            let mut count = counter.lock().unwrap();
-            copy_tree(&from, &shots.join(count.to_string()));
-            *count += 1;
+        let (status, moments) = record(&world, &dir.path().join("shots"), || {
+            bench.release();
+            bench.wait_for_end(&job)
         });
-        bench.release();
-        let status = bench.wait_for_end(&job);
         assert_eq!(status["items"][0]["state"], "done", "{status}");
-        drop(watch);
-        let moments = *count.lock().unwrap();
         assert!(moments > 1, "nothing was seen");
         Self { dir, job, moments }
     }
@@ -129,6 +148,10 @@ impl Killed {
 
     /// Puts the disk as it was then.
     fn go_back_to(&self, moment: usize) {
+        self.go_back("shots", moment);
+    }
+
+    fn go_back(&self, shots: &str, moment: usize) {
         for folder in ["album", "data"] {
             // The app of the previous moment may still be letting go of it.
             let deadline = Instant::now() + TIMEOUT;
@@ -138,7 +161,7 @@ impl Killed {
                 std::thread::sleep(Duration::from_millis(10));
             }
         }
-        let shot = self.dir.path().join("shots").join(moment.to_string());
+        let shot = self.dir.path().join(shots).join(moment.to_string());
         copy_tree(&shot, &self.world());
     }
 
@@ -147,6 +170,21 @@ impl Killed {
         let status = after.run_to_the_end(&self.job);
         after.finalize(&self.job);
         (after, status)
+    }
+
+    /// Kills the app that goes on with the job too, at every moment of it, and
+    /// opens it once more.
+    fn kill_again(&self, shots: &str, mut check: impl FnMut(usize, &Bench, &Value)) {
+        let ((), moments) = record(&self.world(), &self.dir.path().join(shots), || {
+            let again = Bench::open(&self.data(), &self.album());
+            again.run_to_the_end(&self.job);
+        });
+        assert!(moments > 0, "nothing was seen");
+        for moment in 0..moments {
+            self.go_back(shots, moment);
+            let (after, status) = self.reopen();
+            check(moment, &after, &status);
+        }
     }
 }
 
@@ -164,75 +202,208 @@ fn start_replacing(backup: bool) -> impl FnOnce(&Bench, &[PathBuf]) -> String {
     }
 }
 
-/// Whatever the moment, the photo ends up converted once and with a way back.
-#[test]
-fn a_replacement_killed_at_any_moment_is_finished_or_done_again() {
-    let albums: [&[&str]; 3] = [
-        &["a.jpg", "z.jpg"],
-        &["a.png", "z.jpg"],
-        &["a.png", "a.jpg"],
-    ];
-    for names in albums {
-        for backup in [true, false] {
-            let killed = Killed::new(names, start_replacing(backup));
-            for moment in 0..killed.moments {
-                for legacy in [false, true] {
-                    let case = format!("{names:?} backup={backup} {moment} legacy={legacy}");
-                    killed.go_back_to(moment);
-                    if legacy {
-                        make_legacy(&killed.data(), &killed.job);
-                    }
-                    let (after, status) = killed.reopen();
+/// What an older version of the photo left when the app was closed.
+const OLD_LEFTOVER: &str = "a much older version of this photo, left aside by another job";
 
-                    let album = killed.album();
-                    assert_eq!(hidden(&album), [""; 0], "{case}");
-                    assert_eq!(fs::read(album.join("a.jpg")).unwrap(), b"small", "{case}");
-                    assert!(!album.join("a.png").exists(), "{case}");
-                    let item = &status["items"][0];
-                    // 0.2.0 did not say which file it was going to leave.
-                    if item["state"] != "done" {
-                        assert!(legacy && !backup, "{case}: {item}");
-                        continue;
-                    }
-                    let undone = after.app.call("undo_last", json!({})).result;
-                    if backup {
-                        assert_eq!(undone.unwrap()["success"], true, "{case}");
-                    } else if undone.is_err() {
-                        continue;
-                    }
-                    for name in names {
-                        let expected = format!("the original of {}", album.join(name).display());
-                        match fs::read_to_string(album.join(name)) {
-                            Ok(restored) => assert_eq!(restored, expected, "{case}"),
-                            // It was replaced for good, as asked.
-                            Err(_) => assert!(!backup && *name == names[0], "{case}"),
-                        }
-                    }
+fn leave_leftovers(album: &Path) {
+    for name in ["a.jpg", "a.png"] {
+        let name = format!(".qmo-replacing-20200101_000000_000000000-{name}");
+        fs::write(album.join(name), OLD_LEFTOVER).unwrap();
+    }
+}
+
+fn count_leftovers(album: &Path) -> usize {
+    let files = WalkDir::new(album).into_iter().filter_map(Result::ok);
+    files
+        .filter(|entry| fs::read(entry.path()).is_ok_and(|file| file == OLD_LEFTOVER.as_bytes()))
+        .count()
+}
+
+/// Photos to replace, with their neighbours and with backup or not.
+#[derive(Clone, Copy, Debug)]
+struct Replacing {
+    names: [&'static str; 2],
+    backup: bool,
+}
+
+impl Replacing {
+    /// Each in its own thread and with its own files.
+    fn each(act: impl Fn(Self) + Sync) {
+        std::thread::scope(|scope| {
+            for names in [["a.jpg", "z.jpg"], ["a.png", "z.jpg"], ["a.png", "a.jpg"]] {
+                for backup in [true, false] {
+                    let act = &act;
+                    scope.spawn(move || act(Self { names, backup }));
                 }
+            }
+        });
+    }
+
+    /// The photo was converted once and has a way back, if one was asked for.
+    fn check(self, album: &Path, after: &Bench, status: &Value, legacy: bool, case: &str) {
+        let case = format!("{self:?} legacy={legacy} {case}");
+        assert_eq!(fs::read(album.join("a.jpg")).unwrap(), b"small", "{case}");
+        let item = &status["items"][0];
+        // 0.2.0 did not say which file it was going to leave.
+        if item["state"] != "done" {
+            assert!(legacy && !self.backup, "{case}: {item}");
+            return;
+        }
+        let undone = after.app.call("undo_last", json!({})).result;
+        if self.backup {
+            assert_eq!(undone.unwrap()["success"], true, "{case}");
+            let again = after.error("undo_last", json!({}));
+            assert_eq!(again, "Nothing to undo", "{case}");
+        } else if undone.is_err() {
+            return;
+        }
+        for name in self.names {
+            let expected = format!("the original of {}", album.join(name).display());
+            match fs::read_to_string(album.join(name)) {
+                Ok(restored) => assert_eq!(restored, expected, "{case}"),
+                // It was replaced for good, as asked.
+                Err(_) => assert!(!self.backup && name == self.names[0], "{case}"),
             }
         }
     }
 }
 
+/// Whatever the moment, the photo ends up converted once and with a way back.
+#[test]
+fn a_replacement_killed_at_any_moment_is_finished_or_done_again() {
+    Replacing::each(|photo| {
+        let killed = Killed::new(&photo.names, start_replacing(photo.backup));
+        for moment in 0..killed.moments {
+            for legacy in [false, true] {
+                killed.go_back_to(moment);
+                if legacy {
+                    make_legacy(&killed.data(), &killed.job);
+                }
+                let (after, status) = killed.reopen();
+                let (album, case) = (killed.album(), format!("{photo:?} {moment} {legacy}"));
+                assert_eq!(hidden(&album), [""; 0], "{case}");
+                assert!(!album.join("a.png").exists(), "{case}");
+                photo.check(&album, &after, &status, legacy, &moment.to_string());
+            }
+        }
+    });
+}
+
+/// Undoing must not bring back another version, nor may that one be lost: it
+/// can be the only copy.
+#[test]
+fn an_old_leftover_is_never_taken_for_the_original() {
+    Replacing::each(|photo| {
+        let start = start_replacing(photo.backup);
+        let killed = Killed::beside(&photo.names, leave_leftovers, start);
+        for moment in 0..killed.moments {
+            for legacy in [false, true] {
+                killed.go_back_to(moment);
+                if legacy {
+                    make_legacy(&killed.data(), &killed.job);
+                }
+                let (after, status) = killed.reopen();
+                let (album, case) = (killed.album(), format!("{photo:?} {moment} {legacy}"));
+                assert_eq!(count_leftovers(&album), 2, "{case}");
+                photo.check(&album, &after, &status, legacy, &moment.to_string());
+                assert_eq!(count_leftovers(&album), 2, "undone, {case}");
+            }
+        }
+    });
+}
+
+/// Only from the moments when the photo is not in its place: the rest are like
+/// being killed once.
+#[test]
+fn a_replacement_killed_twice_is_finished_or_done_again() {
+    Replacing::each(|photo| {
+        let killed = Killed::new(&photo.names, start_replacing(photo.backup));
+        for moment in 0..killed.moments {
+            for legacy in [false, true] {
+                killed.go_back_to(moment);
+                let album = killed.album();
+                let original = fs::read_to_string(album.join(photo.names[0]));
+                if original.is_ok_and(|text| text.starts_with("the original")) {
+                    continue;
+                }
+                if legacy {
+                    make_legacy(&killed.data(), &killed.job);
+                }
+                let shots = format!("again-{moment}-{legacy}");
+                killed.kill_again(&shots, |second, after, status| {
+                    let case = format!("{moment} and {second}");
+                    assert_eq!(hidden(&album), [""; 0], "{photo:?} {legacy} {case}");
+                    photo.check(&album, after, status, legacy, &case);
+                });
+            }
+        }
+    });
+}
+
+/// Videos to cut, and what they are called afterwards.
+const CUTS: [(&str, &str); 2] = [("a.mp4", "a.mp4"), ("a.mts", "a.mp4")];
+
+fn check_cut(
+    album: &Path,
+    (name, result): (&str, &str),
+    after: &Bench,
+    status: &Value,
+    case: &str,
+) {
+    let case = format!("{name} {case}");
+    assert_eq!(status["items"][0]["state"], "done", "{case}: {status}");
+    assert_eq!(names(album), [result], "{case}");
+    assert_eq!(fs::read(album.join(result)).unwrap(), b"cut", "{case}");
+    assert_eq!(after.ok("undo_last", json!({}))["success"], true, "{case}");
+    assert_eq!(
+        after.error("undo_last", json!({})),
+        "Nothing to undo",
+        "{case}"
+    );
+    assert_eq!(names(album), [name], "{case}");
+    let restored = fs::read_to_string(album.join(name)).unwrap();
+    assert!(restored.starts_with("the original"), "{case}");
+}
+
+fn killed_cut(name: &str) -> Killed {
+    Killed::new(&[name], |bench, files| {
+        bench.cut(&files[0], replace_with_cut())
+    })
+}
+
 #[test]
 fn a_cut_killed_at_any_moment_is_finished_or_done_again() {
-    for (name, result) in [("a.mp4", "a.mp4"), ("a.mts", "a.mp4")] {
-        let killed = Killed::new(&[name], |bench, files| {
-            bench.cut(&files[0], replace_with_cut())
-        });
+    for cut in CUTS {
+        let killed = killed_cut(cut.0);
         for moment in 0..killed.moments {
             killed.go_back_to(moment);
             let (after, status) = killed.reopen();
-            let (album, case) = (killed.album(), format!("{name} {moment}"));
-            assert_eq!(status["items"][0]["state"], "done", "{case}: {status}");
-            assert_eq!(names(&album), [result], "{case}");
-            assert_eq!(fs::read(album.join(result)).unwrap(), b"cut", "{case}");
-            assert_eq!(after.ok("undo_last", json!({}))["success"], true, "{case}");
-            assert_eq!(names(&album), [name], "{case}");
-            let restored = fs::read_to_string(album.join(name)).unwrap();
-            assert!(restored.starts_with("the original"), "{case}");
+            check_cut(&killed.album(), cut, &after, &status, &moment.to_string());
         }
     }
+}
+
+#[test]
+fn a_cut_killed_twice_is_finished_or_done_again() {
+    std::thread::scope(|scope| {
+        for cut in CUTS {
+            scope.spawn(move || {
+                let killed = killed_cut(cut.0);
+                for moment in 0..killed.moments {
+                    killed.go_back_to(moment);
+                    let album = killed.album();
+                    let original = fs::read_to_string(album.join(cut.0));
+                    if original.is_ok_and(|text| text.starts_with("the original")) {
+                        continue;
+                    }
+                    killed.kill_again(&format!("again-{moment}"), |second, after, status| {
+                        let case = format!("{moment} and {second}");
+                        check_cut(&album, cut, after, status, &case);
+                    });
+                }
+            });
+        }
+    });
 }
 
 /// Otherwise there would be another one, with a number.

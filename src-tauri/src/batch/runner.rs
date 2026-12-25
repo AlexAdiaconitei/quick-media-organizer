@@ -985,7 +985,13 @@ pub fn take_up_again(
         Some(file) => file.matches(path),
         None => fs::metadata(path).is_ok_and(|file| file.len() == size_before),
     };
-    let is_old_target = |path: &Path| plan.overwritten_file.is_some_and(|file| file.matches(path));
+    // 0.2.0 did not say what the file to overwrite was like, but it always made
+    // a backup of it a moment before touching it.
+    let old_target = plan.overwritten_file.or_else(|| {
+        let backup = newest_backup(plan.overwritten_target.as_ref()?)?;
+        Fingerprint::of(&backup).ok()
+    });
+    let is_old_target = |path: &Path| old_target.is_some_and(|file| file.matches(path));
     let published = result.and_then(Publication::find);
     if !plan.replace_original {
         return published.map_or(Interrupted::StartOver, |output| Interrupted::Finished {
@@ -1011,13 +1017,10 @@ pub fn take_up_again(
         if backup.is_none() && published.is_none() && !is_target_hidden() {
             return Interrupted::SourceChanged;
         }
-        let of_the_target = plan.overwritten_target.as_ref().and_then(|target| {
-            let backup = keep_original(target, is_old_target);
-            // 0.2.0 did not say what that file was like, but it always made a
-            // backup of it a moment before.
-            let newest = || newest_backup(target).filter(|_| plan.overwritten_file.is_none());
-            Some((backup.or_else(newest)?, target))
-        });
+        let of_the_target = plan
+            .overwritten_target
+            .as_ref()
+            .and_then(|target| Some((keep_original(target, is_old_target)?, target)));
         // Otherwise it stays unknown: the result may have ended under another
         // name, and undo must not delete a file that is not ours.
         let converted_file = published.as_ref().and(result).map(|result| result.file);
@@ -1050,6 +1053,9 @@ pub fn take_up_again(
 
 /// The way back to an original whose place is taken by the result. If it was
 /// still hidden and has no backup, it becomes one.
+///
+/// Any other file that is hidden under its name was left by an older job:
+/// undoing must not bring that one back.
 fn keep_original(original: &Path, is_it: impl Fn(&Path) -> bool) -> Option<PathBuf> {
     let backup = find_backup(original, &is_it);
     let Some(displaced) = find_displaced(original, &is_it) else {
@@ -1078,10 +1084,16 @@ fn keep_original(original: &Path, is_it: impl Fn(&Path) -> bool) -> Option<PathB
 
 /// Never on top of another file: beside it, if the name was taken.
 fn put_back(original: &Path, is_it: impl Fn(&Path) -> bool) {
+    if is_it(original) {
+        return;
+    }
     let displaced = find_displaced(original, &is_it);
     // A backup can belong to an earlier job.
     let backup = || find_backup(original, &is_it).filter(|_| !original.exists());
-    if let Some(copy) = displaced.or_else(backup) {
+    // Someone may have edited it a moment before it was set aside. Better a
+    // version that nobody expected in sight than the only one hidden.
+    let unknown = || find_displaced(original, |_| true);
+    if let Some(copy) = displaced.or_else(backup).or_else(unknown) {
         return_to(&copy, original);
     }
 }
@@ -1095,38 +1107,24 @@ fn return_to(copy: &Path, original: &Path) {
     }
 }
 
-/// Only its own replacement hides a file under its name, so it is that one
-/// even if nothing else is known about it.
+/// Set aside by a replacement that was under way.
 fn find_displaced(original: &Path, is_it: impl Fn(&Path) -> bool) -> Option<PathBuf> {
-    let folder = original.parent()?;
-    let stem = |name: &str| {
-        let rest = name.strip_prefix(DISPLACED_PREFIX)?.get(STAMP_LENGTH..)?;
-        Some(stem_of(Path::new(rest.strip_prefix('-')?)))
-    };
-    let known = find_file(folder, |name, path| {
-        stem(name).is_some_and(|stem| is_named_after(&stem, path, original)) && is_it(path)
-    });
-    known.or_else(|| {
-        find_file(folder, |name, path| {
-            stem(name).is_some_and(|stem| stem == stem_of(original))
-                && path.extension() == original.extension()
-        })
+    newest_file(original.parent()?, |name, path| {
+        let rest = name.strip_prefix(DISPLACED_PREFIX);
+        let rest = rest.and_then(|rest| rest.get(STAMP_LENGTH..)?.strip_prefix('-'));
+        rest.is_some_and(|name| is_named_after(&stem_of(Path::new(name)), path, original))
+            && is_it(path)
     })
 }
 
 fn find_backup(original: &Path, is_it: impl Fn(&Path) -> bool) -> Option<PathBuf> {
-    find_file(backup_path_for(original).parent()?, |_, path| {
+    newest_file(backup_path_for(original).parent()?, |_, path| {
         is_backup_of(path, original) && is_it(path)
     })
 }
 
 fn newest_backup(original: &Path) -> Option<PathBuf> {
-    let backups = fs::read_dir(backup_path_for(original).parent()?).ok()?;
-    backups
-        .filter_map(|entry| Some(entry.ok()?.path()))
-        .filter(|path| is_backup_of(path, original))
-        // Their names only differ in the date.
-        .max()
+    find_backup(original, |_| true)
 }
 
 fn is_backup_of(path: &Path, original: &Path) -> bool {
@@ -1150,12 +1148,14 @@ fn stem_of(path: &Path) -> String {
     stem.to_string_lossy().into_owned()
 }
 
-fn find_file(folder: &Path, is_it: impl Fn(&str, &Path) -> bool) -> Option<PathBuf> {
+/// Of files whose names only differ in the date.
+fn newest_file(folder: &Path, is_it: impl Fn(&str, &Path) -> bool) -> Option<PathBuf> {
     fs::read_dir(folder)
         .ok()?
         .filter_map(Result::ok)
-        .find(|entry| is_it(&entry.file_name().to_string_lossy(), &entry.path()))
+        .filter(|entry| is_it(&entry.file_name().to_string_lossy(), &entry.path()))
         .map(|entry| entry.path())
+        .max()
 }
 
 /// Something may have taken the name while ffmpeg worked. Then the file gets a
