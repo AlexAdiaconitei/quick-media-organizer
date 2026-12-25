@@ -25,9 +25,21 @@ entries out of `Unreleased` and into a `## [x.y.z]` section.
   changed).
 - Added `Alt+[` and `Alt+]` to set the video trim points from any focus,
   including the name field.
+- HEIC and TIFF photos are now shown on Windows, through a JPEG copy in the cache
+  folder. It needs FFmpeg; the original is not touched.
+- Videos now show their capture date, dimensions and length.
 
 ### Changed
 
+- The batch grid shows thumbnails of photos, HEIC files and videos, made in the
+  background, instead of loading every original. Albums with thousands of files
+  scroll smoothly.
+- Opening a folder goes through it once, without entering `_deleted/` or the app's
+  own folders, and shows the first file without waiting for the dates of all of
+  them. If they take longer, the rest of the queue is sorted when they arrive: the
+  file on screen stays, and nothing is skipped.
+- Videos are sorted by the date they were recorded instead of the one they were
+  modified.
 - Queue position and undo history are now kept with the app's own data instead
   of a `.quick-media-organizer` folder inside each album. Existing sessions are
   moved the first time each folder is opened. Only `_deleted` and the backups
@@ -56,6 +68,17 @@ entries out of `Unreleased` and into a `## [x.y.z]` section.
   made, even when it is larger than the limit.
 - A video whose picture cannot be decoded no longer plays only its sound.
 - Leaving a video, or closing the app, now stops the FFmpeg work started for it.
+- While the app was still starting, it could take the keyboard away from an open
+  dialog, so a folder being typed ended up as the file name, and could replace the
+  folder you had just opened with the last one.
+- Batch conversion no longer leaves photos sideways, upside down or mirrored when
+  it keeps their metadata: the pixels came out upright, but the file still asked
+  viewers to turn them.
+- Converting a TIFF photo no longer stops the whole batch when it keeps its
+  metadata.
+- Batch conversion can limit the size of HEIC photos taken with a phone, which
+  always failed. A version of FFmpeg that only reads a piece of them is reported
+  as an error instead.
 - Opening a folder that fails no longer erases the undo history and counters of
   the folder that was open.
 - A folder with nothing left to review opens as finished instead of failing, and

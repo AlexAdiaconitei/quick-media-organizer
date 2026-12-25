@@ -1,4 +1,5 @@
 use crate::cut::Fingerprint;
+use crate::queue_order::QueueOrder;
 use crate::storage::Identity;
 use serde::{Deserialize, Serialize};
 
@@ -48,8 +49,11 @@ pub struct MediaItem {
     pub size_bytes: u64,
     pub is_video: bool,
     pub kind: MediaKind,
+    /// As shown, after any rotation stored in the file.
     pub width: Option<u32>,
     pub height: Option<u32>,
+    #[serde(default)]
+    pub duration_ms: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -328,4 +332,7 @@ pub struct SessionData {
     pub stats: SessionStats,
     #[serde(default)]
     pub processed_paths: Vec<String>,
+    /// `None` in what older versions saved, whose videos went by another date.
+    #[serde(default)]
+    pub queue_order: Option<QueueOrder>,
 }

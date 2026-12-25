@@ -6,12 +6,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Mutex};
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
+use crate::batch::ffmpeg_args::max_edge_of;
 use crate::batch::video_backend::{detect_video_backends, VideoEncodeAttempt};
 use crate::batch::FfmpegCapabilities;
 use crate::capabilities::{Detection, FfmpegIdentity};
 use crate::child::end_with_app;
 use crate::encoder_gate::ENCODERS;
 use crate::path_util::shorten_stem;
+use crate::thumbnails::heif;
 
 pub struct EncodeRequest<'a> {
     pub input: &'a Path,
@@ -26,6 +28,21 @@ pub struct EncodeRequest<'a> {
 pub struct FfmpegTools {
     ffmpeg: PathBuf,
     ffprobe: PathBuf,
+}
+
+/// Versions of ffmpeg that cannot join the tiles of a HEIC convert a single one
+/// and report success.
+fn check_whole_photo(request: &EncodeRequest<'_>) -> Result<(), String> {
+    let converted = image::ImageReader::open(request.output)
+        .and_then(image::ImageReader::with_guessed_format)
+        .ok()
+        .and_then(|reader| reader.into_dimensions().ok())
+        // AVIF has the same structure as HEIC.
+        .or_else(|| heif::displayed_size(request.output));
+    let max_edge = max_edge_of(request.output_flags);
+    converted.map_or(Ok(()), |size| {
+        heif::check_whole(request.input, size, max_edge)
+    })
 }
 
 impl FfmpegTools {
@@ -250,6 +267,7 @@ impl FfmpegTools {
         }
 
         if status.success() {
+            check_whole_photo(&request)?;
             (request.on_progress)(1.0);
             return Ok(());
         }

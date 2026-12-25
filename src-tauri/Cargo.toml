@@ -30,6 +30,15 @@ kamadak-exif = "0.6"
 rayon = "1"
 walkdir = "2"
 img-parts = "0.4.0"
+# Thumbnails. Only the formats the app opens; HEIC goes through ffmpeg.
+image = { version = "0.25", default-features = false, features = [
+  "bmp",
+  "gif",
+  "jpeg",
+  "png",
+  "tiff",
+  "webp",
+] }
 
 # Volume and folder numbers, to tell two folders under one path apart.
 [target.'cfg(windows)'.dependencies]
@@ -53,3 +62,11 @@ rfd = { version = "0.16", default-features = false, features = ["common-controls
 # Free disk space, which the standard library does not report.
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
+
+# Decoding a photo without optimisations takes seconds.
+[profile.dev.package.image]
+opt-level = 3
+[profile.dev.package.zune-jpeg]
+opt-level = 3
+[profile.dev.package.zune-core]
+opt-level = 3
