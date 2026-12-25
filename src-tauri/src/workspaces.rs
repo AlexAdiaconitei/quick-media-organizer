@@ -5,6 +5,7 @@
 //! open and, once everything is ready, to put it in place. Until that last
 //! step nothing of the open workspace changes, in memory or on disk.
 
+use crate::backups::recovery;
 use crate::details::AlbumDetails;
 use crate::models::SessionStats;
 use crate::state::AppState;
@@ -97,8 +98,14 @@ pub fn open(state: &Mutex<AppState>, request: &Request) -> Result<(), String> {
         }
         match put_in_place(&mut guard, prepared)? {
             Outcome::Opened(imported) => {
+                let id = guard.workspace_id.clone();
                 drop(guard);
                 imported.delete();
+                let mut guard = lock(state)?;
+                // Another one may be open by now.
+                if guard.workspace_id == id {
+                    recovery::recover(&mut guard);
+                }
                 return Ok(());
             }
             Outcome::Stale => {}
@@ -337,6 +344,7 @@ fn open_exclusively(
     match put_in_place(state, prepared)? {
         Outcome::Opened(imported) => {
             imported.delete();
+            recovery::recover(state);
             Ok(())
         }
         // The state is ours, so only something outside the app gets here.

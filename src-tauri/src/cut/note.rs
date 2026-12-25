@@ -6,9 +6,6 @@
 //! first rename and removed when the undo entry is on disk, so finding one
 //! means that a replacement was interrupted.
 
-// Nothing recovers yet: that needs the reading half of this module.
-#![allow(dead_code)]
-
 use super::files::Fingerprint;
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -72,7 +69,7 @@ impl TrimNote {
     }
 
     /// The name of the note that goes with a backup.
-    pub(super) fn path_for(backup: &Path) -> PathBuf {
+    pub fn path_for(backup: &Path) -> PathBuf {
         let mut name = backup.file_name().unwrap_or_default().to_os_string();
         name.push(SUFFIX);
         backup.with_file_name(name)
@@ -107,6 +104,20 @@ impl TrimNote {
             ));
         }
         Ok(note)
+    }
+
+    /// Where `path`, one of those of a note in `folder`, is.
+    pub fn path_of(&self, folder: &Path, path: &str) -> PathBuf {
+        let mut full = std::path::absolute(folder).unwrap_or_else(|_| folder.to_path_buf());
+        for part in path.split('/') {
+            match part {
+                ".." => {
+                    full.pop();
+                }
+                name => full.push(name),
+            }
+        }
+        full
     }
 
     /// Where the replacement stopped. Only looks at the disk through

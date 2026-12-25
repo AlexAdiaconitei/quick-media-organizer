@@ -8,6 +8,7 @@
 pub mod batch;
 pub mod organize;
 pub mod settings;
+pub mod storage;
 pub mod system;
 pub mod thumbnails;
 pub mod video;

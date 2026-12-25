@@ -6,6 +6,7 @@
 mod app_paths;
 #[cfg(test)]
 mod armed_folder_tests;
+mod backups;
 mod batch;
 mod capabilities;
 mod commands;
@@ -117,6 +118,11 @@ macro_rules! command_handler {
             $crate::commands::settings::complete_first_run,
             $crate::commands::settings::set_locale,
             $crate::commands::settings::set_ui_preferences,
+            // Storage
+            $crate::commands::storage::get_storage_overview,
+            $crate::commands::storage::clear_cache,
+            $crate::commands::storage::delete_orphan_backups,
+            $crate::commands::storage::recover_originals,
             // System
             $crate::commands::system::check_ffmpeg,
             $crate::commands::system::report_error,

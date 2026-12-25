@@ -28,11 +28,12 @@ use super::{
     BatchProgressSummary, BatchReplacement, BatchSettings, ConflictPolicy, OutputMode,
     VideoBackend, VideoBackendCapability,
 };
+use crate::backups;
 use crate::cut::{move_to_free_name, names_beside, Fingerprint};
 use crate::fs_util::{
     apply_timestamps, copy_file_preserve, read_timestamps, remove_file, rename_new,
 };
-use crate::path_util::{is_path_inside_root, prefixed_name, APP_FOLDER_NAME};
+use crate::path_util::{is_path_inside_root, prefixed_name, REPLACING_PREFIX};
 use crate::video::{backup_file_name, EncodeRequest, FfmpegTools, CANCELLED};
 
 const PROGRESS_EVENT_INTERVAL: Duration = Duration::from_millis(250);
@@ -764,7 +765,7 @@ fn finalize_output<E: MediaEncoder>(
     let backup_path = if plan.backup {
         let path = backup_path_for(&plan.input);
         if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent).map_err(|e| format!("Cannot create backup folder: {e}"))?;
+            backups::create(parent).map_err(|e| format!("Cannot create backup folder: {e}"))?;
         }
         copy_file_preserve(&plan.input, &path)
             .map_err(|e| format!("Could not back up the original: {e}"))?;
@@ -776,7 +777,7 @@ fn finalize_output<E: MediaEncoder>(
     let target_backup_path = if let Some(target) = &plan.overwritten_target {
         let path = backup_path_for(target);
         if let Some(parent) = path.parent() {
-            if let Err(error) = fs::create_dir_all(parent) {
+            if let Err(error) = backups::create(parent) {
                 if let Some(backup) = &backup_path {
                     let _ = fs::remove_file(backup);
                 }
@@ -923,16 +924,15 @@ fn savings_rejection(
 /// place. Same folder, so the move is a rename and cannot half-succeed.
 fn displaced_path_for(source: &Path) -> PathBuf {
     let stamp = chrono::Local::now().format("%Y%m%d_%H%M%S_%f");
-    source.with_file_name(prefixed_name(&format!(".qmo-replacing-{stamp}-"), source))
+    source.with_file_name(prefixed_name(
+        &format!("{REPLACING_PREFIX}{stamp}-"),
+        source,
+    ))
 }
 
 pub fn backup_path_for(source: &Path) -> PathBuf {
-    let dir = source
-        .parent()
-        .unwrap_or_else(|| Path::new("."))
-        .join(APP_FOLDER_NAME)
-        .join("batch-backups");
-    dir.join(backup_file_name(source))
+    let beside = source.parent().unwrap_or_else(|| Path::new("."));
+    backups::folder_in(beside).join(backup_file_name(source))
 }
 
 fn update_item<F>(

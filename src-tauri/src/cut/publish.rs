@@ -4,8 +4,9 @@ use super::container::Container;
 use super::files::{is_in_use, move_to_free_name, numbered_names, Fingerprint};
 use super::note::TrimNote;
 use super::{CutDestination, CutError, CutOutput, CutReport, CutRequest, CutWarning, KeepRange};
+use crate::backups;
 use crate::fs_util::{apply_timestamps, read_timestamps, rename_new, TimestampSnapshot};
-use crate::path_util::{shorten_stem, APP_FOLDER_NAME, TRIM_TEMP_PREFIX};
+use crate::path_util::{shorten_stem, TRIM_TEMP_PREFIX};
 use crate::rename::sanitize_with_feedback;
 use crate::video::backup_file_name;
 use std::fs;
@@ -279,14 +280,10 @@ impl PreparedCut {
     /// backup stays beside the video.
     fn set_original_aside(&self, output: &Path) -> Result<Aside, CutError> {
         let name = backup_file_name(&self.source);
-        let beside = self
-            .space
-            .folder()
-            .join(APP_FOLDER_NAME)
-            .join("trim-backups");
+        let beside = backups::folder_in(self.space.folder());
         let into = |folder: &Path| {
             let is_new = !folder.exists();
-            fs::create_dir_all(folder)?;
+            backups::create(folder)?;
             let backup = folder.join(&name);
             let moved = self.write_note(&backup, output).and_then(|note| {
                 rename_new(&self.source, &backup).inspect_err(|_| {
@@ -424,7 +421,7 @@ mod tests {
         for (name, output) in [("clip.mp4", "clip.mp4"), ("clip.mts", "clip.mp4")] {
             let dir = tempfile::tempdir().unwrap();
             let video = dir.path().join(name);
-            let backups = dir.path().join(APP_FOLDER_NAME).join("trim-backups");
+            let backups = backups::folder_in(dir.path());
             fs::write(&video, b"original").unwrap();
             fs::create_dir_all(&backups).unwrap();
             let prepared = PreparedCut::replacing(&video, b"cut", "mp4", &backups);

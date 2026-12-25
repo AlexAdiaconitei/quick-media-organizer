@@ -43,8 +43,13 @@ struct LegacyFile {
 pub struct ImportedFiles(Vec<LegacyFile>);
 
 impl Storage {
+    /// Every saved history is in here.
+    pub fn workspaces_dir(&self) -> PathBuf {
+        self.data_dir.join(WORKSPACES_DIR)
+    }
+
     pub(super) fn workspace_dir(&self, id: &WorkspaceId) -> PathBuf {
-        self.data_dir.join(WORKSPACES_DIR).join(id.as_str())
+        self.workspaces_dir().join(id.as_str())
     }
 
     pub(super) fn session_file(&self, id: &WorkspaceId) -> PathBuf {
