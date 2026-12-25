@@ -6,12 +6,13 @@ use super::runner::{
     ProcessContext,
 };
 use super::{BatchItemStatus, BatchMediaType, BatchReplacement};
+use crate::backups;
 use crate::cut::{
     CutDestination, CutError, CutOutput, CutRequest, CutWarning, Fingerprint, KeepRange,
     Publication, TrimNote, TrimStage,
 };
 use crate::fs_util::rename_new;
-use crate::path_util::{APP_FOLDER_NAME, TRIM_TEMP_PREFIX};
+use crate::path_util::TRIM_TEMP_PREFIX;
 use crate::video::CANCELLED;
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -58,11 +59,7 @@ impl CutPlan {
 /// Where the original goes if the cut replaces it. `album` is the open folder,
 /// which receives the ones of its videos.
 pub fn backup_dir(source: &Path, album: Option<&Path>) -> PathBuf {
-    album
-        .filter(|album| source.starts_with(album))
-        .map_or_else(|| folder_of(source), Path::to_path_buf)
-        .join(APP_FOLDER_NAME)
-        .join("trim-backups")
+    backups::folder_for(source, album)
 }
 
 /// Every piece of a [`CutOutput::Separate`] request becomes an item of its
@@ -237,9 +234,16 @@ fn find_interrupted(plan: &CutPlan) -> Option<Halfway> {
     if !plan.replaces_original() {
         return None;
     }
-    let beside = folder_of(plan.source())
-        .join(APP_FOLDER_NAME)
-        .join("trim-backups");
+    // The folder of the plan is of the version that made it.
+    let album = plan.backup_dir.ancestors().nth(2);
+    let folders = album
+        .map(backups::all_beside)
+        .into_iter()
+        .chain([
+            vec![plan.backup_dir.clone()],
+            backups::all_beside(&folder_of(plan.source())),
+        ])
+        .flatten();
     let source = std::path::absolute(plan.source()).ok()?;
     let halfway = |path: &Path| {
         let folder = path.parent()?;
@@ -261,8 +265,7 @@ fn find_interrupted(plan: &CutPlan) -> Option<Halfway> {
             TrimStage::Untouched | TrimStage::Unclear => None,
         }
     };
-    [plan.backup_dir.clone(), beside]
-        .into_iter()
+    folders
         .filter_map(|folder| fs::read_dir(folder).ok())
         .flatten()
         .filter_map(Result::ok)

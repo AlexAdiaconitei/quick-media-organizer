@@ -63,6 +63,10 @@ pub struct Storage {
 }
 
 impl Storage {
+    pub fn data_dir(&self) -> &Path {
+        &self.data_dir
+    }
+
     pub fn new(data_dir: PathBuf) -> Self {
         Self {
             data_dir,

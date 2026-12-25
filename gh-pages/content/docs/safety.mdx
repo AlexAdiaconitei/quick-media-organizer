@@ -21,7 +21,7 @@ A Live Photo pair goes together. If a file of the same name is already sitting i
 
 <Key>Ctrl+Z</Key> steps back through the session: renames, moves, deletes and
 video trims. A trim is undone from the original, which was moved to
-`.quick-media-organizer/trim-backups/` when the trimmed video took its place.
+`.quick-media-organizer/backups/` when the trimmed video took its place.
 If you edited the trimmed video afterwards, or another file has the name of the
 original, undo keeps that file next to it as `name (2)`. Batches that replaced
 originals with a backup work the same way.
@@ -33,13 +33,38 @@ undo says so and continues with the earlier ones.
 History is finite. When an action falls off the end, the app tells you it can no
 longer be undone rather than pretending to work.
 
+## Freeing space
+
+The backup of a trimmed or converted file stays in its album even after its
+action leaves the history. **Options > Storage** lists those backups with their
+size and deletes them when you ask. After that, the originals are gone for good.
+Backups that some undo or an unfinished job still needs are never deleted.
+
+The same section shows where the app keeps its own data and clears its cache,
+except for what is on screen. Cuts and clips that you have not exported are listed
+apart and are not deleted from there.
+
+If you use an album from two computers, each one only knows its own history. What
+one lists as unused may still be needed to undo on the other.
+
+## If the app closes halfway
+
+If the app is closed or crashes while a trimmed video takes the place of the
+original, opening the album again completes the trim, which can be undone, or
+puts the original back. If the files have changed since then, nothing is touched
+and the app tells you where the original may be.
+
+A batch or an undo cut short at the wrong moment can leave an original under a
+hidden name. **Options > Storage** offers to recover it. The app never deletes
+these files.
+
 ## What the app writes into your folder
 
 | Path | What it is |
 |---|---|
 | `_deleted/` | Files you removed with <Key>Ctrl+D</Key> |
 | `_optimized/` | Default output of [batch optimize](/docs/batch) |
-| `.quick-media-organizer/` | Session state, batch checkpoints, trim backups |
+| `.quick-media-organizer/` | Backups of the originals that a trim or a batch replaced. Hidden on Windows, and removed when empty |
 
 Both `_deleted/` and `.quick-media-organizer/` are skipped when the queue is
 built, so nothing you have already put away comes back around.

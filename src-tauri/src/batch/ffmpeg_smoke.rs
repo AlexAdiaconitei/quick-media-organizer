@@ -723,7 +723,7 @@ fn trimming_replaces_the_file_and_undo_restores_it() {
     let backups: Vec<_> = fs::read_dir(
         dir.path()
             .join(crate::path_util::APP_FOLDER_NAME)
-            .join("trim-backups"),
+            .join("backups"),
     )
     .unwrap()
     .filter_map(Result::ok)

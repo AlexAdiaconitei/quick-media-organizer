@@ -44,7 +44,7 @@ fn checkpoint(data: &Path, job: &str) -> Value {
 
 /// What 0.2.0 would have written. It never said that a file was being worked
 /// on.
-fn make_legacy(data: &Path, job: &str) {
+pub(super) fn make_legacy(data: &Path, job: &str) {
     let mut old = checkpoint(data, job);
     for name in ["schema_version", "sequence", "publishing", "folders"] {
         old.as_object_mut().unwrap().remove(name);
@@ -66,7 +66,7 @@ fn make_legacy(data: &Path, job: &str) {
 
 impl Bench {
     /// Lets everything that is still to be done be done.
-    fn run_to_the_end(&self, job: &str) -> Value {
+    pub(super) fn run_to_the_end(&self, job: &str) -> Value {
         let deadline = Instant::now() + TIMEOUT;
         while self.job(job)["running"] == true {
             assert!(Instant::now() < deadline, "{job} never ended");
@@ -101,14 +101,14 @@ fn record<T>(world: &Path, shots: &Path, act: impl FnOnce() -> T) -> (T, usize) 
 }
 
 /// A job of one file, and the disk at every moment where it can be killed.
-struct Killed {
+pub(super) struct Killed {
     dir: tempfile::TempDir,
-    job: String,
-    moments: usize,
+    pub(super) job: String,
+    pub(super) moments: usize,
 }
 
 impl Killed {
-    fn new(names: &[&str], start: impl FnOnce(&Bench, &[PathBuf]) -> String) -> Self {
+    pub(super) fn new(names: &[&str], start: impl FnOnce(&Bench, &[PathBuf]) -> String) -> Self {
         Self::beside(names, |_| (), start)
     }
 
@@ -138,16 +138,16 @@ impl Killed {
         self.dir.path().join("world")
     }
 
-    fn album(&self) -> PathBuf {
+    pub(super) fn album(&self) -> PathBuf {
         self.world().join("album")
     }
 
-    fn data(&self) -> PathBuf {
+    pub(super) fn data(&self) -> PathBuf {
         self.world().join("data")
     }
 
     /// Puts the disk as it was then.
-    fn go_back_to(&self, moment: usize) {
+    pub(super) fn go_back_to(&self, moment: usize) {
         self.go_back("shots", moment);
     }
 
@@ -188,7 +188,7 @@ impl Killed {
     }
 }
 
-fn start_replacing(backup: bool) -> impl FnOnce(&Bench, &[PathBuf]) -> String {
+pub(super) fn start_replacing(backup: bool) -> impl FnOnce(&Bench, &[PathBuf]) -> String {
     move |bench, files| {
         let output = json!({ "mode": "replace_original", "backup": backup, "confirmed": true });
         let settings = json!({
@@ -575,7 +575,7 @@ fn cut_and_die(bench: &Bench, files: &[PathBuf]) -> String {
     let job = bench.cut(&files[0], replace_with_cut());
     bench.wait_for_start();
     let request = serde_json::from_value(cut_request(&files[0], replace_with_cut())).unwrap();
-    let backups = files[0].with_file_name(".quick-media-organizer/trim-backups");
+    let backups = files[0].with_file_name(".quick-media-organizer/backups");
     PreparedCut::fake(&request, b"cut", "mp4", &backups, "")
         .publish()
         .unwrap();

@@ -13,6 +13,7 @@ import { Home } from "./home.svelte";
 import { Jobs } from "./jobs.svelte";
 import { Notices } from "./notices.svelte";
 import { Preferences } from "./preferences.svelte";
+import { StoredFiles } from "./storedFiles.svelte";
 import { VideoEditing, type EditorEntry } from "./videoEditing.svelte";
 import { Updates } from "./updates.svelte";
 import { Workspace } from "./workspace.svelte";
@@ -30,6 +31,7 @@ export class App {
   readonly gallery = new Gallery(this.workspace, this.notices);
   readonly folderPicker = new FolderPickerState(this.workspace, this.preferences, this.notices);
   readonly updates = new Updates(this.notices, this.preferences);
+  readonly storedFiles = new StoredFiles(this.workspace, this.preferences, this.notices);
   readonly screenshotMode = getScreenshotMode();
 
   /// False until the backend has said what there is. Nothing is drawn before:
@@ -248,6 +250,8 @@ export class App {
   };
 
   openOptions = () => {
+    // What it knew may be old by now.
+    this.storedFiles.forget();
     this.showOptions = true;
   };
 

@@ -1,7 +1,5 @@
 use crate::models::{MediaItem, MediaKind, SortMode};
-use crate::path_util::{
-    BATCH_TEMP_PREFIX, IGNORED_FOLDER_NAMES, TRIM_TEMP_PREFIX, UNDO_TEMP_PREFIX,
-};
+use crate::path_util::{APP_FOLDER_NAME, IGNORED_FOLDER_NAMES, OWN_FILE_PREFIXES};
 use chrono::{DateTime, Utc};
 use std::cmp::Ordering;
 use std::collections::HashMap;
@@ -38,6 +36,23 @@ pub struct Album {
     pub recursive: bool,
     /// Files below the root that are not in `items`.
     pub subfolder_media: usize,
+    pub own: OwnFiles,
+}
+
+/// What the app has inside an album.
+#[derive(Debug, Default, Clone)]
+pub struct OwnFiles {
+    /// Every `.quick-media-organizer`, wherever it is.
+    pub folders: Vec<PathBuf>,
+    /// Files that an operation leaves next to the user's while it lasts.
+    pub unfinished: Vec<PathBuf>,
+}
+
+#[derive(Default)]
+struct Found {
+    files: Vec<FoundFile>,
+    folders: Vec<String>,
+    own: OwnFiles,
 }
 
 /// Which files of an album are for review.
@@ -82,7 +97,11 @@ impl FoundFile {
 
 /// Reads the whole tree, once.
 pub fn read_album(root: &Path, scope: Scope) -> Result<Album, String> {
-    let (files, subfolders) = walk(root, usize::MAX)?;
+    let Found {
+        files,
+        folders: subfolders,
+        own,
+    } = walk(root, usize::MAX)?;
     let below = files.iter().filter(|file| !file.in_root).count();
     let recursive = match scope {
         Scope::Root => false,
@@ -94,22 +113,33 @@ pub fn read_album(root: &Path, scope: Scope) -> Result<Album, String> {
         subfolders,
         recursive,
         subfolder_media: if recursive { 0 } else { below },
+        own,
     })
+}
+
+/// Only what the app has in the tree of `root`.
+pub fn find_own_files(root: &Path) -> Result<OwnFiles, String> {
+    Ok(walk(root, usize::MAX)?.own)
 }
 
 /// The media and the folders below `root`, without entering the ones the app
 /// ignores. On Windows size and date come with the listing, so no file is
 /// touched.
-fn walk(root: &Path, max_depth: usize) -> Result<(Vec<FoundFile>, Vec<String>), String> {
+fn walk(root: &Path, max_depth: usize) -> Result<Found, String> {
     #[cfg(test)]
     walks::count();
 
-    let mut files = Vec::new();
-    let mut folders = Vec::new();
+    let mut found = Found::default();
+    let mut own_folders = Vec::new();
     let entries = WalkDir::new(root)
         .max_depth(max_depth)
         .into_iter()
-        .filter_entry(keeps_walking);
+        .filter_entry(|entry| {
+            if entry.file_type().is_dir() && entry.file_name() == APP_FOLDER_NAME {
+                own_folders.push(entry.path().to_path_buf());
+            }
+            keeps_walking(entry)
+        });
     for entry in entries {
         #[cfg(test)]
         walks::count_entry();
@@ -128,7 +158,15 @@ fn walk(root: &Path, max_depth: usize) -> Result<(Vec<FoundFile>, Vec<String>), 
         let path = entry.path();
         if entry.file_type().is_dir() {
             if let Ok(relative) = path.strip_prefix(root) {
-                folders.push(relative.to_string_lossy().replace('\\', "/"));
+                found
+                    .folders
+                    .push(relative.to_string_lossy().replace('\\', "/"));
+            }
+            continue;
+        }
+        if is_unfinished(path) {
+            if entry.file_type().is_file() {
+                found.own.unfinished.push(entry.into_path());
             }
             continue;
         }
@@ -141,7 +179,7 @@ fn walk(root: &Path, max_depth: usize) -> Result<(Vec<FoundFile>, Vec<String>), 
             entry.metadata().ok()
         };
         if let Some(meta) = meta.filter(fs::Metadata::is_file) {
-            files.push(FoundFile {
+            found.files.push(FoundFile {
                 in_root: entry.depth() == 1,
                 size: meta.len(),
                 modified: meta.modified().ok(),
@@ -149,12 +187,13 @@ fn walk(root: &Path, max_depth: usize) -> Result<(Vec<FoundFile>, Vec<String>), 
             });
         }
     }
-    folders.sort();
-    Ok((files, folders))
+    found.folders.sort();
+    found.own.folders = own_folders;
+    Ok(found)
 }
 
 /// Skips an ignored folder *and everything under it*, so the app's own
-/// `.quick-media-organizer/trim-backups` never shows up as a destination.
+/// `.quick-media-organizer/backups` never shows up as a destination.
 fn keeps_walking(entry: &walkdir::DirEntry) -> bool {
     entry.depth() == 0
         || !entry
@@ -191,8 +230,8 @@ pub mod walks {
 
 /// The media of a folder that is not being opened as an album.
 pub fn scan_folder(root: &Path, recursive: bool) -> Result<Vec<MediaItem>, String> {
-    let (files, _) = walk(root, if recursive { usize::MAX } else { 1 })?;
-    let mut items = group_live_photos(files);
+    let found = walk(root, if recursive { usize::MAX } else { 1 })?;
+    let mut items = group_live_photos(found.files);
     sort_items(&mut items, SortMode::ExifDate);
     Ok(items)
 }
@@ -313,16 +352,18 @@ fn looks_like_heif(header: &[u8]) -> bool {
     header.len() >= 12 && &header[4..8] == b"ftyp"
 }
 
-fn is_supported_file(path: &Path) -> bool {
-    let unfinished = path
-        .file_name()
+fn is_unfinished(path: &Path) -> bool {
+    path.file_name()
         .and_then(|name| name.to_str())
         .is_some_and(|name| {
-            [TRIM_TEMP_PREFIX, BATCH_TEMP_PREFIX, UNDO_TEMP_PREFIX]
+            OWN_FILE_PREFIXES
                 .iter()
                 .any(|prefix| name.starts_with(prefix))
-        });
-    !unfinished
+        })
+}
+
+fn is_supported_file(path: &Path) -> bool {
+    !is_unfinished(path)
         && path
             .extension()
             .and_then(|e| e.to_str())
@@ -547,6 +588,9 @@ mod tests {
         assert!(!is_supported_file(Path::new("/album/.trim-tmp-clip.mp4")));
         assert!(!is_supported_file(Path::new("/album/.qmo-tmp-3.mp4")));
         assert!(!is_supported_file(Path::new("/album/.qmo-undo-1-a.mp4")));
+        assert!(!is_supported_file(Path::new(
+            "/album/.qmo-replacing-1-a.mp4"
+        )));
     }
 
     #[test]

@@ -203,10 +203,10 @@ fn a_session_from_0_2_0_moves_to_the_app_with_its_whole_history() {
     assert!(notices(&state).is_empty());
 
     assert!(!album.join(NEW_DIR).join("session.json").exists());
-    let backup = "batch-backups/IMG_0009_20260829_101500.jpg";
+    let backup = "backups/IMG_0009_20260829_101500.jpg";
     assert!(
         album.join(NEW_DIR).join(backup).is_file(),
-        "undo still needs the backup where it was"
+        "undo still needs the backup"
     );
     let stored = fs::read_to_string(session_file(&data, &state)).unwrap();
     assert!(!stored.contains("qmo-s1-fixture"), "{stored}");

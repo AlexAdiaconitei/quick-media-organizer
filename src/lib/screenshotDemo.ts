@@ -1,4 +1,10 @@
-import type { BatchItemStatus, BatchJobStatus, FrontendState, MediaItem } from "./types";
+import type {
+  BatchItemStatus,
+  BatchJobStatus,
+  FrontendState,
+  MediaItem,
+  StorageOverview,
+} from "./types";
 
 export type ScreenshotMode =
   | "welcome"
@@ -7,7 +13,9 @@ export type ScreenshotMode =
   | "batch-select"
   | "batch-settings"
   | "batch-progress"
-  | "batch-done";
+  | "batch-done"
+  | "options-storage"
+  | "options-storage-empty";
 
 const MODES: ScreenshotMode[] = [
   "welcome",
@@ -17,6 +25,8 @@ const MODES: ScreenshotMode[] = [
   "batch-settings",
   "batch-progress",
   "batch-done",
+  "options-storage",
+  "options-storage-empty",
 ];
 
 /// Dev-only: `pnpm capture-screenshots` drives the dev server. A shipped build
@@ -26,6 +36,47 @@ export function getScreenshotMode(): ScreenshotMode | null {
   if (typeof window === "undefined") return null;
   const value = new URLSearchParams(window.location.search).get("screenshot");
   return MODES.includes(value as ScreenshotMode) ? (value as ScreenshotMode) : null;
+}
+
+export function buildScreenshotStorage(withBackups: boolean): StorageOverview {
+  const megabyte = 1024 ** 2;
+  const file = (name: string, megabytes: number) => ({
+    path: `D:\\Photos\\Lisbon 2024\\${name}`,
+    name,
+    bytes: megabytes * megabyte,
+  });
+  return {
+    data: { path: "C:\\Users\\you\\AppData\\Roaming\\Quick Media Organizer", bytes: 2.4 * megabyte },
+    edits: { count: withBackups ? 3 : 0, bytes: withBackups ? 5200 : 0 },
+    cache: { path: "C:\\Users\\you\\AppData\\Local\\Quick Media Organizer", bytes: 812 * megabyte },
+    albums: withBackups
+      ? [
+          {
+            name: "Lisbon 2024",
+            path: "D:\\Photos\\Lisbon 2024",
+            folder: "D:\\Photos\\Lisbon 2024\\.quick-media-organizer\\backups",
+            needed_count: 12,
+            needed_bytes: 1840 * megabyte,
+            orphans: [
+              file("IMG_8834_20260811_194200_120000000.mov", 5120),
+              file("beach walk_20260811_195510_480000000.mp4", 742),
+              file("IMG_4521_20260812_090133_910000000.jpg", 4.2),
+            ],
+            interrupted: [file("IMG_4602.jpg", 3.8)],
+          },
+          {
+            name: "Phone backup",
+            path: "D:\\Photos\\Phone backup",
+            folder: "D:\\Photos\\Phone backup\\.quick-media-organizer\\backups",
+            needed_count: 1,
+            needed_bytes: 96 * megabyte,
+            orphans: [],
+            interrupted: [],
+          },
+        ]
+      : [],
+    unavailable: withBackups ? ["USB drive"] : [],
+  };
 }
 
 const demoPhotoItem: MediaItem = {

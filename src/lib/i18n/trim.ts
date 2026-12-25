@@ -20,7 +20,7 @@ export const trim = {
       replacesOriginal:
         "Trimming rewrites the video file in place. A copy of the original is kept in {folder} and {key} restores it.",
       applied:
-        "Trimmed. The player is showing the trimmed file now ({size}). The original is in trim-backups — {key} to undo.",
+        "Trimmed. The player is showing the trimmed file now ({size}). The original is in the backups folder — {key} to undo.",
     },
   },
   es: {
@@ -43,7 +43,7 @@ export const trim = {
       replacesOriginal:
         "Recortar reescribe el archivo de vídeo en su sitio. Se guarda una copia del original en {folder} y {key} la restaura.",
       applied:
-        "Recortado. El reproductor ya muestra el archivo recortado ({size}). El original está en trim-backups — {key} para deshacer.",
+        "Recortado. El reproductor ya muestra el archivo recortado ({size}). El original está en la carpeta de copias — {key} para deshacer.",
     },
   },
 } as const;

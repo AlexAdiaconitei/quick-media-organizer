@@ -99,7 +99,7 @@ impl TestApp {
         Self { app, window }
     }
 
-    fn send(&self, command: &str, args: Value) -> Receiver<Answer> {
+    pub fn send(&self, command: &str, args: Value) -> Receiver<Answer> {
         let (sender, receiver) = channel();
         let url = if cfg!(windows) {
             "http://tauri.localhost"
@@ -191,6 +191,10 @@ fn commands_that_touch_disk_or_spawn_processes_leave_the_main_thread() {
         ("trash_current", json!({})),
         ("dismiss_session_complete", json!({})),
         ("restart_queue", json!({})),
+        ("get_storage_overview", json!({})),
+        ("clear_cache", json!({})),
+        ("delete_orphan_backups", json!({ "paths": [missing] })),
+        ("recover_originals", json!({ "paths": [missing] })),
         ("check_ffmpeg", json!({})),
         (
             "resolve_video_preview",

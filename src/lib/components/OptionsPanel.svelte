@@ -1,8 +1,10 @@
 <script lang="ts">
   import Select from "./Select.svelte";
+  import StorageSection from "./StorageSection.svelte";
   import SupportBlock from "./SupportBlock.svelte";
   import Switch from "./Switch.svelte";
   import { t, type Locale } from "../i18n";
+  import type { StoredFiles } from "../state/storedFiles.svelte";
   import type { RenameMode, SortMode, LayoutMode } from "../types";
 
   let {
@@ -18,6 +20,7 @@
     previewCacheGb = 5,
     errorLogCount = 0,
     errorLogPath = "",
+    storedFiles,
     onClose,
     onLocaleChange,
     onPreviewCacheChange,
@@ -35,6 +38,7 @@
     previewCacheGb?: number;
     errorLogCount?: number;
     errorLogPath?: string;
+    storedFiles: StoredFiles;
     onClose: () => void;
     onLocaleChange: (locale: Locale) => void;
     onPreviewCacheChange: (gigabytes: number) => void;
@@ -153,6 +157,8 @@
           </div>
         {/if}
       </div>
+
+      <StorageSection {locale} files={storedFiles} />
 
       <SupportBlock {locale} {repositoryUrl} />
 

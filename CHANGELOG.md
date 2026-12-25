@@ -63,6 +63,11 @@ entries out of `Unreleased` and into a `## [x.y.z]` section.
   thumbnails can be changed.
 - Files in the grid are selected with the mouse, with a box or with the keyboard.
   `Enter` opens one in Review, and `E` opens a video in the editor.
+- Added a Storage section to the options. It shows what the app keeps, where and
+  how much, clears the cache except what is on screen, and deletes the backups of
+  replaced originals that are no longer in the undo history. Until now nothing ever
+  deleted those. The ones that some undo or job still needs are never deleted. Cuts
+  and clips that were not exported are listed apart and are not deleted from there.
 
 ### Changed
 
@@ -112,11 +117,26 @@ entries out of `Unreleased` and into a `## [x.y.z]` section.
   when that is noticeably earlier.
 - Trimming says when some extra track of the video, such as sensor data, was left
   out.
+- The backups of trims and batches now share one folder,
+  `.quick-media-organizer/backups/`. Existing ones are moved there when their
+  album is opened, and can still be undone. The folder is hidden on Windows and
+  goes away when it is empty.
+- After opening an album with this version, going back to 0.2.0 cannot undo what
+  was done before: its history is no longer in the album, and its backups may be
+  in the new folder. No original is lost: they stay in
+  `.quick-media-organizer/backups/` inside the album, and this version can still
+  undo.
 - The help and the shortcut bar now list every shortcut, including `Delete`, the
   trim keys and `Esc`.
 
 ### Fixed
 
+- If the app is closed or crashes while a trimmed video takes the place of the
+  original, opening the album again completes the trim, which can be undone, or
+  puts the original back.
+- Originals that an interrupted batch or undo left under a hidden name can be
+  recovered from the Storage section, instead of showing up as odd files in the
+  queue. Abandoned temporary files are deleted when their album is opened.
 - Before a batch replaces files from several folders, the app now lists every
   folder where the originals are kept, not only the first one.
 - The welcome screen no longer flashes at every start, nor comes back when "Don't

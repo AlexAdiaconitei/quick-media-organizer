@@ -6,6 +6,7 @@
 mod app_paths;
 #[cfg(test)]
 mod armed_folder_tests;
+mod backups;
 mod batch;
 mod capabilities;
 mod child;
@@ -140,6 +141,11 @@ macro_rules! command_handler {
             $crate::commands::settings::set_locale,
             $crate::commands::settings::set_ui_preferences,
             $crate::commands::settings::set_preview_cache_limit,
+            // Storage
+            $crate::commands::storage::get_storage_overview,
+            $crate::commands::storage::clear_cache,
+            $crate::commands::storage::delete_orphan_backups,
+            $crate::commands::storage::recover_originals,
             // System
             $crate::commands::system::check_ffmpeg,
             $crate::commands::system::report_error,
@@ -184,6 +190,7 @@ fn manage_state<R: Runtime>(
         &cache_dir,
         state.app_settings.preview_cache_gb,
     ));
+    app.manage(app_paths::CacheDir(cache_dir));
     app.manage(SharedState::new(state));
     app.manage(Closing::default());
     app.manage(StateQueue::default());

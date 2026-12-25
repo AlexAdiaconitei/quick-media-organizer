@@ -7,6 +7,8 @@ export interface ConfirmPrompt {
   message: string;
   /// "OK" if missing.
   confirmLabel?: string;
+  /// It cannot be undone, so Enter alone does not accept it.
+  irreversible?: boolean;
   onConfirm: () => void;
   onCancel?: () => void;
 }

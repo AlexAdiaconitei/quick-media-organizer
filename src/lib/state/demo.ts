@@ -1,6 +1,7 @@
 import {
   buildScreenshotBatchItems,
   buildScreenshotBatchJob,
+  buildScreenshotStorage,
   buildScreenshotVideoWorkspaceState,
   buildScreenshotWorkspaceState,
   type ScreenshotMode,
@@ -24,6 +25,14 @@ export function applyScreenshotDemo(app: App, mode: ScreenshotMode) {
     }
     jobs.demoStep = mode === "batch-settings" ? "settings" : null;
     jobs.panelOpen = true;
+    return;
+  }
+
+  if (mode.startsWith("options-")) {
+    workspace.data = buildScreenshotWorkspaceState();
+    app.storedFiles.overview = buildScreenshotStorage(mode === "options-storage");
+    app.storedFiles.expanded = true;
+    app.showOptions = true;
     return;
   }
 

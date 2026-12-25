@@ -114,6 +114,7 @@
   repositoryUrl={updates.repositoryUrl}
   errorLogCount={notices.errorLogCount}
   errorLogPath={notices.errorLogPath}
+  storedFiles={app.storedFiles}
   onClose={app.closeOptions}
   onLocaleChange={preferences.changeLocale}
 />
@@ -159,6 +160,7 @@
   open={!!notices.confirm}
   message={notices.confirm?.message ?? ""}
   confirmLabel={notices.confirm?.confirmLabel}
+  irreversible={notices.confirm?.irreversible}
   onConfirm={() => notices.confirm?.onConfirm()}
   onCancel={notices.cancelConfirm}
 />

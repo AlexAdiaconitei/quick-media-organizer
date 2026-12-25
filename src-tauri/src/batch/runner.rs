@@ -30,6 +30,7 @@ use super::{
     BatchProgressSummary, BatchReplacement, BatchSettings, ConflictPolicy, JobKind, OutputMode,
     VideoBackend, VideoBackendCapability,
 };
+use crate::backups;
 use crate::cut::{
     self, move_to_free_name, names_beside, CutContext, CutError, CutRequest, Fingerprint,
     PreparedCut, Publication,
@@ -38,7 +39,7 @@ use crate::fs_util::{
     apply_timestamps, copy_file_preserve, read_timestamps, remove_file, rename_new,
     rename_once_free,
 };
-use crate::path_util::{is_path_inside_root, prefixed_name, APP_FOLDER_NAME};
+use crate::path_util::{is_path_inside_root, prefixed_name, REPLACING_PREFIX};
 use crate::video::{backup_file_name, EncodeRequest, FfmpegTools, CANCELLED};
 
 const PROGRESS_EVENT_INTERVAL: Duration = Duration::from_millis(250);
@@ -830,7 +831,7 @@ fn finalize_output<E: MediaEncoder + ?Sized, V: BatchEvents>(
     let backup_path = if plan.backup {
         let path = backup_path_for(&plan.input);
         if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent).map_err(|e| format!("Cannot create backup folder: {e}"))?;
+            backups::create(parent).map_err(|e| format!("Cannot create backup folder: {e}"))?;
         }
         copy_file_preserve(&plan.input, &path)
             .map_err(|e| format!("Could not back up the original: {e}"))?;
@@ -842,7 +843,7 @@ fn finalize_output<E: MediaEncoder + ?Sized, V: BatchEvents>(
     let target_backup_path = if let Some(target) = &plan.overwritten_target {
         let path = backup_path_for(target);
         if let Some(parent) = path.parent() {
-            if let Err(error) = fs::create_dir_all(parent) {
+            if let Err(error) = backups::create(parent) {
                 if let Some(backup) = &backup_path {
                     let _ = fs::remove_file(backup);
                 }
@@ -1109,8 +1110,8 @@ fn return_to(copy: &Path, original: &Path) {
 
 /// Set aside by a replacement that was under way.
 fn find_displaced(original: &Path, is_it: impl Fn(&Path) -> bool) -> Option<PathBuf> {
-    newest_file(original.parent()?, |name, path| {
-        let rest = name.strip_prefix(DISPLACED_PREFIX);
+    newest_file(&[original.parent()?.to_path_buf()], |name, path| {
+        let rest = name.strip_prefix(REPLACING_PREFIX);
         let rest = rest.and_then(|rest| rest.get(STAMP_LENGTH..)?.strip_prefix('-'));
         rest.is_some_and(|name| is_named_after(&stem_of(Path::new(name)), path, original))
             && is_it(path)
@@ -1118,7 +1119,7 @@ fn find_displaced(original: &Path, is_it: impl Fn(&Path) -> bool) -> Option<Path
 }
 
 fn find_backup(original: &Path, is_it: impl Fn(&Path) -> bool) -> Option<PathBuf> {
-    newest_file(backup_path_for(original).parent()?, |_, path| {
+    newest_file(&backups::all_beside(original.parent()?), |_, path| {
         is_backup_of(path, original) && is_it(path)
     })
 }
@@ -1149,13 +1150,15 @@ fn stem_of(path: &Path) -> String {
 }
 
 /// Of files whose names only differ in the date.
-fn newest_file(folder: &Path, is_it: impl Fn(&str, &Path) -> bool) -> Option<PathBuf> {
-    fs::read_dir(folder)
-        .ok()?
+fn newest_file(folders: &[PathBuf], is_it: impl Fn(&str, &Path) -> bool) -> Option<PathBuf> {
+    folders
+        .iter()
+        .filter_map(|folder| fs::read_dir(folder).ok())
+        .flatten()
         .filter_map(Result::ok)
         .filter(|entry| is_it(&entry.file_name().to_string_lossy(), &entry.path()))
         .map(|entry| entry.path())
-        .max()
+        .max_by_key(|path| path.file_name().map(ToOwned::to_owned))
 }
 
 /// Something may have taken the name while ffmpeg worked. Then the file gets a
@@ -1187,7 +1190,6 @@ fn savings_rejection(
     None
 }
 
-const DISPLACED_PREFIX: &str = ".qmo-replacing-";
 /// Of the date in the names of backups and displaced files.
 const STAMP_LENGTH: usize = "20260827_100000_000000000".len();
 const ORIGINAL_CHANGED: &str =
@@ -1198,18 +1200,14 @@ const ORIGINAL_CHANGED: &str =
 pub(super) fn displaced_path_for(source: &Path) -> PathBuf {
     let stamp = chrono::Local::now().format("%Y%m%d_%H%M%S_%f");
     source.with_file_name(prefixed_name(
-        &format!("{DISPLACED_PREFIX}{stamp}-"),
+        &format!("{REPLACING_PREFIX}{stamp}-"),
         source,
     ))
 }
 
 /// Where a conversion keeps the original that it replaces.
 pub fn backup_dir(source: &Path) -> PathBuf {
-    source
-        .parent()
-        .unwrap_or_else(|| Path::new("."))
-        .join(APP_FOLDER_NAME)
-        .join("batch-backups")
+    backups::folder_for(source, None)
 }
 
 pub fn backup_path_for(source: &Path) -> PathBuf {

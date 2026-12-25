@@ -297,6 +297,28 @@ pub enum UndoAction {
     },
 }
 
+impl UndoAction {
+    pub fn moves(&self) -> &[PathPair] {
+        let (Self::Rename { moves, .. }
+        | Self::Trash { moves, .. }
+        | Self::MoveToFolder { moves, .. }
+        | Self::LegacyFlattenToRoot { moves, .. }
+        | Self::TrimVideo { moves, .. }
+        | Self::ConvertMedia { moves, .. }) = self;
+        moves
+    }
+
+    pub fn moves_mut(&mut self) -> &mut [PathPair] {
+        let (Self::Rename { moves, .. }
+        | Self::Trash { moves, .. }
+        | Self::MoveToFolder { moves, .. }
+        | Self::LegacyFlattenToRoot { moves, .. }
+        | Self::TrimVideo { moves, .. }
+        | Self::ConvertMedia { moves, .. }) = self;
+        moves
+    }
+}
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, Default, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum UndoStatKind {

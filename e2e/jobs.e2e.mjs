@@ -227,6 +227,8 @@ for (const locale of /** @type {const} */ (["en", "es"])) {
     const app = await launch("data", { settings: { locale, first_run_completed: true } });
     const { page } = app;
     await app.openFolder(album);
+    // The batch takes the files that are open when it opens.
+    await expect(page.locator("#rename-input")).toBeVisible();
     await page.keyboard.press("Control+b");
     await page.getByRole("button", { name: locale === "en" ? "Next" : "Siguiente", exact: true }).click();
     await page.getByText(locale === "en" ? "Replace the original files" : "Reemplazar los archivos originales").click();

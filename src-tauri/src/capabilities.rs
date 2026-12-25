@@ -93,6 +93,13 @@ impl CapabilityStore {
         self.answer(true)
     }
 
+    /// Deletes what is on disk, unless it is being found out right now.
+    pub fn delete_file(&self) {
+        if let Ok(_idle) = self.remembered.try_lock() {
+            let _ = fs::remove_file(&self.file);
+        }
+    }
+
     fn answer(&self, ignore_remembered: bool) -> Result<FfmpegCapabilities, String> {
         let mut remembered = self
             .remembered
