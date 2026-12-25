@@ -4,6 +4,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone, Copy)]
 pub struct TimestampSnapshot {
@@ -119,6 +120,39 @@ pub fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
     #[cfg(test)]
     steps::taken(to);
     renamed
+}
+
+/// With the computer busy, a scan of milliseconds can take a good part of a
+/// second.
+const HELD_AT_MOST: Duration = Duration::from_secs(2);
+
+/// Tries again while `is_held` says that someone has the file, but not forever.
+/// On Windows, antivirus and backup tools hold files for a moment.
+pub fn while_held<T>(
+    is_held: impl Fn(&io::Error) -> bool,
+    mut act: impl FnMut() -> io::Result<T>,
+) -> io::Result<T> {
+    let give_up = Instant::now() + HELD_AT_MOST;
+    loop {
+        match act() {
+            Err(error) if is_held(&error) && Instant::now() < give_up => {
+                std::thread::sleep(Duration::from_millis(25));
+            }
+            result => return result,
+        }
+    }
+}
+
+/// Someone has the file open in a way that keeps it where it is.
+pub fn is_open_elsewhere(error: &io::Error) -> bool {
+    const ERROR_SHARING_VIOLATION: i32 = 32;
+    cfg!(windows) && error.raw_os_error() == Some(ERROR_SHARING_VIOLATION)
+}
+
+/// [`rename_new`] for jobs, whose work would be lost. The app itself reads the
+/// videos of an album when it opens, and ffprobe keeps them where they are.
+pub fn rename_once_free(from: &Path, to: &Path) -> io::Result<()> {
+    while_held(is_open_elsewhere, || rename_new(from, to))
 }
 
 #[cfg(windows)]

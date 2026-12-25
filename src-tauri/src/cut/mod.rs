@@ -24,6 +24,7 @@ pub use publish::PreparedCut;
 
 use crate::batch::video_backend::{next_attempt_index, resolve_video_encoding, VideoEncodeAttempt};
 use crate::batch::{VideoBackendCapability, VideoCodec, VideoSettings};
+use crate::fs_util::{is_open_elsewhere, while_held};
 use crate::video::{EncodeRequest, FfmpegTools, CANCELLED};
 use args::{
     apple_hevc_tag, copy_span, encode_span, is_mov_family, join, wants_faststart, Arguments, Span,
@@ -286,7 +287,7 @@ pub fn prepare(request: &CutRequest, context: &CutContext<'_>) -> Result<Prepare
     let original = Fingerprint::of(path)?;
     if matches!(request.destination, CutDestination::ReplaceOriginal { .. }) {
         // Better now than after minutes of work.
-        files::check_can_be_renamed(path).map_err(|error| {
+        while_held(is_open_elsewhere, || files::check_can_be_renamed(path)).map_err(|error| {
             if files::is_in_use(&error) {
                 CutError::InUse
             } else {

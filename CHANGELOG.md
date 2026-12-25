@@ -126,6 +126,8 @@ entries out of `Unreleased` and into a `## [x.y.z]` section.
   reopening it finishes the replacement or puts the original back. It no longer
   stays hidden, nor is the file converted a second time.
 - A job that cannot be saved no longer replaces originals, and the app says so.
+- Replacing a file, or undoing it, no longer fails because something was reading
+  that file for a moment, such as the app itself just after opening an album.
 - A damaged file of an interrupted job is kept as a copy, and one from a newer
   version of the app is left alone. The app says so in both cases.
 - A converted file never overwrites one that took its name while the job was

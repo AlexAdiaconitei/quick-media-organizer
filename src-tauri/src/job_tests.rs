@@ -689,3 +689,65 @@ fn cancelling_a_job_as_it_ends_keeps_its_undo() {
         assert!(!bench.app.app.state::<FileLocks>().is_in_use(&files[0]));
     }
 }
+
+/// The app itself reads the videos of an album that was just opened, and
+/// ffprobe does not let anyone rename them meanwhile.
+#[cfg(windows)]
+#[test]
+fn a_file_that_is_being_read_is_replaced_once_it_is_free() {
+    use std::os::windows::fs::OpenOptionsExt;
+    const FILE_SHARE_READ_AND_WRITE: u32 = 3;
+
+    let dir = tempfile::tempdir().unwrap();
+    let (album, files) = album(dir.path(), &["a.jpg", "b.mp4"]);
+    let bench = Bench::open(&dir.path().join("data"), &album);
+    let start = |file: &Path| match file.extension() {
+        Some(kind) if kind == "mp4" => bench.cut(file, replace_with_cut()),
+        _ => bench.convert(&[file], replace()),
+    };
+    for file in &files {
+        let job = start(file);
+        bench.wait_for_start();
+        let reader = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(FILE_SHARE_READ_AND_WRITE)
+            .open(file)
+            .unwrap();
+        bench.release();
+        std::thread::sleep(Duration::from_millis(400));
+        drop(reader);
+        let status = bench.wait_for_end(&job);
+        assert_eq!(status["items"][0]["state"], "done", "{status}");
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn undoing_waits_for_whoever_is_reading_the_result() {
+    use std::os::windows::fs::OpenOptionsExt;
+    const FILE_SHARE_READ_AND_WRITE: u32 = 3;
+
+    let dir = tempfile::tempdir().unwrap();
+    let (album, files) = album(dir.path(), &["a.mp4"]);
+    let original = fs::read(&files[0]).unwrap();
+    let bench = Bench::open(&dir.path().join("data"), &album);
+    let job = bench.cut(&files[0], replace_with_cut());
+    bench.wait_for_start();
+    bench.release();
+    bench.wait_for_end(&job);
+    bench.finalize(&job);
+
+    let reader = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(FILE_SHARE_READ_AND_WRITE)
+        .open(&files[0])
+        .unwrap();
+    std::thread::scope(|scope| {
+        scope.spawn(move || {
+            std::thread::sleep(Duration::from_millis(400));
+            drop(reader);
+        });
+        assert_eq!(bench.ok("undo_last", json!({}))["success"], true);
+    });
+    assert_eq!(fs::read(&files[0]).unwrap(), original);
+}

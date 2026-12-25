@@ -4,7 +4,7 @@ use super::container::Container;
 use super::files::{is_in_use, move_to_free_name, numbered_names, Fingerprint, Publication};
 use super::note::TrimNote;
 use super::{CutDestination, CutError, CutOutput, CutReport, CutRequest, CutWarning, KeepRange};
-use crate::fs_util::{apply_timestamps, read_timestamps, rename_new, TimestampSnapshot};
+use crate::fs_util::{apply_timestamps, read_timestamps, rename_once_free, TimestampSnapshot};
 use crate::path_util::{shorten_stem, APP_FOLDER_NAME, TRIM_TEMP_PREFIX};
 use crate::rename::sanitize_with_feedback;
 use crate::video::backup_file_name;
@@ -286,7 +286,7 @@ impl PreparedCut {
         let mut output = names.next().ok_or_else(no_name)?;
         let aside = self.set_original_aside(&output)?;
         let placed = loop {
-            match rename_new(&self.results[0], &output) {
+            match rename_once_free(&self.results[0], &output) {
                 Err(error) if error.kind() == ErrorKind::AlreadyExists => {
                     // Taken a moment ago. The note must always say the truth.
                     let Some(next) = names.next() else {
@@ -303,7 +303,7 @@ impl PreparedCut {
         if let Err(error) = placed {
             // Between both renames the backup is the only original. If it
             // cannot return, the note stays to tell where it is.
-            rename_new(&aside.backup, &self.source).map_err(|undo| {
+            rename_once_free(&aside.backup, &self.source).map_err(|undo| {
                 CutError::Failed(format!(
                     "Could not replace the video ({error}) nor put it back ({undo}). It is in {}.",
                     aside.backup.display()
@@ -330,7 +330,7 @@ impl PreparedCut {
             fs::create_dir_all(folder)?;
             let backup = folder.join(&name);
             let moved = self.write_note(&backup, output).and_then(|note| {
-                rename_new(&self.source, &backup).inspect_err(|_| {
+                rename_once_free(&self.source, &backup).inspect_err(|_| {
                     let _ = fs::remove_file(&note);
                 })?;
                 Ok(Aside { backup, note })
@@ -489,7 +489,7 @@ mod tests {
             assert_eq!(visible, 2, "the app folder and the temporary file");
             assert_eq!(note.original, format!("../../{name}"));
 
-            rename_new(&prepared.results[0], &output).unwrap();
+            crate::fs_util::rename_new(&prepared.results[0], &output).unwrap();
             assert_eq!(note.stage_on_disk(&backups), TrimStage::Replaced);
             assert_eq!(fs::read(aside.backup).unwrap(), b"original");
         }

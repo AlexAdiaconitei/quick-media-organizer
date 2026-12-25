@@ -36,6 +36,7 @@ use crate::cut::{
 };
 use crate::fs_util::{
     apply_timestamps, copy_file_preserve, read_timestamps, remove_file, rename_new,
+    rename_once_free,
 };
 use crate::path_util::{is_path_inside_root, prefixed_name, APP_FOLDER_NAME};
 use crate::video::{backup_file_name, EncodeRequest, FfmpegTools, CANCELLED};
@@ -876,7 +877,7 @@ fn finalize_output<E: MediaEncoder + ?Sized, V: BatchEvents>(
         }
         error
     };
-    if let Err(error) = rename_new(&plan.input, &displaced) {
+    if let Err(error) = rename_once_free(&plan.input, &displaced) {
         return Err(give_up(format!(
             "Could not move the original aside: {error}"
         )));
@@ -898,7 +899,7 @@ fn finalize_output<E: MediaEncoder + ?Sized, V: BatchEvents>(
 
     let displaced_target = if let Some(target) = &plan.overwritten_target {
         let displaced_target = displaced_path_for(target);
-        if let Err(error) = rename_new(target, &displaced_target) {
+        if let Err(error) = rename_once_free(target, &displaced_target) {
             let reason = format!("Could not move the existing output aside: {error}");
             let reason = put_back(&displaced, &plan.input, reason)?;
             return Err(give_up(reason));

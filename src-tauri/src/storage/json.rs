@@ -8,21 +8,16 @@
 //!   error. Taking it for a missing one would replace it with defaults.
 
 use super::{NEWER_VERSION, UNREADABLE};
+use crate::fs_util::{is_open_elsewhere, while_held};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use std::fs::{self, File};
 use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::time::{Duration, Instant};
 
 /// Shared by `settings.json`, `workspaces.json` and every `session.json`.
 pub const SCHEMA_VERSION: u32 = 1;
-
-const ERROR_SHARING_VIOLATION: i32 = 32;
-/// With the computer busy, a scan of milliseconds can take a good part of a
-/// second. Losing a save is worse than waiting for it.
-const HELD_AT_MOST: Duration = Duration::from_secs(2);
 
 #[derive(Debug)]
 pub enum Parsed<T> {
@@ -136,19 +131,10 @@ fn temporary_name(path: &Path) -> PathBuf {
 /// answers "access denied" if that is the destination, and "in use" if it is
 /// the file being renamed.
 fn replace(from: &Path, to: &Path) -> std::io::Result<()> {
-    let held = |error: &std::io::Error| {
-        error.kind() == ErrorKind::PermissionDenied
-            || (cfg!(windows) && error.raw_os_error() == Some(ERROR_SHARING_VIOLATION))
-    };
-    let give_up = Instant::now() + HELD_AT_MOST;
-    loop {
-        match fs::rename(from, to) {
-            Err(error) if held(&error) && Instant::now() < give_up => {
-                std::thread::sleep(Duration::from_millis(25));
-            }
-            result => return result,
-        }
-    }
+    while_held(
+        |error| error.kind() == ErrorKind::PermissionDenied || is_open_elsewhere(error),
+        || fs::rename(from, to),
+    )
 }
 
 /// Disks that fail, for tests: one write at a chosen path, on any system.
@@ -277,7 +263,7 @@ mod tests {
                 .unwrap();
             let scan = std::thread::spawn(move || {
                 // What it can take with the computer busy.
-                std::thread::sleep(Duration::from_millis(500));
+                std::thread::sleep(std::time::Duration::from_millis(500));
                 drop(scanner);
             });
             replace(&from, &to).unwrap();
