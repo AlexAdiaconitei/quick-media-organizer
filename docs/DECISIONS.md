@@ -77,7 +77,7 @@ Tarea: V1 · Commit: 1a18089 · Revisar: sí
 Motivo: antes se borraba o se pisaba sin avisar. Un recorte hecho con una versión anterior también se aparta,
 porque no se puede saber si cambió.
 Descartado: negarse a deshacer; borrar el resultado siempre.
-Para cambiarlo: `state.rs`, `files_in_the_way`.
+Para cambiarlo: `src-tauri/src/undo.rs`, `restore`.
 
 ## 12. El recorte avisa cuando empieza medio segundo o más antes de la marca
 Tarea: V1 · Commit: 1a18089 · Revisar: no
@@ -98,3 +98,68 @@ Motivo: la telemetría y el código de tiempo no se cortan de forma fiable, y lo
 del vídeo entero. Se avisa de las pistas; el original queda en la copia.
 Descartado: rechazar esos vídeos.
 Para cambiarlo: `src-tauri/src/cut/container.rs`, `select_tracks`.
+
+## 15. Al deshacer un renombrado, un borrado o un movimiento, si el sitio está ocupado no se toca nada
+Tarea: S1 · Commit: 8fa4ac5 · Revisar: sí
+Motivo: antes el archivo nuevo se perdía. El mensaje dice qué archivo estorba y la entrada se conserva. En recortes
+y conversiones se aparta (decisión 11), porque lo que hay ahí suele ser su propio resultado.
+Descartado: apartarlo siempre.
+Para cambiarlo: `state.rs`, `undo_last`, `InTheWay`.
+
+## 16. Una entrada de deshacer cuyos archivos ya no existen se quita de la lista con un aviso
+Tarea: S1 · Commit: 8fa4ac5 · Revisar: sí
+Motivo: vaciar `_deleted/` a mano bloqueaba todas las entradas anteriores. Solo se quita si el álbum responde y es
+el mismo disco; si falta una parte, se queda.
+Descartado: conservarla y no poder deshacer nada más.
+Para cambiarlo: `state.rs`, `undo_last`, `undoGone`.
+
+## 17. Una sola copia de la app por carpeta de datos
+Tarea: S1 · Commit: 8fa4ac5 · Revisar: sí
+Motivo: dos ventanas sobre los mismos datos se pisaban el historial. La segunda avisa y se cierra. No trae al
+frente la primera. En discos sin bloqueos, arranca sin esta protección.
+Descartado: permitir varias ventanas; el plugin de instancia única, que impediría aislar las pruebas.
+Para cambiarlo: `src-tauri/src/instance.rs`.
+
+## 18. Si una versión antigua reutiliza el álbum tras la migración, gana la sesión nueva
+Tarea: S1 · Commit: 8fa4ac5 · Revisar: sí
+Motivo: mezclar dos historiales puede deshacer lo que no toca. La sesión antigua se guarda en
+`workspaces/<id>/imported/` y se avisa, pero no se puede deshacer desde la app.
+Descartado: fusionarlas o quedarse con la más reciente.
+Para cambiarlo: `src-tauri/src/storage/sessions.rs`.
+
+## 19. Localizar o quitar un workspace pide confirmación si se puede perder un historial
+Tarea: S1 · Commit: 8fa4ac5 · Revisar: no
+Motivo: elegir una carpeta equivocada mezclaba archivos de dos álbumes.
+Descartado: aceptar siempre; negarse siempre.
+Para cambiarlo: `src-tauri/src/workspaces.rs`, `relocate` y `remove_workspace`.
+
+## 20. Si no se puede guardar, la ventana avisa y no se cierra; un segundo intento en un minuto sí la cierra
+Tarea: S1 · Commit: 8fa4ac5 · Revisar: no
+Motivo: con el disco lleno se perdería lo último, pero la app no puede quedarse sin poder cerrarse.
+Descartado: cerrar sin decir nada.
+Para cambiarlo: `src-tauri/src/shutdown.rs`.
+
+## 21. Dos tarjetas en la misma ruta son dos workspaces
+Tarea: S1 · Commit: 8fa4ac5 · Revisar: no
+Motivo: se distinguen por el número de serie del volumen. Un disco clonado sale como no disponible hasta localizarlo.
+Descartado: mirar solo la ruta.
+Para cambiarlo: `src-tauri/src/storage/folder.rs`.
+
+## 22. Un lote que empezó sin workspace, o en 0.2.0, conserva las copias pero no se deshace desde la app
+Tarea: S1 · Commit: 8fa4ac5 · Revisar: no
+Motivo: no hay historial donde apuntarlo. Se dice dónde están las copias.
+Descartado: apuntarlo en el workspace que esté abierto.
+Para cambiarlo: `state.rs`, `record_batch`.
+
+## 23. Un convertido con una versión anterior no se borra al deshacer
+Tarea: S1 · Commit: 8fa4ac5 · Revisar: no
+Motivo: esas entradas no guardan cómo era el archivo, así que no se sabe si se ha editado. Vuelve el original y el
+convertido se queda en el álbum.
+Descartado: borrarlo como antes.
+Para cambiarlo: `src-tauri/src/undo.rs`, `Written`.
+
+## 24. Un lote no reemplaza un original que cambió mientras se convertía
+Tarea: S1 · Commit: 8fa4ac5 · Revisar: no
+Motivo: se perdería la versión nueva. Ese archivo falla y se queda como está.
+Descartado: reemplazarlo igualmente.
+Para cambiarlo: `src-tauri/src/batch/runner.rs`, `finalize_output`.
