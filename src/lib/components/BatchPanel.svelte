@@ -1,17 +1,16 @@
 <script lang="ts">
-  import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-  import { onMount } from "svelte";
   import BatchProgress from "./BatchProgress.svelte";
   import BatchReplaceConfirmDialog from "./BatchReplaceConfirmDialog.svelte";
-  import BatchSelectGrid from "./BatchSelectGrid.svelte";
   import BatchSettingsForm from "./BatchSettingsForm.svelte";
   import ConfirmDialog from "./ConfirmDialog.svelte";
+  import JobQueue from "./JobQueue.svelte";
+  import MediaGrid from "./MediaGrid.svelte";
+  import MediaToolbar from "./MediaToolbar.svelte";
   import Switch from "./Switch.svelte";
   import {
-    activeJob,
     applyRescan,
+    backupFolders,
     builtInPresets,
-    cancelJob,
     dedupeItems,
     defaultBatchSettings,
     estimateBatch,
@@ -25,42 +24,36 @@
     scanFolder,
     shouldReseedQueue,
     selectedPaths,
-    shouldFinalizeRecoveredJob,
-    startJob,
   } from "../batch";
   import { invokeLogged } from "../errorReporter";
-  import { format, t, translate, type Locale } from "../i18n";
+  import { format, t, type Locale } from "../i18n";
   import { ffmpegInstallCommand } from "../shortcuts";
   import type {
-    BatchItemStatus,
     BatchEstimate,
-    BatchJobStatus,
     BatchPreset,
-    BatchProgressSummary,
     BatchSettings,
     FfmpegCapabilities,
-    FinalizedBatch,
-    FrontendState,
     MediaItem,
   } from "../types";
+  import type { Jobs } from "../state/jobs.svelte";
+  import { MediaBrowser } from "../state/mediaBrowser.svelte";
 
   let {
     locale,
+    jobs,
     open,
     hasQueue,
     queueFolder = null,
     initialItems = null,
     initialSettings = null,
     autoStart = false,
-    demoJob = null,
     demoStep = null,
     demoMode = false,
     onClose,
-    onRunningChange = () => {},
-    onSessionChanged,
     onError,
   }: {
     locale: Locale;
+    jobs: Jobs;
     open: boolean;
     hasQueue: boolean;
     /// The folder the open queue came from, so "Include subfolders" can
@@ -72,23 +65,21 @@
     initialSettings?: BatchSettings | null;
     /// Starts the job as soon as the panel opens ("Optimize now").
     autoStart?: boolean;
-    /// Screenshot mode: a canned job, so the progress view can be captured
-    /// without encoding anything.
-    demoJob?: BatchJobStatus | null;
     /// Which step to show in screenshot mode.
     demoStep?: Step | null;
     demoMode?: boolean;
     onClose: () => void;
-    onRunningChange?: (running: boolean) => void;
-    onSessionChanged: (state: FrontendState) => void;
     onError: (message: string) => void;
   } = $props();
 
   type Step = "select" | "settings" | "run";
 
   let step = $state<Step>("select");
-  let items = $state<MediaItem[]>([]);
-  let selected = $state<Set<string>>(new Set());
+  /// The files to choose from, and the ones that take part.
+  const browser = new MediaBrowser();
+  browser.tileSize = 130;
+  const items = $derived(browser.items);
+  const selected = $derived(browser.selected);
   let settings = $state<BatchSettings>(defaultBatchSettings());
   let capabilities = $state<FfmpegCapabilities>({
     available: true,
@@ -102,8 +93,12 @@
     video_backends: [],
   });
   let savedPresets = $state<BatchPreset[]>([]);
-  let job = $state<BatchJobStatus | null>(null);
-  let cancelling = $state(false);
+  /// The job in the "run" step.
+  let jobId = $state<string | null>(null);
+  const job = $derived(jobs.find(jobId));
+  /// There is more than the job on screen.
+  const showQueue = $derived(jobs.pending.some((other) => other.job_id !== jobId));
+  let cancelling = $state<Set<string>>(new Set());
   let busy = $state(false);
   let estimating = $state(false);
   let estimate = $state<BatchEstimate | null>(null);
@@ -124,7 +119,7 @@
 
   const presets = $derived([...builtInPresets(locale), ...savedPresets]);
   const activePreset = $derived(matchingPreset(presets, settings));
-  const selectedItems = $derived(items.filter((item) => selected.has(item.id)));
+  const selectedItems = $derived(browser.selectedItems);
   const selectedBytes = $derived(
     selectedItems.reduce((sum, item) => sum + item.size_bytes, 0),
   );
@@ -134,10 +129,8 @@
     selectedItems.some((item) => ["heic", "heif"].includes(item.extension)),
   );
   const replacesOriginals = $derived(settings.output.mode === "replace_original");
-  const jobRunning = $derived(!!job?.running);
-  const backupHint = $derived(
-    `${selectedItems[0]?.paths[0]?.replace(/[/\\][^/\\]*$/, "") ?? ""}/.quick-media-organizer/backups/`,
-  );
+  /// Where the originals would go: next to each file, so one per folder.
+  let backups = $state.raw<string[]>([]);
   const estimateFingerprint = $derived(
     JSON.stringify([selectedPaths(items, selected), settings]),
   );
@@ -148,62 +141,31 @@
     }
   });
 
-  /// Never throws when the IPC bridge is missing, so running the frontend in a
-  /// plain browser degrades instead of spamming unhandled rejections.
-  function safeListen<T>(
-    event: string,
-    handler: (payload: T) => void,
-  ): Promise<UnlistenFn | null> {
-    try {
-      return listen<T>(event, (message) => handler(message.payload)).catch(() => null);
-    } catch {
-      return Promise.resolve(null);
-    }
-  }
-
-  onMount(() => {
-    if (!isTauriAvailable()) return;
-
-    // Discover an active or just-finished job even when the panel starts
-    // closed, as happens after the webview reloads.
-    void ensureInitialized();
-
-    const unlisteners = [
-      safeListen<BatchItemStatus>("batch://item", applyItemUpdate),
-      safeListen<BatchProgressSummary>("batch://progress", applyProgress),
-      safeListen<BatchJobStatus>("batch://done", (job) => void applyDone(job)),
-    ];
-
-    return () => {
-      for (const pending of unlisteners) {
-        void pending.then((unlisten) => unlisten?.());
-      }
-    };
-  });
-
   let wasOpen = $state(false);
-
-  $effect(() => {
-    onRunningChange(jobRunning);
-  });
 
   $effect(() => {
     if (open === wasOpen) return;
     wasOpen = open;
     if (!open) return;
-    cancelling = false;
     void openPanel();
   });
+
+  /// Every file takes part until the user says otherwise.
+  function useAll(files: MediaItem[]) {
+    const unique = dedupeItems(files);
+    browser.show(unique, { selected: new Set(unique.map((item) => item.id)) });
+  }
+
+  function selectOnly(matches: (item: MediaItem) => boolean) {
+    browser.selected = new Set(items.filter(matches).map((item) => item.id));
+  }
 
   async function openPanel() {
     if (demoMode) {
       if (initialItems) {
-        items = dedupeItems(initialItems);
-        selected = new Set(items.map((item) => item.id));
+        useAll(initialItems);
       }
-      if (demoJob) {
-        job = demoJob;
-      }
+      jobId = jobs.list[0]?.job_id ?? null;
       if (demoStep === "settings") {
         estimate = {
           bytes_before: 1_224_802_304,
@@ -213,7 +175,7 @@
           failed_samples: 0,
         };
       }
-      step = demoStep ?? (demoJob ? "run" : "select");
+      step = demoStep ?? (jobId ? "run" : "select");
       return;
     }
 
@@ -227,16 +189,21 @@
 
     // Reopening used to drop the user back wherever they left off, which read
     // as "it skipped the settings". Start at the beginning unless a job is
-    // running or a single file was handed in.
+    // running, which is what they come to see, or a file was handed in.
     if (initialItems && initialItems.length > 0) {
-      items = dedupeItems(initialItems);
-      selected = new Set(items.map((item) => item.id));
+      useAll(initialItems);
       step = "settings";
-    } else if (!jobRunning) {
+    } else if (jobs.running) {
+      showPending();
+    } else {
       step = "select";
+      // Right after the start, those of the last run may not be here yet.
+      void jobs.known.then(() => {
+        if (open && step === "select" && jobs.running) showPending();
+      });
     }
 
-    if (autoStart && selected.size > 0 && !jobRunning) {
+    if (autoStart && selected.size > 0) {
       await start();
     }
   }
@@ -260,12 +227,6 @@
       const stored = await invokeLogged<BatchSettings | null>("get_last_batch_settings");
       if (stored) settings = sanitizeStoredSettings(stored);
 
-      const running = await activeJob();
-      if (running) {
-        job = running;
-        step = "run";
-        if (shouldFinalizeRecoveredJob(running)) await applyDone(running);
-      }
     } catch (error) {
       onError(String(error));
     } finally {
@@ -301,10 +262,15 @@
   /// a folder opened after the app started would never reach the panel.
   /// Folders and files the user added in the panel survive reopening, unless
   /// the editor has moved to a different folder since.
+  function showPending() {
+    const active = jobs.pending.find((other) => !other.waiting_for);
+    jobId = (active ?? jobs.pending[0]).job_id;
+    step = "run";
+  }
+
   async function syncQueueSource() {
     const reseed = shouldReseedQueue({
       hasQueue,
-      jobRunning,
       hasInitialItems: !!initialItems && initialItems.length > 0,
       itemCount: items.length,
       seededFolder: seededQueueFolder,
@@ -314,8 +280,7 @@
 
     busy = true;
     try {
-      items = await loadQueueItems();
-      selected = new Set(items.map((item) => item.id));
+      useAll(await loadQueueItems());
       // The queue is a folder scan too, so "Include subfolders" and "Change
       // folder" both have something to act on.
       scannedFolders = queueFolder ? [queueFolder] : [];
@@ -332,37 +297,6 @@
       initializationPromise = initialize();
     }
     return initializationPromise;
-  }
-
-  function applyItemUpdate(update: BatchItemStatus) {
-    if (!job) return;
-    const index = job.items.findIndex((item) => item.id === update.id);
-    if (index < 0) return;
-    job.items[index] = update;
-  }
-
-  function applyProgress(summary: BatchProgressSummary) {
-    if (!job || job.job_id !== summary.job_id) return;
-    job.done = summary.done;
-    job.failed = summary.failed;
-    job.skipped = summary.skipped;
-    job.bytes_before = summary.bytes_before;
-    job.bytes_after = summary.bytes_after;
-  }
-
-  async function applyDone(finishedJob: BatchJobStatus) {
-    job = finishedJob;
-    cancelling = false;
-    try {
-      // Registers the undo entry for replaced originals and rebuilds the queue.
-      const { state, notice } = await invokeLogged<FinalizedBatch>("finalize_batch_job", {
-        jobId: finishedJob.job_id,
-      });
-      onSessionChanged(state);
-      if (notice) onError(translate(locale, notice.key, notice.args));
-    } catch (error) {
-      onError(String(error));
-    }
   }
 
   async function addFiles() {
@@ -427,8 +361,7 @@
       }
       const rebuilt = applyRescan(items, scannedFolders, scanned, selected);
       scannedFolders = [folder];
-      items = rebuilt.items;
-      selected = rebuilt.selected;
+      browser.show(rebuilt.items, { selected: rebuilt.selected });
     } catch (error) {
       onError(String(error));
     } finally {
@@ -455,8 +388,7 @@
       }
 
       const rebuilt = applyRescan(items, scannedFolders, rescanned, selected);
-      items = rebuilt.items;
-      selected = rebuilt.selected;
+      browser.show(rebuilt.items, { selected: rebuilt.selected });
     } catch (error) {
       onError(String(error));
     } finally {
@@ -466,9 +398,9 @@
 
   function mergeItems(added: MediaItem[]) {
     const merged = dedupeItems([...items, ...added]);
-    const addedIds = new Set(added.map((item) => item.id));
-    items = merged;
-    selected = new Set([...selected, ...addedIds]);
+    browser.show(merged, {
+      selected: new Set([...selected, ...added.map((item) => item.id)]),
+    });
   }
 
   async function pickOutputFolder() {
@@ -511,6 +443,15 @@
     }
   }
 
+  async function requestReplaceMode() {
+    try {
+      backups = await backupFolders("convert", selectedPaths(items, selected));
+      showReplaceConfirm = true;
+    } catch (error) {
+      onError(String(error));
+    }
+  }
+
   function confirmReplaceMode() {
     settings.output = { mode: "replace_original", backup: true, confirmed: true };
     showReplaceConfirm = false;
@@ -542,10 +483,11 @@
 
     busy = true;
     try {
-      job = await startJob(paths, $state.snapshot(settings));
+      jobId = (await jobs.start(paths, $state.snapshot(settings))).job_id;
       step = "run";
     } catch (error) {
-      onError(String(error));
+      // Some are message keys.
+      onError(t(locale, String(error)));
     } finally {
       busy = false;
     }
@@ -569,19 +511,26 @@
     }
   }
 
-  async function cancel() {
-    if (!job) return;
-    cancelling = true;
+  async function cancel(id: string) {
+    cancelling = new Set([...cancelling, id]);
     try {
-      await cancelJob(job.job_id);
+      await jobs.cancel(id);
     } catch (error) {
-      cancelling = false;
-      onError(String(error));
+      cancelling = new Set([...cancelling].filter((other) => other !== id));
+      onError(t(locale, String(error)));
+    }
+  }
+
+  async function retry(id: string) {
+    try {
+      await jobs.retry(id);
+    } catch (error) {
+      onError(t(locale, String(error)));
     }
   }
 
   function requestClose() {
-    if (jobRunning) {
+    if (jobs.running) {
       showBackgroundCloseConfirm = true;
       return;
     }
@@ -702,7 +651,61 @@
               onchange={(next) => void applyRecursiveScan(next)}
             />
           </div>
-          <BatchSelectGrid {locale} {items} bind:selected {busy} {demoMode} />
+          {#if items.length === 0}
+            <p class="batch-empty">{t(locale, "batch.select.empty")}</p>
+          {:else}
+            <div class="batch-select">
+              <MediaToolbar {locale} {browser} />
+              <div class="batch-select-toolbar">
+                <button
+                  type="button"
+                  class="ghost-btn"
+                  disabled={busy}
+                  onclick={() => browser.selectShown()}
+                >
+                  {t(locale, "batch.select.all")}
+                </button>
+                <button
+                  type="button"
+                  class="ghost-btn"
+                  disabled={busy}
+                  onclick={() => browser.clearSelection()}
+                >
+                  {t(locale, "batch.select.none")}
+                </button>
+                <button
+                  type="button"
+                  class="ghost-btn"
+                  disabled={busy}
+                  onclick={() => selectOnly((item) => item.is_video)}
+                >
+                  {t(locale, "batch.select.onlyVideos")}
+                </button>
+                <button
+                  type="button"
+                  class="ghost-btn"
+                  disabled={busy}
+                  onclick={() => selectOnly((item) => !item.is_video)}
+                >
+                  {t(locale, "batch.select.onlyImages")}
+                </button>
+                <span class="batch-select-count">
+                  {format(locale, "batch.select.selected", {
+                    count: selectedItems.length,
+                    size: formatSize(selectedBytes),
+                  })}
+                  {#if browser.selectedOutOfSight > 0}
+                    {format(locale, "grid.outOfSight", { count: browser.selectedOutOfSight })}
+                  {/if}
+                </span>
+              </div>
+              {#if browser.shown.length === 0}
+                <p class="batch-empty">{t(locale, "grid.noMatches")}</p>
+              {:else}
+                <MediaGrid {locale} {browser} toggling disabled={busy} {demoMode} />
+              {/if}
+            </div>
+          {/if}
         {:else if step === "settings"}
           <BatchSettingsForm
             {locale}
@@ -716,7 +719,7 @@
             onDeletePreset={(id) => void deletePreset(id)}
             onApplyPreset={applyPreset}
             onPickOutputFolder={() => void pickOutputFolder()}
-            onRequestReplaceMode={() => (showReplaceConfirm = true)}
+            onRequestReplaceMode={() => void requestReplaceMode()}
           />
           {#if hasVideos || !capabilities.available}
             <div class="encoder-detection">
@@ -756,11 +759,23 @@
             </div>
           {/if}
         {:else if job}
+          {#if showQueue}
+            <JobQueue
+              {locale}
+              jobs={jobs.pending}
+              current={jobId}
+              {cancelling}
+              onSelect={(id) => (jobId = id)}
+              onCancel={(id) => void cancel(id)}
+              onRetry={(id) => void retry(id)}
+            />
+          {/if}
           <BatchProgress
             {locale}
             {job}
-            {cancelling}
-            onCancel={() => void cancel()}
+            cancelling={cancelling.has(job.job_id)}
+            onCancel={showQueue ? undefined : () => void cancel(job.job_id)}
+            onRetry={showQueue ? undefined : () => void retry(job.job_id)}
             {onError}
           />
         {/if}
@@ -807,16 +822,9 @@
               count: selectedItems.length,
             })}
           </button>
-        {:else if !jobRunning}
-          <button
-            type="button"
-            class="ghost-btn"
-            onclick={() => {
-              job = null;
-              step = "select";
-            }}
-          >
-            {t(locale, "batch.back")}
+        {:else}
+          <button type="button" class="ghost-btn" onclick={() => (step = "select")}>
+            {t(locale, job?.running ? "batch.run.addAnother" : "batch.back")}
           </button>
         {/if}
 
@@ -842,7 +850,7 @@
   open={showReplaceConfirm}
   fileCount={selectedItems.length}
   totalBytes={selectedBytes}
-  backupPath={backupHint}
+  backupFolders={backups}
   onConfirm={confirmReplaceMode}
   onCancel={cancelReplaceMode}
 />

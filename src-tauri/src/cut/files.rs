@@ -4,6 +4,8 @@ use crate::fs_util::rename_new;
 use crate::path_util::shorten_stem;
 use filetime::FileTime;
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
+use std::ffi::OsString;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -31,6 +33,37 @@ impl Fingerprint {
 
     pub fn matches(&self, path: &Path) -> bool {
         Self::of(path).is_ok_and(|current| current == *self)
+    }
+}
+
+/// A finished file that is about to get its name. Written down first, it tells
+/// after a crash whether it did.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Publication {
+    pub temporary: PathBuf,
+    /// If it was taken, the file gets one of [`names_beside`].
+    pub wanted: PathBuf,
+    pub file: Fingerprint,
+}
+
+impl Publication {
+    /// Where the file is, if it has its name.
+    pub fn find(&self) -> Option<PathBuf> {
+        // Elsewhere a rename can be a link and a removal, and stop in between.
+        if cfg!(windows) && self.temporary.exists() {
+            return None;
+        }
+        if self.file.matches(&self.wanted) {
+            return Some(self.wanted.clone());
+        }
+        let present: HashSet<OsString> = fs::read_dir(self.wanted.parent()?)
+            .ok()?
+            .filter_map(Result::ok)
+            .map(|entry| entry.file_name())
+            .collect();
+        names_beside(&self.wanted)
+            .filter(|path| path.file_name().is_some_and(|name| present.contains(name)))
+            .find(|path| self.file.matches(path))
     }
 }
 

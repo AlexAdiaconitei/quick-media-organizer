@@ -87,18 +87,73 @@
   word-break: break-all;
 }
 
-.video-preview-hint {
-  position: absolute;
-  left: 0.75rem;
-  right: 0.75rem;
-  bottom: 0.75rem;
-  margin: 0;
-  padding: 0.45rem 0.65rem;
+.video-preview-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.6rem;
+}
+
+.video-preview-fallback progress {
+  width: min(100%, 320px);
+  height: 6px;
+  border: 0;
   border-radius: 999px;
-  background: rgba(0, 0, 0, 0.72);
-  color: var(--muted);
+  overflow: hidden;
+  background: var(--surface-hover);
+}
+
+.video-preview-fallback progress::-webkit-progress-bar {
+  background: var(--surface-hover);
+}
+
+.video-preview-fallback progress::-webkit-progress-value {
+  background: var(--accent);
+}
+
+/* On top, where the controls of the video are not. */
+.video-preview-hint,
+.video-preview-waiting {
+  position: absolute;
+  margin: 0;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.78);
   font-size: 0.82rem;
   text-align: center;
+}
+
+.video-preview-hint {
+  top: 0.75rem;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  width: max-content;
+  max-width: calc(100% - 1.5rem);
+  padding: 0.35rem 0.8rem;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.video-preview-hint button {
+  padding: 0.15rem 0.6rem;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text);
+  font-size: inherit;
+  pointer-events: auto;
+}
+
+.video-preview-hint button:hover {
+  background: var(--surface-hover);
+}
+
+.video-preview-waiting {
+  padding: 0.6rem 1.1rem;
+  color: var(--text);
   pointer-events: none;
 }
 

@@ -4,6 +4,7 @@
 use super::overview::{self, Overview};
 use super::{folder_in, stamp};
 use crate::cut::{CutReport, PreparedCut, TrimNote};
+use crate::preview::VideoPreviews;
 use crate::state::AppState;
 use filetime::FileTime;
 use serde_json::json;
@@ -23,6 +24,7 @@ impl Fixture {
         let album = dir.path().join("album");
         fs::create_dir_all(&album).unwrap();
         for video in videos {
+            fs::create_dir_all(album.join(video).parent().unwrap()).unwrap();
             fs::write(album.join(video), format!("original {video}")).unwrap();
         }
         Self { dir, album }
@@ -480,6 +482,309 @@ fn old_backup_folders_are_joined_without_losing_any_undo() {
     assert_eq!(files.len(), 2);
 }
 
+// --- Attempts to lose a backup or an undo ------------------------------------
+
+fn record_at(state: &mut AppState, f: &Fixture, video: &str, backups: &Path) -> PathBuf {
+    let report = f.replace_as(video, "mp4", backups);
+    let source = f.album.join(video).to_string_lossy().to_string();
+    state.record_trim(&report, vec![source], 0).unwrap();
+    report.backup.unwrap()
+}
+
+/// The same album is open in two computers.
+#[test]
+fn undoing_finds_the_backups_that_another_computer_moved() {
+    let f = Fixture::new(&["a.mp4"]);
+    let mut state = f.open();
+    record_at(
+        &mut state,
+        &f,
+        "a.mp4",
+        &f.app_folder().join("trim-backups"),
+    );
+    let mut other = AppState::new(f.dir.path().join("other-data"));
+    other.open_folder(f.album.clone()).unwrap();
+    let result = state.undo_last().unwrap();
+    assert!(
+        result.success,
+        "{} left={}",
+        result.message_key,
+        state.undo_stack.len()
+    );
+}
+
+/// A backup of a job whose checkpoint got damaged is offered for deletion.
+#[test]
+fn backups_of_a_job_with_a_damaged_checkpoint_are_kept() {
+    let f = Fixture::new(&["a.mp4"]);
+    let mut state = f.open();
+    let backup = f.write(
+        ".quick-media-organizer/backups/a_20260829_101500_123456789.mp4",
+        "only copy",
+    );
+    let checkpoint = f.leave_job("jobs", &f.album.join("a.mp4"));
+    let text = fs::read_to_string(&checkpoint).unwrap();
+    fs::remove_file(&checkpoint).unwrap();
+    fs::write(
+        checkpoint.with_file_name("1.json.corrupt"),
+        &text[..text.len() - 2],
+    )
+    .unwrap();
+    let freed = overview::delete_orphans(&mut state, std::slice::from_ref(&backup)).unwrap();
+    assert_eq!(freed.count, 0, "deleted the only copy");
+}
+
+/// The job was started when the album had another drive letter.
+#[test]
+fn a_job_protects_its_album_under_another_drive_letter() {
+    let f = Fixture::new(&["a.mp4"]);
+    let mut state = f.open();
+    let id = state.workspace_id.clone().unwrap();
+    let old = f.write(
+        ".quick-media-organizer/batch-backups/a_20260829_101500_123456789.mp4",
+        "only copy",
+    );
+    let folder = f.data().join("jobs");
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(
+        folder.join("1.json"),
+        json!({
+            "job": { "workspace_id": id, "workspace_root": "Q:\\album", "running": true },
+            "plans": [{ "input": "Q:\\album\\a.mp4" }]
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let freed = overview::delete_orphans(&mut state, std::slice::from_ref(&old)).unwrap();
+    assert_eq!(freed.count, 0, "deleted the backup of a live job");
+    drop(state);
+    f.open();
+    assert!(old.is_file(), "moved under a live job");
+}
+
+/// Two videos replaced in the same second, by names without nanoseconds.
+#[test]
+fn backups_of_the_same_second_are_all_kept() {
+    let f = Fixture::new(&["a.mp4"]);
+    let mut state = f.open();
+    let cited = f.write(
+        ".quick-media-organizer/trim-backups/a_20260829_101500.mp4",
+        "a",
+    );
+    let other = f.write(
+        ".quick-media-organizer/batch-backups/b_20260829_101500.mp4",
+        "b",
+    );
+    let twin = f.write(
+        ".quick-media-organizer/batch-backups/a_20260829_101500.mp4",
+        "a of the batch",
+    );
+    let folder = f.data().join("workspaces/x");
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(
+        folder.join("session.json"),
+        json!({"undo": cited}).to_string(),
+    )
+    .unwrap();
+    let freed = overview::delete_orphans(&mut state, &[cited.clone(), other, twin]).unwrap();
+    assert_eq!(freed.count, 0);
+}
+
+/// The twin of a deleted backup takes its place in the history.
+#[test]
+fn two_backups_with_the_same_name_are_not_mixed() {
+    let f = Fixture::new(&["a.mp4"]);
+    let mut state = f.open();
+    let backup = record_at(
+        &mut state,
+        &f,
+        "a.mp4",
+        &f.app_folder().join("batch-backups"),
+    );
+    let twin = folder_in(&f.album).join(backup.file_name().unwrap());
+    fs::create_dir_all(twin.parent().unwrap()).unwrap();
+    fs::write(&twin, "another trim").unwrap();
+    // Both exist: nothing is overwritten and each keeps its content.
+    drop(state);
+    let mut state = f.open();
+    assert_eq!(fs::read_to_string(&twin).unwrap(), "another trim");
+    assert!(state.undo_last().unwrap().success);
+    assert_eq!(f.files()["a.mp4"], "original a.mp4");
+}
+
+/// A damaged checkpoint anywhere stops the history from following its files.
+#[test]
+fn a_damaged_checkpoint_does_not_hide_moved_backups() {
+    let f = Fixture::new(&["a.mp4"]);
+    let mut state = f.open();
+    record_at(
+        &mut state,
+        &f,
+        "a.mp4",
+        &f.app_folder().join("trim-backups"),
+    );
+    let id = state.workspace_id.clone().unwrap();
+    let session = f
+        .data()
+        .join("workspaces")
+        .join(id.as_str())
+        .join("session.json");
+    drop(state);
+    let before = fs::read(&session).unwrap();
+    drop(f.open());
+    // Died before saving where they are now.
+    fs::write(&session, before).unwrap();
+    let checkpoint = f.leave_job("jobs", &f.album);
+    fs::write(checkpoint, "{").unwrap();
+    let mut state = f.open();
+    let result = state.undo_last().unwrap();
+    assert!(
+        result.success,
+        "{} left={}",
+        result.message_key,
+        state.undo_stack.len()
+    );
+}
+
+/// Another album moves the backups that this history names.
+#[test]
+fn an_album_follows_the_backups_that_an_inner_one_moved() {
+    let f = Fixture::new(&["inner/a.mp4"]);
+    let mut state = f.open();
+    state.scan_recursive = true;
+    record_at(
+        &mut state,
+        &f,
+        "inner/a.mp4",
+        &f.album.join("inner/.quick-media-organizer/batch-backups"),
+    );
+    state.scan_recursive = false;
+    state.save();
+    state.open_folder(f.album.join("inner")).unwrap();
+    state.open_folder(f.album.clone()).unwrap();
+    assert_eq!(state.undo_stack.len(), 1);
+    let result = state.undo_last().unwrap();
+    assert!(
+        result.success,
+        "{} left={}",
+        result.message_key,
+        state.undo_stack.len()
+    );
+}
+
+/// The history of 0.2.0 expired, but its untouched copy still names the backup.
+#[test]
+fn backups_of_an_imported_history_can_become_orphans() {
+    let f = Fixture::new(&["a.mp4"]);
+    let mut state = f.open();
+    let backup = record_at(&mut state, &f, "a.mp4", &folder_in(&f.album));
+    let id = state.workspace_id.clone().unwrap();
+    state.close_workspace().unwrap();
+    let session = fs::read(
+        f.data()
+            .join("workspaces")
+            .join(id.as_str())
+            .join("session.json"),
+    )
+    .unwrap();
+    state.remove_workspace(&id, true).unwrap();
+    drop(state);
+    fs::write(f.app_folder().join("session.json"), session).unwrap();
+    let mut state = f.open();
+    assert_eq!(state.undo_stack.len(), 1);
+    state.undo_stack.clear();
+    state.save();
+    let freed = overview::delete_orphans(&mut state, &[backup]).unwrap();
+    assert_eq!(freed.count, 1, "never an orphan");
+}
+
+/// What is on screen, or being made for it, and nothing else.
+#[test]
+fn clearing_the_cache_leaves_what_is_in_use() {
+    use crate::capabilities::{CapabilitySource, CapabilityStore, Detection, FfmpegIdentity};
+    use std::sync::mpsc::{channel, Receiver, Sender};
+
+    struct Slow(Mutex<(Sender<()>, Receiver<()>)>);
+    impl CapabilitySource for Slow {
+        fn identify(&self) -> Result<FfmpegIdentity, String> {
+            let (started, release) = &*self.0.lock().unwrap();
+            started.send(()).unwrap();
+            release.recv().unwrap();
+            Err("no ffmpeg".into())
+        }
+        fn detect(&self) -> Result<Detection, String> {
+            unreachable!()
+        }
+    }
+
+    let f = Fixture::new(&["a.mp4", "b.mp4"]);
+    let cache = f.dir.path().join("cache");
+    let previews = VideoPreviews::new(&cache, 5, Vec::new, |_, _| {});
+    let add = |name: String| {
+        let path = cache.join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, "12345").unwrap();
+        path
+    };
+    let (light, strip) = {
+        let key = crate::preview::key_for(&f.album.join("a.mp4")).unwrap();
+        (
+            add(format!("previews/{key}.light/3.mp4")),
+            add(format!("filmstrips/{key}/3.jpg")),
+        )
+    };
+    let other = add("previews/0123456789abcdef.light/3.mp4".into());
+    let answers = add("capabilities.json".into());
+    let (started, has_started) = channel();
+    let (release, released) = channel();
+    let slow = Slow(Mutex::new((started, released)));
+    let capabilities = CapabilityStore::new(answers.clone(), Box::new(slow));
+
+    let _ = previews.open("a".into(), &f.album.join("a.mp4"), true);
+    std::thread::scope(|scope| {
+        scope.spawn(|| capabilities.get());
+        has_started.recv().unwrap();
+        assert_eq!(overview::clear_cache(&cache, &previews, &capabilities), 5);
+        assert!(light.is_file() && strip.is_file() && answers.is_file());
+        assert!(!other.exists());
+        release.send(()).unwrap();
+    });
+
+    previews.close_all();
+    assert_eq!(overview::clear_cache(&cache, &previews, &capabilities), 15);
+}
+
+/// Cuts and clips that were not exported are work of the user.
+#[test]
+fn cuts_that_were_not_exported_are_counted_apart_and_kept() {
+    let f = Fixture::new(&["a.mp4"]);
+    let state = f.open();
+    let id = state.workspace_id.clone().unwrap();
+    let files = [
+        f.data()
+            .join("workspaces")
+            .join(id.as_str())
+            .join("edits/1.json"),
+        f.data().join("edits/2.json"),
+    ];
+    for file in &files {
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, "{ \"cuts\": 1 }").unwrap();
+    }
+    let (overview, mut state) = see(state, &f);
+    assert_eq!((overview.edits.count, overview.edits.bytes), (2, 26));
+    assert!(overview.albums.is_empty());
+    let total: u64 = walkdir::WalkDir::new(f.data())
+        .into_iter()
+        .map(|entry| entry.unwrap().metadata().unwrap())
+        .filter(|metadata| metadata.is_file())
+        .map(|metadata| metadata.len())
+        .sum();
+    assert_eq!(overview.data.bytes + overview.edits.bytes, total);
+    overview::delete_orphans(&mut state, &files).unwrap();
+    assert!(files.iter().all(|file| file.is_file()));
+}
+
 // --- The rest of what is stored ----------------------------------------------
 
 #[test]
@@ -498,9 +803,15 @@ fn clearing_the_cache_only_deletes_what_the_app_put_there() {
     let (overview, _) = see(fixture.open(), &fixture);
     assert_eq!(overview.cache.bytes, 10);
     assert!(overview.data.bytes > 0);
-    assert_eq!(overview::clear_cache(&cache), 10);
+    let previews = VideoPreviews::new(&cache, 5, Vec::new, |_, _| {});
+    let source = crate::capabilities::InstalledFfmpeg;
+    let file = cache.join("capabilities.json");
+    let capabilities = crate::capabilities::CapabilityStore::new(file, Box::new(source));
+    assert_eq!(overview::clear_cache(&cache, &previews, &capabilities), 10);
     assert!(cache.join("EBWebView/state").is_file());
-    assert_eq!(fs::read_dir(&cache).unwrap().count(), 1);
+    let left = walkdir::WalkDir::new(&cache).into_iter();
+    let left = left.filter(|entry| entry.as_ref().unwrap().file_type().is_file());
+    assert_eq!(left.count(), 1);
 }
 
 #[test]

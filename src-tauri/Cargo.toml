@@ -43,8 +43,14 @@ image = { version = "0.25", default-features = false, features = [
 # Volume and folder numbers, to tell two folders under one path apart.
 [target.'cfg(windows)'.dependencies]
 winapi-util = "0.1"
-# A move that refuses to replace a file, and the free space of a disk.
-windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem"] }
+# A move that refuses to replace a file, the free space of a disk, and an
+# ffmpeg that ends with the app.
+windows-sys = { version = "0.61", features = [
+  "Win32_Security",
+  "Win32_Storage_FileSystem",
+  "Win32_System_JobObjects",
+  "Win32_System_Threading",
+] }
 
 # Updating is desktop-only; mobile stores handle their own updates.
 [target.'cfg(any(target_os = "macos", windows, target_os = "linux"))'.dependencies]

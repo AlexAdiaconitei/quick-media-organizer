@@ -18,9 +18,6 @@ const DATA_DIR_VAR: &str = "QMO_DATA_DIR";
 #[cfg(windows)]
 const WEBVIEW_DIR_VAR: &str = "WEBVIEW2_USER_DATA_FOLDER";
 
-/// The cache folder, for commands. Anything in it can be deleted.
-pub struct CacheDir(pub PathBuf);
-
 /// Previews lived in the data folder until 0.2.0, which on Windows can be
 /// synchronised between computers. They are rebuilt when needed.
 pub fn delete_old_previews(data_dir: &Path) {
@@ -46,6 +43,9 @@ pub fn data_dir_for(identifier: &str) -> Result<PathBuf, String> {
         .map(|dir| dir.join(identifier))
         .ok_or_else(|| "Could not resolve app data folder".into())
 }
+
+/// What [`cache_dir`] answered when the app started.
+pub struct CacheDir(pub PathBuf);
 
 pub fn cache_dir<R: Runtime>(app: &impl Manager<R>) -> Result<PathBuf, String> {
     if let Some(root) = isolated_root()? {

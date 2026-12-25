@@ -172,6 +172,7 @@
   gap: 0.4rem;
 }
 
+.trim-editor,
 .trim-actions .primary-btn,
 .trim-actions .ghost-btn {
   font-size: 0.76rem;

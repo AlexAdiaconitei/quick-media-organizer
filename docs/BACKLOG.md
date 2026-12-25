@@ -311,6 +311,8 @@ Aceptación:
 - [x] Abrir y organizar sin borrar ni reemplazar no crea nada dentro del álbum.
 
 #### S2. Splash, Inicio y primera ejecución (L)
+**Estado: integrada en `669f140`.** 369 pruebas de Rust, 276 de frontend, 12 de la línea de tiempo y 43 e2e, tres de ellas con sustitutos de PowerShell (ver V6). La app abre siempre en Inicio y el arranque no enseña las reglas si hay carpetas (la e2e mira cada frame). Queda cerca de 1 s de fondo oscuro liso mientras carga WebView2: el logo no puede salir antes. Soltar carpetas está probado con el evento de Tauri, no arrastrando desde el explorador. La captura de bienvenida de la web y `docs/screenshots` es la antigua: queda para U2. Sin verificar: macOS y Linux.
+
 Depende de: F2, S1. Resuelve: H1, H2, H3.
 
 - Splash en `app.html` con HTML y CSS en línea: logo y spinner desde la primera imagen, con
@@ -329,10 +331,10 @@ Depende de: F2, S1. Resuelve: H1, H2, H3.
 - Teclado completo: flechas, `Enter`, `Supr` para quitar con confirmación.
 
 Aceptación:
-- [ ] Una e2e graba el arranque con workspaces y comprueba que las reglas no aparecen en
+- [x] Una e2e graba el arranque con workspaces y comprueba que las reglas no aparecen en
       ningún momento.
-- [ ] Diez arranques seguidos terminan en Inicio.
-- [ ] Desconectar la carpeta muestra "no disponible" y ofrece localizarla.
+- [x] Diez arranques seguidos terminan en Inicio.
+- [x] Desconectar la carpeta muestra "no disponible" y ofrece localizarla.
 
 #### S3. Copias y espacio en disco (M)
 Depende de: S1, V1. Resuelve: H8.
@@ -386,6 +388,8 @@ Aceptación:
       copiar el resultado en ese disco. Se anotan ambos tiempos.
 
 #### V2. Cola de trabajos única (L)
+**Estado: integrada en `4b0583d`.** 420 pruebas de Rust, 290 de frontend, 12 de la línea de tiempo y 48 e2e, tres de ellas con sustitutos de PowerShell (ver V6). Los trabajos van a una cola, solo bloquean sus archivos y continúan tras cerrar la app. Se conserva la posición aunque una conversión cambie el nombre, y el álbum solo se vuelve a leer si se escribió algo en él. Guardar el estado cuesta unos 23 ms con 500 archivos y 190 ms con 5.000 (compilación de depuración). La segunda revisión no fue independiente: ver la decisión 36. Sin verificar: un disco extraíble o de red real, un corte de luz, macOS y Linux.
+
 Depende de: V1. Resuelve: H19, D6.
 
 - El runner del lote se generaliza a trabajos `Convert` y `Cut`, con cola. Se conservan
@@ -398,9 +402,9 @@ Depende de: V1. Resuelve: H19, D6.
 - Al terminar, los archivos nuevos entran en la cola del workspace sin perder la posición.
 
 Aceptación:
-- [ ] Test: renombrar otro archivo funciona durante un trabajo; el que está en uso se rechaza.
-- [ ] Test: dos trabajos se ejecutan en orden y cancelar uno no afecta al otro.
-- [ ] Los tests del lote siguen pasando.
+- [x] Test: renombrar otro archivo funciona durante un trabajo; el que está en uso se rechaza.
+- [x] Test: dos trabajos se ejecutan en orden y cancelar uno no afecta al otro.
+- [x] Los tests del lote siguen pasando.
 
 #### V3. Línea de tiempo (L)
 **Estado: integrada en `7c4c4c0`.** Lógica en `src/lib/editor/`, componente en `src/lib/components/timeline/`,
@@ -428,6 +432,8 @@ Aceptación:
 - [x] Arrastrar en un vídeo de 2 h con 50 segmentos no baja de 50 fps.
 
 #### V4. Editor: quitar partes (L)
+**Estado: integrada en `8db63b6`.** 430 pruebas de Rust, 315 de frontend, 12 de la línea de tiempo y 58 e2e, tres de ellas con sustitutos de PowerShell (ver V6). Con un vídeo sintético de 2 h, quitar tres partes (automatizado) tarda 0,16 s y exportar 863 MB, 5,0 s (4,4–6,5 s). «Ver resultado» enseña lo quitado 59 ms como mucho. La entrada desde la cuadrícula la pone O2. Se corrigió en la revisión que el diálogo indicaba una carpeta equivocada para la copia del original, también en el lote. Si el disco no deja mover el original a la carpeta del álbum, la copia se queda junto al vídeo y el diálogo no puede saberlo antes. Sin verificar: HEVC sin extensión y fps variable dentro del editor, los diálogos nativos de elegir archivo, vídeos de cámara reales y macOS.
+
 Depende de: S1, V1, V2, V3. Resuelve: D3, D4.
 
 - Vista de editor a pantalla completa, desde el workspace (`E`), la cuadrícula o Inicio con
@@ -447,12 +453,14 @@ Depende de: S1, V1, V2, V3. Resuelve: D3, D4.
   en el editor".
 
 Aceptación:
-- [ ] E2E con el vídeo largo: quitar tres partes, exportar y comprobar duración, sincronía y
+- [x] E2E con el vídeo largo: quitar tres partes, exportar y comprobar duración, sincronía y
       hash intacto del original.
-- [ ] Cerrar la app a mitad de edición y recuperarla.
-- [ ] "Ver resultado" no enseña ningún fragmento quitado más de 150 ms.
+- [x] Cerrar la app a mitad de edición y recuperarla.
+- [x] "Ver resultado" no enseña ningún fragmento quitado más de 150 ms.
 
 #### V5. Editor: varios clips (M)
+**Estado: integrada en `569eece`.** 444 pruebas de Rust, 406 de frontend, 12 de la línea de tiempo y 66 e2e, tres de ellas con sustitutos de PowerShell (ver V6); otras 2 solo hacen capturas y se omiten. `CutRequest` gana `any_order` para clips reordenados o solapados; sin ella, la regla de 4.3 no cambia. Límites: tras reiniciar la app no se ofrece reintentar los clips fallidos, y hay que exportarlos otra vez; al unir en rápido, cada tramo puede traer hasta unos 0,2 s de más, así que los siguientes entran algo más tarde (el sonido sigue sincronizado, y con el corte exacto no pasa por esa causa). Sin verificar: vídeos de cámara reales.
+
 Depende de: V4.
 
 - Modo "Sacar clips" sobre la misma línea de tiempo. Aquí los rangos pueden solaparse, así
@@ -464,13 +472,15 @@ Depende de: V4.
 - Progreso por clip. Si uno falla, los demás terminan y se puede reintentar.
 
 Aceptación:
-- [ ] E2E: cinco clips con dos solapados, nombres y duraciones correctos.
-- [ ] E2E: unir tres clips en un orden distinto al original.
+- [x] E2E: cinco clips con dos solapados, nombres y duraciones correctos.
+- [x] E2E: unir tres clips en un orden distinto al original.
 
 El orden de `keep` en 4.3 es ascendente para quitar partes. Para unir clips reordenados o
 solapados, V5 amplía el contrato con una bandera explícita y sus tests.
 
 #### V6. Previsualización de vídeos largos (L)
+**Estado: integrada en `3ac088f`.** 368 pruebas de Rust, 244 de frontend, 12 de la línea de tiempo y 26 e2e. Tres e2e usan PowerShell, que se colgó en todo el equipo al caer Microsoft Defender (evento 5008); se pasaron con copias temporales que bloquean el archivo con Python y leen el título con `tasklist`, sin cambiar lo que comprueban. En el vídeo de 2 h en H.264: primera imagen en 739-891 ms (antes 712-1037, sin mejora) y tira en 2,6-3,0 s. En HEVC sin decodificador, una de cinco primeras imágenes pasó de 1 s (1103 ms); con el equipo saturado no se cumplen los tiempos. HEVC sin la extensión solo está simulado: este equipo la tiene. La tira y la onda se conectan en V4. Sin verificar: macOS, Linux, GPU que no sea NVIDIA, vídeos reales, disco lleno.
+
 Depende de: F3, S1. Resuelve: H16, H17.
 
 - Orden de intentos: original, cambio de contenedor y versión ligera a 540p. El paso al
@@ -484,9 +494,9 @@ Depende de: F3, S1. Resuelve: H16, H17.
 - Forma de onda bajo demanda, en segundo plano y guardada en caché.
 
 Aceptación:
-- [ ] Test de H16: un archivo mayor que el límite sigue existiendo tras la limpieza.
-- [ ] En el vídeo de 2 h, la primera imagen sale en menos de 1 s y la tira en menos de 10 s.
-- [ ] Un HEVC se ve en una máquina sin la extensión. Si no se puede probar, se dice.
+- [x] Test de H16: un archivo mayor que el límite sigue existiendo tras la limpieza.
+- [x] En el vídeo de 2 h, la primera imagen sale en menos de 1 s y la tira en menos de 10 s.
+- [x] Un HEVC se ve en una máquina sin la extensión. Si no se puede probar, se dice.
 
 ### Fase O: organización
 
@@ -508,6 +518,8 @@ Aceptación:
       anotan tiempos antes y después.
 
 #### O2. Cuadrícula de exploración (L)
+**Estado: integrada en `4f7d5d2`.** 431 pruebas de Rust, 381 de frontend, 12 de la línea de tiempo y 62 e2e, tres de ellas con sustitutos de PowerShell (ver V6); otras 2 solo hacen capturas y se omiten. Con 5.000 archivos en compilación de depuración: 63 miniaturas como máximo y 58,8 fps a 900×600; 180 y 60,1 fps a 1920×1080. El orden y el tamaño de miniatura se recuerdan; los filtros, no. Las acciones en grupo son de O3. Un aviso puede tapar un momento los filtros a 900×600: queda para U1. Sin verificar: un álbum real, Live Photos reales, lector de pantalla y macOS.
+
 Depende de: F2, S1, O1. Resuelve: H24.
 
 - Cambio entre Revisar (uno a uno, como hoy) y Cuadrícula con `G`, conservando posición.
@@ -520,8 +532,8 @@ Depende de: F2, S1, O1. Resuelve: H24.
 - El lote reutiliza esta cuadrícula y se elimina `BatchSelectGrid`.
 
 Aceptación:
-- [ ] Con 5.000 elementos, menos de 300 miniaturas en el DOM y desplazamiento a 50 fps o más.
-- [ ] Filtrar u ordenar no cambia qué archivo recibe una acción. Hay un test.
+- [x] Con 5.000 elementos, menos de 300 miniaturas en el DOM y desplazamiento a 50 fps o más.
+- [x] Filtrar u ordenar no cambia qué archivo recibe una acción. Hay un test.
 
 #### O3. Acciones en bloque y arrastre (L)
 Depende de: O2. Resuelve: D3.

@@ -6,10 +6,17 @@ import type {
   BatchItemStatus,
   BatchPreset,
   BatchSettings,
+  CutRequest,
   FfmpegCapabilities,
   ImageFormat,
   MediaItem,
+  QueueItems,
 } from "./types";
+
+/// Where the originals would be kept if a job replaced them.
+export function backupFolders(kind: BatchJobStatus["kind"], paths: string[]): Promise<string[]> {
+  return invokeLogged<string[]>("get_backup_folders", { kind, paths });
+}
 
 /// False in a plain browser (`pnpm dev` without the Tauri shell): there is no
 /// IPC bridge, so invoke/listen would throw on every call.
@@ -171,7 +178,7 @@ export function savingsPercent(before: number, after: number): number {
 
 /// Every file the selection touches. Live Photos carry two paths and must be
 /// converted together, otherwise the pair breaks.
-export function selectedPaths(items: MediaItem[], selected: Set<string>): string[] {
+export function selectedPaths(items: readonly MediaItem[], selected: ReadonlySet<string>): string[] {
   return items
     .filter((item) => selected.has(item.id))
     .flatMap((item) => item.paths);
@@ -201,7 +208,6 @@ function normalizePath(path: string): string {
 /// when there is nothing to lose or the editor has moved elsewhere.
 export function shouldReseedQueue(input: {
   hasQueue: boolean;
-  jobRunning: boolean;
   /// A single file handed in by "optimize this file": that file is the source.
   hasInitialItems: boolean;
   itemCount: number;
@@ -211,7 +217,7 @@ export function shouldReseedQueue(input: {
   queueFolder: string | null;
 }): boolean {
   if (input.hasInitialItems) return false;
-  if (input.jobRunning || !input.hasQueue) return false;
+  if (!input.hasQueue) return false;
   if (input.itemCount === 0) return true;
   return input.seededFolder !== input.queueFolder;
 }
@@ -221,10 +227,10 @@ export function shouldReseedQueue(input: {
 /// returned start selected, which is what makes the counter move when the
 /// toggle adds subfolder files.
 export function applyRescan(
-  current: MediaItem[],
+  current: readonly MediaItem[],
   scannedFolders: string[],
   rescanned: MediaItem[],
-  selected: Set<string>,
+  selected: ReadonlySet<string>,
 ): { items: MediaItem[]; selected: Set<string> } {
   const kept = current.filter(
     (item) => !scannedFolders.some((folder) => itemIsInsideFolder(item, folder)),
@@ -255,7 +261,7 @@ export async function loadCapabilities(): Promise<FfmpegCapabilities> {
 }
 
 export async function loadQueueItems(): Promise<MediaItem[]> {
-  return invokeLogged<MediaItem[]>("list_queue_items");
+  return (await invokeLogged<QueueItems>("list_queue_items")).items;
 }
 
 export async function pickFiles(): Promise<MediaItem[]> {
@@ -285,12 +291,22 @@ export async function startJob(
   return invokeLogged<BatchJobStatus>("start_batch_job", { paths, settings });
 }
 
+export async function startCut(request: CutRequest): Promise<BatchJobStatus> {
+  return invokeLogged<BatchJobStatus>("start_cut_job", { request });
+}
+
 export async function cancelJob(jobId: string): Promise<void> {
   await invokeLogged("cancel_batch_job", { jobId });
 }
 
-export async function activeJob(): Promise<BatchJobStatus | null> {
-  return invokeLogged<BatchJobStatus | null>("get_active_batch_job");
+/// For one with `waiting_for`. Fails if its folder is still not there.
+export async function retryJob(jobId: string): Promise<BatchJobStatus> {
+  return invokeLogged<BatchJobStatus>("retry_batch_job", { jobId });
+}
+
+/// Every job that is not over, and the last ones that are, in order.
+export async function listJobs(): Promise<BatchJobStatus[]> {
+  return invokeLogged<BatchJobStatus[]>("list_jobs");
 }
 
 /// A completion event can be missed while the webview is closed or reloading.
@@ -298,6 +314,16 @@ export async function activeJob(): Promise<BatchJobStatus | null> {
 /// state and the open queue stay in sync.
 export function shouldFinalizeRecoveredJob(job: BatchJobStatus): boolean {
   return !job.running && !job.finalized;
+}
+
+/// `45 s`, `2:05 min` or `1:02 h`.
+export function formatTimeLeft(seconds: number): string {
+  const whole = Math.max(1, Math.round(seconds));
+  const pad = (value: number) => String(value).padStart(2, "0");
+  if (whole < 60) return `${whole} s`;
+  if (whole < 3600) return `${Math.floor(whole / 60)}:${pad(whole % 60)} min`;
+  const minutes = Math.round(whole / 60);
+  return `${Math.floor(minutes / 60)}:${pad(minutes % 60)} h`;
 }
 
 export function formatFailureReport(items: BatchItemStatus[]): string {

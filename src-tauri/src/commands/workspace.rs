@@ -1,5 +1,7 @@
 use super::{blocking, log_notice, with_state};
-use crate::models::{AppSettings, FrontendState, MediaItem, RenameMode, SortMode};
+use crate::batch::desktop::{self, JobGate};
+use crate::models::{AppSettings, FrontendState, MediaItem, QueueItems, RenameMode, SortMode};
+use crate::shutdown::Closing;
 use crate::state::SharedState;
 use crate::storage::{Folder, Notice, Storage, WorkspaceId};
 use crate::workspaces::{self, Availability, Request, WorkspaceInfo};
@@ -35,6 +37,9 @@ async fn open<R: Runtime>(
     request: Request,
 ) -> Result<FrontendState, String> {
     blocking(app, command, move |app| {
+        // Until the interrupted jobs are back, nobody knows which files they
+        // use.
+        drop(app.state::<JobGate>().enter());
         let state = app.state::<SharedState>();
         workspaces::open(&state, &request)?;
         let mut state = state.lock().map_err(|error| error.to_string())?;
@@ -57,12 +62,14 @@ pub struct Bootstrap {
     /// `availability` is still unknown: `list_workspaces` finds out.
     pub workspaces: Vec<WorkspaceInfo>,
     /// What went wrong while loading. From here on, notices arrive through
-    /// the `storage-notice` event, so listen to it before asking.
+    /// the `storage-notice` event, so listen to it before asking. Same for
+    /// `window-closing`, see [`Closing`].
     pub notices: Vec<Notice>,
 }
 
 #[tauri::command]
 pub async fn get_bootstrap<R: Runtime>(app: AppHandle<R>) -> Result<Bootstrap, String> {
+    app.state::<Closing>().window_is_up();
     let log = app.clone();
     with_state(&app, "get_bootstrap", move |state| {
         // An unusable registry has its own notice and must not stop the start.
@@ -87,6 +94,17 @@ pub async fn get_bootstrap<R: Runtime>(app: AppHandle<R>) -> Result<Bootstrap, S
 pub async fn list_workspaces<R: Runtime>(app: AppHandle<R>) -> Result<Vec<WorkspaceInfo>, String> {
     blocking(&app, "list_workspaces", |app| {
         workspaces::list(&app.state::<Arc<Storage>>())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn get_workspace_cover<R: Runtime>(
+    app: AppHandle<R>,
+    id: WorkspaceId,
+) -> Result<Option<MediaItem>, String> {
+    blocking(&app, "get_workspace_cover", move |app| {
+        workspaces::cover(&app.state::<Arc<Storage>>(), &id)
     })
     .await
 }
@@ -144,9 +162,13 @@ pub async fn remove_workspace<R: Runtime>(
     id: WorkspaceId,
     confirmed: Option<bool>,
 ) -> Result<FrontendState, String> {
-    with_state(&app, "remove_workspace", move |state| {
-        state.remove_workspace(&id, confirmed.unwrap_or(false))?;
-        Ok(state.to_frontend_state())
+    blocking(&app, "remove_workspace", move |app| {
+        desktop::without_jobs(app, &id, || {
+            let state = app.state::<SharedState>();
+            let mut state = state.lock().map_err(|error| error.to_string())?;
+            state.remove_workspace(&id, confirmed.unwrap_or(false))?;
+            Ok(state.to_frontend_state())
+        })
     })
     .await
 }
@@ -161,12 +183,14 @@ pub async fn relocate_workspace<R: Runtime>(
     confirmed: Option<bool>,
 ) -> Result<WorkspaceInfo, String> {
     blocking(&app, "relocate_workspace", move |app| {
-        let workspace = workspaces::relocate(
-            &app.state::<SharedState>(),
-            &id,
-            Path::new(&path),
-            confirmed.unwrap_or(false),
-        )?;
+        let workspace = desktop::without_jobs(app, &id, || {
+            workspaces::relocate(
+                &app.state::<SharedState>(),
+                &id,
+                Path::new(&path),
+                confirmed.unwrap_or(false),
+            )
+        })?;
         Ok(WorkspaceInfo::new(workspace, Availability::Available))
     })
     .await
@@ -232,6 +256,6 @@ pub async fn set_options<R: Runtime>(
 }
 
 #[tauri::command]
-pub async fn list_queue_items<R: Runtime>(app: AppHandle<R>) -> Result<Vec<MediaItem>, String> {
+pub async fn list_queue_items<R: Runtime>(app: AppHandle<R>) -> Result<QueueItems, String> {
     with_state(&app, "list_queue_items", |state| Ok(state.list_items())).await
 }

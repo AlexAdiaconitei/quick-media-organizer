@@ -5,9 +5,210 @@
     <link rel="icon" href="%sveltekit.assets%/favicon.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Quick Media Organizer</title>
+    <!-- The start screen lives here, inline, so that it is in the first frame:
+         no script or stylesheet of the app has to load first. The color is the
+         same as `backgroundColor` in tauri.conf.json and `--bg` in app.css. -->
+    <style>
+      html,
+      body {
+        margin: 0;
+        background: #070708;
+      }
+      #splash {
+        position: fixed;
+        inset: 0;
+        z-index: 1000;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 20px;
+        padding: 24px;
+        box-sizing: border-box;
+        background: #070708;
+        color: #f5f3ef;
+        font: 15px/1.5 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
+        text-align: center;
+      }
+      .splash-spinner {
+        width: 22px;
+        height: 22px;
+        box-sizing: border-box;
+        border: 2px solid rgba(255, 255, 255, 0.14);
+        border-top-color: #d4cfc7;
+        border-radius: 50%;
+        animation: splash-turn 0.9s linear infinite;
+      }
+      @keyframes splash-turn {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+      .splash-text {
+        margin: 0;
+        color: #9b9590;
+      }
+      #splash:not(.problem) .splash-text {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+      }
+      #splash.failed .splash-spinner,
+      #splash:not(.problem) .splash-actions {
+        display: none;
+      }
+      .splash-actions {
+        display: flex;
+        gap: 12px;
+      }
+      .splash-actions button {
+        padding: 10px 18px;
+        border: 1px solid rgba(255, 255, 255, 0.16);
+        border-radius: 999px;
+        background: transparent;
+        color: inherit;
+        font: inherit;
+        cursor: pointer;
+      }
+      .splash-actions button:first-child {
+        border-color: #fff;
+        background: #fff;
+        color: #111;
+        font-weight: 600;
+      }
+      .splash-actions button:focus-visible,
+      .splash-log:focus-visible {
+        outline: 2px solid #d4cfc7;
+        outline-offset: 3px;
+      }
+      .splash-log {
+        max-width: min(720px, 100%);
+        max-height: 40vh;
+        margin: 0;
+        padding: 12px 14px;
+        overflow: auto;
+        box-sizing: border-box;
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        border-radius: 12px;
+        background: #101014;
+        color: #d4cfc7;
+        font: 12px/1.6 Consolas, "SF Mono", Menlo, monospace;
+        text-align: left;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
+      .splash-log[hidden] {
+        display: none;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .splash-spinner {
+          display: none;
+        }
+        #splash:not(.problem) .splash-text {
+          position: static;
+          width: auto;
+          height: auto;
+          clip-path: none;
+        }
+      }
+    </style>
     %sveltekit.head%
   </head>
   <body data-sveltekit-preload-data="hover">
+    <div id="splash">
+      <svg width="72" height="72" viewBox="0 0 72 72" fill="none" aria-hidden="true">
+        <path d="M36 7 58 36 36 65 14 36Z" stroke="#a39d92" stroke-width="4" />
+        <path d="M36 23 46 36 36 49 26 36Z" fill="#f5f3ef" />
+      </svg>
+      <div class="splash-spinner"></div>
+      <p class="splash-text" role="status"></p>
+      <div class="splash-actions">
+        <button type="button"></button>
+        <button type="button"></button>
+      </div>
+      <pre class="splash-log" tabindex="0" hidden></pre>
+    </div>
+    <script>
+      // Works on its own: it is also what is left if the app never loads.
+      (function () {
+        var language = navigator.language;
+        try {
+          language = localStorage.getItem("qmo-locale") || language;
+        } catch (error) {}
+        var spanish = /^es/i.test(language);
+        var words = spanish
+          ? {
+              opening: "Abriendo…",
+              slow: "Está tardando más de lo normal.",
+              failed: "No se ha podido iniciar la app.",
+              retry: "Reintentar",
+              log: "Ver registro",
+              noErrors: "No hay errores anotados.",
+              noLog: "El registro tampoco responde. Cierra la app y vuelve a abrirla.",
+            }
+          : {
+              opening: "Opening…",
+              slow: "This is taking longer than usual.",
+              failed: "The app could not start.",
+              retry: "Try again",
+              log: "View log",
+              noErrors: "No errors have been recorded.",
+              noLog: "The log does not answer either. Close the app and open it again.",
+            };
+        document.documentElement.lang = spanish ? "es" : "en";
+
+        var splash = document.getElementById("splash");
+        var text = splash.querySelector(".splash-text");
+        var buttons = splash.querySelectorAll("button");
+        var log = splash.querySelector(".splash-log");
+        text.textContent = words.opening;
+        buttons[0].textContent = words.retry;
+        buttons[1].textContent = words.log;
+
+        function ask(command) {
+          return new Promise(function (resolve, reject) {
+            setTimeout(reject, 3000);
+            window.__TAURI_INTERNALS__.invoke(command).then(resolve, reject);
+          });
+        }
+        function show(content) {
+          log.textContent = content;
+          log.hidden = false;
+        }
+        buttons[0].onclick = function () {
+          location.reload();
+        };
+        buttons[1].onclick = function () {
+          Promise.all([ask("get_error_log_path"), ask("get_error_log")]).then(
+            function (answers) {
+              var lines = answers[1].slice(-20).map(function (entry) {
+                return entry.timestamp + "  " + entry.message;
+              });
+              show(answers[0] + "\n\n" + (lines.join("\n") || words.noErrors));
+            },
+            function () {
+              show(words.noLog);
+            },
+          );
+        };
+
+        function problem(failed) {
+          text.textContent = failed ? words.failed : words.slow;
+          splash.classList.add("problem");
+          splash.classList.toggle("failed", failed);
+        }
+        setTimeout(function () {
+          if (!splash.classList.contains("problem")) problem(false);
+        }, 10000);
+        // Sent by src/lib/splash.ts.
+        splash.addEventListener("failed", function () {
+          problem(true);
+        });
+      })();
+    </script>
     <div style="display: contents">%sveltekit.body%</div>
   </body>
 </html>

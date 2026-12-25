@@ -714,3 +714,34 @@ fn starting_over_without_the_disk_keeps_everything() {
     state.undo_last().unwrap();
     assert!(first.join("trip/a.jpg").is_file());
 }
+
+#[test]
+fn going_to_a_file_acts_on_that_file_and_keeps_the_order_of_the_queue() {
+    let dir = tempfile::tempdir().unwrap();
+    let album = album(dir.path(), "album", &["a.jpg", "b.jpg", "c.jpg", "d.jpg"]);
+    let path = |name: &str| album.join(name).to_string_lossy().into_owned();
+    let mut state = AppState::new(dir.path().join("data"));
+    state.open_folder(album.clone()).unwrap();
+    let ids = |state: &AppState| -> Vec<String> {
+        let items = state.list_items().items;
+        items.into_iter().map(|item| item.id).collect()
+    };
+    let order = ids(&state);
+
+    assert!(state.go_to(&path("c.jpg")));
+    assert_eq!(ids(&state), order);
+    state.trash_current().unwrap();
+    assert!(!album.join("c.jpg").exists());
+
+    // The window may not know yet that it is gone. Nothing else is touched.
+    let current = state.current_item().unwrap().id.clone();
+    assert!(!state.go_to(&path("c.jpg")));
+    assert_eq!(state.current_item().unwrap().id, current);
+
+    assert!(state.go_to(&path("a.jpg")));
+    state.rename_current("beach").unwrap();
+    assert_eq!(state.list_items().processed, [path("beach.jpg")]);
+    // What is done can be looked at again.
+    assert!(state.go_to(&path("beach.jpg")));
+    assert_eq!(state.current_item().unwrap().file_name, "beach.jpg");
+}

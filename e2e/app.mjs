@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { chromium, test as base } from "playwright/test";
 
 import { makeFixtures } from "../scripts/make-fixtures.mjs";
@@ -27,10 +27,10 @@ async function debuggerAddress(profile) {
 /** One running copy of the real binary with its own data folder. */
 export class App {
   /**
-   * @param {{ dataDir: string, settings?: object, env?: Record<string, string> }} options
+   * @param {{ dataDir: string, settings?: object, env?: Record<string, string>, browserArguments?: string }} options
    * `settings` is written before the start, as settings.json.
    */
-  static async launch({ dataDir, settings, env = {} }) {
+  static async launch({ dataDir, settings, env = {}, browserArguments = "" }) {
     const executable = process.env.QMO_E2E_EXE;
     if (!executable) throw new Error("QMO_E2E_EXE is not set; run the tests with pnpm test:e2e.");
 
@@ -49,7 +49,7 @@ export class App {
         WEBVIEW2_USER_DATA_FOLDER: "",
         ...env,
         QMO_DATA_DIR: dataDir,
-        WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=0",
+        WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=0 ${browserArguments}`,
       },
       stdio: ["ignore", "ignore", "pipe"],
     });
@@ -71,6 +71,8 @@ export class App {
   /** @type {import("playwright/test").Page} */
   page = /** @type {any} */ (undefined);
   port = 0;
+  /** @type {string[]} */
+  firstFrames = [];
 
   /**
    * @param {import("node:child_process").ChildProcess} child
@@ -98,16 +100,24 @@ export class App {
     }
     const [context] = this.#browser.contexts();
     this.page = context.pages()[0] ?? (await context.waitForEvent("page"));
-    await this.page.getByRole("button", { name: OPEN_FOLDER }).first().waitFor();
-
-    // The page draws the welcome screen until Rust answers with the settings.
-    // Acting before that races with the app's own startup.
-    const stored = await this.settings().catch(() => null);
-    if (stored?.first_run_completed) {
-      await this.page
-        .locator(".welcome-screen")
-        .waitFor({ state: "detached", timeout: STARTUP_MS });
+    // What is on screen until the app is ready, for the tests of the startup.
+    for (;;) {
+      const { text, ready } = await this.page
+        .evaluate(() => ({
+          text: document.body?.innerText ?? "",
+          ready: !!document.querySelector(".app-shell") && !document.querySelector("#splash"),
+        }))
+        // The first document is still on its way.
+        .catch(() => ({ text: "", ready: false }));
+      if (text !== this.firstFrames.at(-1)) this.firstFrames.push(text);
+      if (ready) break;
+      if (Date.now() > deadline) throw new Error(`still starting: ${text}`);
     }
+    // The webview drops the keys that arrive before its first frame.
+    await this.page.waitForFunction(() => performance.getEntriesByType("paint").length > 0);
+    await this.page.evaluate(
+      () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+    );
   }
 
   /**
@@ -117,8 +127,36 @@ export class App {
    * @param {string} folder
    */
   async openFolder(folder) {
-    await this.page.evaluate(answerNextFolderDialog, folder);
+    await this.answerFolderDialog(folder);
     await this.page.getByRole("button", { name: OPEN_FOLDER }).first().click();
+  }
+
+  /** The next native folder dialog gets this answer. @param {string} folder */
+  async answerFolderDialog(folder) {
+    await this.page.evaluate(answerNextDialog, { command: "pick_folder", path: folder });
+  }
+
+  /** Same, for the one that asks for a video. @param {string} video */
+  async answerVideoDialog(video) {
+    await this.page.evaluate(answerNextDialog, { command: "pick_video", path: video });
+  }
+
+  /**
+   * Pictures for a person to look at, at both reference sizes. Only when
+   * QMO_E2E_SCREENSHOTS names a folder.
+   *
+   * @param {string} name
+   * @param {() => Promise<unknown>} [prepare] runs at each size, for what a
+   * change of size closes.
+   */
+  async capture(name, prepare) {
+    const dir = process.env.QMO_E2E_SCREENSHOTS;
+    if (!dir) return;
+    for (const [width, height] of [[900, 600], [1320, 900]]) {
+      await this.page.setViewportSize({ width, height });
+      await prepare?.();
+      await this.page.screenshot({ path: join(dir, `${name}-${width}.png`) });
+    }
   }
 
   async settings() {
@@ -135,21 +173,50 @@ export class App {
   }
 }
 
+/** @param {App} app @param {string} command @param {object} [args] */
+export function invoke(app, command, args = {}) {
+  return app.page.evaluate(
+    ([name, payload]) => /** @type {any} */ (window).__TAURI_INTERNALS__.invoke(name, payload),
+    /** @type {const} */ ([command, args]),
+  );
+}
+
+/**
+ * Writes the list of folders before the start. The first one was opened last.
+ *
+ * @param {string} dataDir
+ * @param {(string | ({ path: string } & Record<string, unknown>))[]} folders
+ */
+export async function registerFolders(dataDir, folders) {
+  await mkdir(dataDir, { recursive: true });
+  const workspaces = folders.map((folder, index) => {
+    const entry = typeof folder === "string" ? { path: folder } : folder;
+    return {
+      id: `e2e-${index}`,
+      name: basename(entry.path),
+      last_opened_at: new Date(Date.now() - (index * 26 + 1) * 3_600_000).toISOString(),
+      ...entry,
+    };
+  });
+  const registry = { schema_version: 1, workspaces };
+  await writeFile(join(dataDir, "workspaces.json"), JSON.stringify(registry));
+}
+
 /**
  * Runs in the page. The app's CSP makes Tauri use its postMessage channel, so
  * that is where the request is caught.
  *
- * @param {string} folder
+ * @param {{ command: string, path: string }} answer
  */
-function answerNextFolderDialog(folder) {
+function answerNextDialog({ command, path }) {
   const { chrome, __TAURI_INTERNALS__: tauri } = /** @type {any} */ (window);
   const webview = chrome.webview;
   const send = webview.postMessage;
   webview.postMessage = (/** @type {unknown} */ message) => {
     const request = typeof message === "string" ? JSON.parse(message) : null;
-    if (request?.cmd !== "pick_folder") return send.call(webview, message);
+    if (request?.cmd !== command) return send.call(webview, message);
     webview.postMessage = send;
-    tauri.runCallback(request.callback, folder);
+    tauri.runCallback(request.callback, path);
   };
 }
 

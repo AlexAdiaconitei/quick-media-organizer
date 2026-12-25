@@ -2,14 +2,21 @@
 
 use crate::state::SharedState;
 use crate::storage::Storage;
+use std::sync::mpsc::{channel, Sender};
 use std::sync::{Arc, Mutex, PoisonError, TryLockError};
 use std::time::{Duration, Instant};
-use tauri::{CloseRequestApi, Manager, Runtime, Window};
+use tauri::{CloseRequestApi, Emitter, Manager, Runtime, Window};
 
 /// For an action that is moving files to finish and be recorded.
 const ACTION_WAIT: Duration = Duration::from_secs(10);
 /// Leaving halfway through it would lose the way to undo it.
 const ACTION_RUNNING: &str = "storage.closeActionRunning";
+
+/// Asks the window whether everything that it was saving is saved.
+const CLOSING_EVENT: &str = "window-closing";
+/// For its answer. A disk can be slow.
+const WINDOW_WAIT: Duration = Duration::from_secs(10);
+const WINDOW_NOT_SAVED: &str = "The window could not save what it had.";
 
 /// For closing to be done, action included. Past this, something is stuck and
 /// the user can leave anyway.
@@ -20,7 +27,17 @@ const WARNING_LASTS: Duration = Duration::from_secs(60);
 
 /// How far closing the window has got.
 #[derive(Default)]
-pub struct Closing(Mutex<Progress>);
+pub struct Closing {
+    progress: Mutex<Progress>,
+    window: Mutex<Page>,
+}
+
+#[derive(Default)]
+struct Page {
+    /// It has loaded and answers to [`CLOSING_EVENT`].
+    is_up: bool,
+    answer: Option<Sender<bool>>,
+}
 
 #[derive(Default)]
 struct Progress {
@@ -58,7 +75,40 @@ impl Progress {
 
 impl Closing {
     fn progress(&self) -> std::sync::MutexGuard<'_, Progress> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+        self.progress.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn page(&self) -> std::sync::MutexGuard<'_, Page> {
+        self.window.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub fn window_is_up(&self) {
+        self.page().is_up = true;
+    }
+
+    /// The answer to [`CLOSING_EVENT`].
+    pub fn window_answered(&self, saved: bool) {
+        if let Some(answer) = self.page().answer.take() {
+            let _ = answer.send(saved);
+        }
+    }
+
+    /// Cuts are saved by the window, one after another: some may not have been
+    /// sent yet.
+    fn wait_for_window(&self, ask: impl FnOnce(), wait: Duration) -> Result<(), String> {
+        let (answer, answered) = channel();
+        {
+            let mut page = self.page();
+            if !page.is_up {
+                return Ok(());
+            }
+            page.answer = Some(answer);
+        }
+        ask();
+        match answered.recv_timeout(wait) {
+            Ok(true) => Ok(()),
+            _ => Err(WINDOW_NOT_SAVED.into()),
+        }
     }
 }
 
@@ -76,12 +126,20 @@ pub fn on_close_requested<R: Runtime>(window: &Window<R>, api: &CloseRequestApi)
     let window = window.clone();
     std::thread::spawn(move || {
         let storage = Arc::clone(&window.state::<Arc<Storage>>());
-        match finish_and_save(&window.state::<SharedState>(), &storage, ACTION_WAIT) {
+        let ask = || {
+            let _ = window.emit(CLOSING_EVENT, ());
+        };
+        let closing = window.state::<Closing>();
+        let state = window.state::<SharedState>();
+        // Both, whatever happens with the first.
+        let window_saved = closing.wait_for_window(ask, WINDOW_WAIT);
+        let saved = finish_and_save(&state, &storage, ACTION_WAIT);
+        match saved.and(window_saved) {
             Ok(()) => {
                 let _ = window.destroy();
             }
             Err(error) => {
-                if window.state::<Closing>().progress().failed(Instant::now()) {
+                if closing.progress().failed(Instant::now()) {
                     let _ = window.destroy();
                     return;
                 }
@@ -135,6 +193,23 @@ mod tests {
         assert!(progress.failed(at(9011)));
         assert_eq!(progress.ask(at(9020)), Step::Save);
         assert_eq!(progress.ask(at(9036)), Step::Leave);
+    }
+
+    #[test]
+    fn what_the_window_was_saving_is_waited_for() {
+        let closing = Closing::default();
+        let wait = Duration::from_millis(50);
+        // It never got to load: there is nobody to answer.
+        assert!(closing.wait_for_window(|| panic!(), wait).is_ok());
+
+        closing.window_is_up();
+        assert!(closing
+            .wait_for_window(|| closing.window_answered(true), wait)
+            .is_ok());
+        assert!(closing
+            .wait_for_window(|| closing.window_answered(false), wait)
+            .is_err());
+        assert!(closing.wait_for_window(|| {}, wait).is_err());
     }
 
     #[test]

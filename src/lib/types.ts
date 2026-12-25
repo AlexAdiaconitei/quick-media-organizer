@@ -18,6 +18,13 @@ export interface MediaItem {
   duration_ms?: number | null;
 }
 
+/// Answer of `list_queue_items`.
+export interface QueueItems {
+  items: MediaItem[];
+  /// `id` of the ones already dealt with.
+  processed: string[];
+}
+
 /// What the backend only knows after opening the file.
 export interface MediaDetails {
   captured_at: string | null;
@@ -71,6 +78,7 @@ export interface AppSettings {
   layout_mode?: LayoutMode;
   show_metadata?: boolean;
   video_with_sound?: boolean;
+  preview_cache_gb?: number;
   last_folder_path?: string | null;
 }
 
@@ -148,18 +156,88 @@ export interface Bootstrap {
 
 export type Locale = "en" | "es";
 
-export type VideoPreviewMode = "native" | "proxy" | "unavailable";
+/// The file itself, the same video in another container, or a 540p version.
+export type VideoPreviewMode = "native" | "proxy" | "light";
 
 export interface VideoPreviewInfo {
   playback_path: string;
   poster_path?: string | null;
   mode: VideoPreviewMode;
-  hint?: string | null;
 }
 
 export interface PhotoPreviewInfo {
   file: string | null;
   error: "unreadable" | "noFfmpeg" | "cancelled" | null;
+}
+
+/// Answer of `probe_media`.
+export interface MediaProbe {
+  duration_ms: number;
+  width: number;
+  height: number;
+  fps: number;
+  video_codec: string;
+  audio_codec: string | null;
+  rotation: number;
+  size_bytes: number;
+  captured_at: string | null;
+}
+
+// --- Cutting videos ------------------------------------------------------
+
+export interface KeepRange {
+  start_ms: number;
+  end_ms: number;
+  name?: string | null;
+}
+
+export type CutDestination =
+  | { mode: "sibling" }
+  | { mode: "folder"; path: string }
+  | { mode: "replace_original"; confirmed: boolean };
+
+export interface CutRequest {
+  source: string;
+  /// What stays, in order and without overlaps unless `any_order`.
+  keep: KeepRange[];
+  /// They are clips: they go as listed, and may overlap.
+  any_order?: boolean;
+  output: "joined" | "separate";
+  precision: { mode: "keyframe" } | { mode: "exact"; video: VideoSettings };
+  destination: CutDestination;
+}
+
+/// Answer of `check_cut_names`: what the file of a cut would be called.
+export interface ChosenName {
+  wanted: string;
+  /// Without the extension.
+  name: string;
+  file: string;
+  /// Why it is not the name that was asked for.
+  problem: "invalid" | "repeated" | "taken" | null;
+}
+
+export type EditMode = "parts" | "clips";
+
+/// What has not been exported, as it is stored. Each mode has its own.
+export interface VideoEdit {
+  keep: KeepRange[];
+  playhead_ms: number;
+  exact: boolean;
+  exported: boolean;
+  mode: EditMode;
+  clips: KeepRange[];
+  /// Null for the usual one.
+  clip_names: string | null;
+}
+
+/// Answer of `open_video_edit`.
+export interface OpenedEdit {
+  /// Tells two versions of the video apart.
+  version: string;
+  edit: VideoEdit | null;
+  /// The cuts were made on another version of the video.
+  changed: boolean;
 }
 
 export interface MediaFileDiagnosis {
@@ -250,6 +328,15 @@ export interface BatchItemStatus {
   error?: string | null;
   encoder_backend?: VideoBackend | null;
   fallback_reason?: string | null;
+  /// Message keys of what the user should know about a finished item.
+  notes: string[];
+}
+
+export type JobKind = "convert" | "cut";
+
+/// Payload of `batch://item`.
+export interface JobItemUpdate extends BatchItemStatus {
+  job_id: string;
 }
 
 export interface BatchReplacement {
@@ -258,9 +345,12 @@ export interface BatchReplacement {
   converted_path: string;
 }
 
-export interface BatchJobStatus {
+/// Payload of `batch://progress`.
+export interface BatchProgressSummary {
   job_id: string;
+  /// Not over yet. It may still be waiting for its turn: see `queued`.
   running: boolean;
+  queued: boolean;
   cancelled: boolean;
   total: number;
   done: number;
@@ -268,6 +358,19 @@ export interface BatchJobStatus {
   skipped: number;
   bytes_before: number;
   bytes_after: number;
+  /// Of the whole job, from 0 to 1.
+  progress: number;
+  /// Seconds of video done per second. Null if there is none, or not known yet.
+  speed?: number | null;
+  seconds_left?: number | null;
+  /// A folder that is not there. The job goes on with `retry_batch_job`. If it
+  /// is not `running` it was discarded, and is recorded when the disk is back.
+  waiting_for?: string | null;
+}
+
+/// Payload of `batch://done`, and what the commands return.
+export interface BatchJobStatus extends BatchProgressSummary {
+  kind: JobKind;
   started_at: string;
   finished_at?: string | null;
   output_dir?: string | null;
@@ -278,18 +381,6 @@ export interface BatchJobStatus {
   /// The workspace where the batch can be undone.
   workspace_id?: string | null;
   workspace_root?: string | null;
-}
-
-export interface BatchProgressSummary {
-  job_id: string;
-  running: boolean;
-  cancelled: boolean;
-  total: number;
-  done: number;
-  failed: number;
-  skipped: number;
-  bytes_before: number;
-  bytes_after: number;
 }
 
 export interface BatchPreset {

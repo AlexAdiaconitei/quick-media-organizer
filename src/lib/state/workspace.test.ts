@@ -43,7 +43,6 @@ beforeEach(() => {
   vi.stubGlobal("navigator", { platform: "Win32", language: "en" });
   backend.pending.length = 0;
   app = new App();
-  app.preferences.showWelcome = false;
   app.workspace.data = at(10);
 });
 
@@ -153,14 +152,17 @@ describe("opening a folder while the app starts", () => {
       expect(call?.command).toBe(command);
       call.answer(value);
     };
-    await answer("get_app_settings", { first_run_completed: true });
-    await settle();
     void app.workspace.open("C:/new");
     await settle();
 
     // The folder first, if it was already asked for.
     if (commands().includes("open_folder")) await answer("open_folder", at(3));
-    await answer("get_bootstrap", { state: at(0, { folder_path: null }), notices: [] });
+    await answer("get_bootstrap", {
+      settings: { first_run_completed: true },
+      state: at(0, { folder_path: null }),
+      workspaces: [],
+      notices: [],
+    });
     await settle();
     if (commands().includes("open_folder")) await answer("open_folder", at(3));
     await settle();

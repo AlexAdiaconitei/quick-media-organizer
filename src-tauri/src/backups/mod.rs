@@ -28,6 +28,46 @@ pub fn folder_in(folder: &Path) -> PathBuf {
     folder.join(APP_FOLDER_NAME).join(FOLDER)
 }
 
+/// Where the backup of `source` goes when something replaces it. `album` is the
+/// open folder, which receives the ones of its videos if they are cut. The
+/// only place that decides it.
+pub fn folder_for(source: &Path, album: Option<&Path>) -> PathBuf {
+    let beside = || source.parent().unwrap_or_else(|| Path::new("."));
+    folder_in(
+        album
+            .filter(|album| source.starts_with(album))
+            .unwrap_or_else(beside),
+    )
+}
+
+/// Every folder where a backup from `folder` can be: older versions had
+/// others, and the ones that some job needs are not moved.
+pub fn all_beside(folder: &Path) -> Vec<PathBuf> {
+    backup_folders(&folder.join(APP_FOLDER_NAME)).collect()
+}
+
+/// The path that a backup at `path` gets when the folders of older versions
+/// are joined. Any other path stays the same.
+pub fn current_path(path: &Path) -> PathBuf {
+    let joined = || {
+        let folder = path.parent().filter(|folder| is_backup_folder(folder))?;
+        Some(app_folder_of(folder)?.join(FOLDER).join(path.file_name()?))
+    };
+    joined().unwrap_or_else(|| path.to_path_buf())
+}
+
+/// Points `path` to where its backup is now, if it changed folder: this album,
+/// or a job, may have been away when it did. Returns whether it changed.
+pub fn follow(path: &mut String) -> bool {
+    let old = Path::new(path.as_str());
+    let current = current_path(old);
+    if current == old || old.exists() || !current.is_file() {
+        return false;
+    }
+    *path = current.to_string_lossy().into_owned();
+    true
+}
+
 /// Creates a folder of [`folder_in`].
 pub fn create(folder: &Path) -> io::Result<()> {
     fs::create_dir_all(folder)?;

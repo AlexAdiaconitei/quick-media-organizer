@@ -7,7 +7,7 @@
 }
 
 .batch-card {
-  width: min(1100px, 96vw);
+  width: min(1100px, 100%);
   max-width: none;
   max-height: none;
   display: flex;
@@ -115,7 +115,17 @@
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
-  margin-bottom: 10px;
+  margin: 8px 0 10px;
+}
+
+/* Room for the edge of the selected files. */
+.batch-select {
+  padding: 0 4px;
+}
+
+.batch-select-toolbar button {
+  padding: 0.4rem 0.85rem;
+  font-size: 0.82rem;
 }
 
 .batch-select-count {
@@ -128,63 +138,6 @@
   padding: 32px;
   text-align: center;
   opacity: 0.7;
-}
-
-.batch-tile {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 6px;
-  border-radius: 10px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: rgba(255, 255, 255, 0.03);
-  cursor: pointer;
-  text-align: left;
-  color: inherit;
-}
-
-.batch-tile.selected {
-  border-color: var(--accent, #7aa2f7);
-  background: rgba(122, 162, 247, 0.16);
-}
-
-.batch-tile-thumb {
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex: 1 1 0;
-  min-height: 0;
-  border-radius: 6px;
-  overflow: hidden;
-  background: rgba(0, 0, 0, 0.35);
-}
-
-.batch-tile-badge {
-  position: absolute;
-  bottom: 4px;
-  left: 4px;
-  padding: 1px 6px;
-  border-radius: 999px;
-  font-size: 10px;
-  background: rgba(0, 0, 0, 0.65);
-}
-
-.batch-tile-badge.live {
-  left: auto;
-  right: 4px;
-}
-
-.batch-tile-name {
-  font-size: 12px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.batch-tile-size {
-  font-size: 11px;
-  opacity: 0.65;
 }
 
 .batch-tabs {

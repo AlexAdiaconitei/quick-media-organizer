@@ -15,12 +15,14 @@
   import { appShortcuts } from "$lib/keyboard/contexts";
   import { createKeyHandler } from "$lib/keyboard/registry";
   import { App, setApp } from "$lib/state/app.svelte";
+  import EditorView from "$lib/views/EditorView.svelte";
+  import GridView from "$lib/views/GridView.svelte";
   import HomeView from "$lib/views/HomeView.svelte";
   import WorkspaceView from "$lib/views/WorkspaceView.svelte";
 
   const app = new App();
   setApp(app);
-  const { folderPicker, jobs, notices, preferences, updates, workspace } = app;
+  const { folderPicker, home, jobs, notices, preferences, updates, workspace } = app;
 
   const locale = $derived(preferences.locale);
   const demoMode = !!app.screenshotMode;
@@ -34,31 +36,57 @@
   onMount(() => {
     app.start();
     window.addEventListener("keydown", handleKeydown);
-    return () => window.removeEventListener("keydown", handleKeydown);
+    return () => {
+      window.removeEventListener("keydown", handleKeydown);
+      app.stop();
+    };
   });
 </script>
 
-<div
-  class="app-shell"
-  class:layout-sidebar={app.sidebarLayout}
-  class:layout-bottom={preferences.layoutMode === "bottom" && workspace.ready}
-  class:screenshot-demo={demoMode && app.screenshotMode !== "welcome"}
-  data-screenshot-ready={app.screenshotMode ?? undefined}
->
-  <AppHeader />
-  <WorkspaceBanners />
+<svelte:window
+  onfocus={() => {
+    // A disk may have been connected or removed meanwhile.
+    if (app.started && !demoMode && app.view === "home") void home.refresh();
+  }}
+/>
 
-  {#if app.view === "home"}
-    <HomeView />
-  {:else if app.view === "workspace"}
-    <WorkspaceView />
-  {/if}
+{#if app.started}
+  <div
+    class="app-shell"
+    class:layout-sidebar={app.sidebarLayout}
+    class:layout-bottom={preferences.layoutMode === "bottom" && workspace.ready}
+    class:screenshot-demo={demoMode && app.screenshotMode !== "welcome"}
+    data-screenshot-ready={app.screenshotMode ?? undefined}
+  >
+    {#if app.view !== "editor"}
+      <AppHeader />
+      <WorkspaceBanners />
+    {/if}
 
-  {#if !app.sidebarLayout}
-    <WorkspaceShortcutBar vertical={false} />
-  {/if}
-</div>
+    {#if app.editing}
+      <!-- Another video is another session, with its own player and history. -->
+      {#key app.editing}
+        <EditorView editing={app.editing} />
+      {/key}
+    {:else if app.view === "home"}
+      <HomeView />
+    {:else if app.view === "workspace"}
+      <WorkspaceView />
+    {:else}
+      <GridView />
+    {/if}
 
+    {#if app.view === "workspace" && !app.sidebarLayout}
+      <WorkspaceShortcutBar vertical={false} />
+    {/if}
+  </div>
+
+  <!-- Errors from the backend are message keys; other text comes out as it is. -->
+  <Toast message={translate(locale, notices.message)} error={notices.isError} onDismiss={notices.dismiss} />
+{/if}
+
+<!-- Always here, closed: their key listeners have to be older than the one in
+     `onMount`, see there. -->
 <FolderPicker
   {locale}
   open={folderPicker.open}
@@ -75,11 +103,14 @@
 <OptionsPanel
   {locale}
   open={app.showOptions}
+  hasFolder={!!workspace.data.folder_path}
   bind:sortMode={workspace.data.sort_mode}
   bind:scanRecursive={workspace.data.scan_recursive}
   bind:renameMode={workspace.data.rename_mode}
   bind:layoutMode={preferences.layoutMode}
   bind:videoWithSound={preferences.videoWithSound}
+  previewCacheGb={preferences.previewCacheGb}
+  onPreviewCacheChange={preferences.changePreviewCache}
   repositoryUrl={updates.repositoryUrl}
   errorLogCount={notices.errorLogCount}
   errorLogPath={notices.errorLogPath}
@@ -90,21 +121,19 @@
 
 <BatchPanel
   {locale}
+  {jobs}
   open={jobs.panelOpen}
   hasQueue={!!workspace.data.folder_path && workspace.data.total > 0}
   queueFolder={workspace.data.folder_path ?? null}
   initialItems={jobs.items}
   initialSettings={jobs.items && !demoMode ? jobs.quickSettings : null}
   autoStart={jobs.autoStart}
-  demoJob={jobs.demoJob}
   demoStep={jobs.demoStep}
   {demoMode}
-  onRunningChange={(running) => (jobs.running = running)}
   onClose={() => {
     jobs.closePanel();
-    workspace.focusRename();
+    app.focusMain();
   }}
-  onSessionChanged={(state) => (workspace.data = state)}
   onError={(message) => notices.fail(message)}
 />
 
@@ -130,9 +159,7 @@
   {locale}
   open={!!notices.confirm}
   message={notices.confirm?.message ?? ""}
+  confirmLabel={notices.confirm?.confirmLabel}
   onConfirm={() => notices.confirm?.onConfirm()}
-  onCancel={() => (notices.confirm = null)}
+  onCancel={notices.cancelConfirm}
 />
-
-<!-- Errors from the backend are message keys; other text comes out as it is. -->
-<Toast message={translate(locale, notices.message)} error={notices.isError} onDismiss={notices.dismiss} />

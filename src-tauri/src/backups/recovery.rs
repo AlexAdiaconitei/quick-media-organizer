@@ -7,13 +7,12 @@
 
 use super::claims::LiveJobs;
 use super::{
-    backup_folders, create, files_in, hide, name_of, remove_if_empty, stamp, FOLDER, OLD_FOLDERS,
+    backup_folders, create, files_in, follow, hide, name_of, remove_if_empty, stamp, FOLDER,
+    OLD_FOLDERS,
 };
 use crate::cut::{move_to_free_name, names_beside, TrimNote, TrimStage};
 use crate::fs_util::{remove_file, rename_new};
-use crate::path_util::{
-    APP_FOLDER_NAME, BATCH_TEMP_PREFIX, REPLACING_PREFIX, TRIM_TEMP_PREFIX, UNDO_TEMP_PREFIX,
-};
+use crate::path_util::{BATCH_TEMP_PREFIX, REPLACING_PREFIX, TRIM_TEMP_PREFIX, UNDO_TEMP_PREFIX};
 use crate::state::AppState;
 use crate::storage::{is_inside, same_path};
 use std::path::{Path, PathBuf};
@@ -47,6 +46,10 @@ pub fn recover(state: &mut AppState) {
     let Some(album) = state.folder_path.clone() else {
         return;
     };
+    // Whatever happens with the rest: undoing depends on it.
+    if follow_backups(state) {
+        state.save();
+    }
     if own.folders.is_empty() && own.unfinished.is_empty() {
         return;
     }
@@ -283,26 +286,9 @@ fn bring_together(app_folder: &Path) {
 /// ended before saving it.
 fn follow_backups(state: &mut AppState) -> bool {
     let mut changed = false;
-    let moves = state
-        .undo_stack
-        .iter_mut()
-        .flat_map(|action| action.moves_mut());
-    for pair in moves {
-        let old = Path::new(&pair.from);
-        let Some(folder) = old.parent() else {
-            continue;
-        };
-        let app_folder = folder
-            .parent()
-            .filter(|app| app.file_name().is_some_and(|name| name == APP_FOLDER_NAME))
-            .filter(|_| OLD_FOLDERS.contains(&name_of(folder).as_str()));
-        let Some(app_folder) = app_folder else {
-            continue;
-        };
-        let new = app_folder.join(FOLDER).join(name_of(old));
-        if !old.exists() && new.is_file() {
-            pair.from = new.to_string_lossy().into_owned();
-            changed = true;
+    for action in &mut state.undo_stack {
+        for pair in action.moves_mut() {
+            changed |= follow(&mut pair.from);
         }
     }
     changed

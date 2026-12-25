@@ -368,6 +368,7 @@ fn replacement(album: &Path, backup: &str, original: &str, converted: &str) -> B
         original_path: text(&album.join(original)),
         converted_path: text(&album.join(converted)),
         converted_file: Fingerprint::of(&album.join(converted)).ok(),
+        note: None,
     }
 }
 

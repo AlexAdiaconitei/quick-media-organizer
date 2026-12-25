@@ -2,6 +2,7 @@ use super::{blocking, log_rust_error};
 use crate::batch::FfmpegCapabilities;
 use crate::capabilities::CapabilityStore;
 use crate::error_log::{ErrorEntry, ErrorLog, SharedErrorLog};
+use crate::shutdown::Closing;
 use tauri::{AppHandle, Manager, Runtime};
 
 async fn with_error_log<R: Runtime, T: Send + 'static>(
@@ -118,6 +119,12 @@ fn releases_url_from_endpoint(endpoint: &str) -> Option<String> {
     let marker = "/releases/";
     let index = endpoint.find(marker)?;
     Some(format!("{}/releases", &endpoint[..index]))
+}
+
+/// The answer to the `window-closing` event, once nothing is left to save.
+#[tauri::command]
+pub fn confirm_closing<R: Runtime>(app: AppHandle<R>, saved: bool) {
+    app.state::<Closing>().window_answered(saved);
 }
 
 #[tauri::command]

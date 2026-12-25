@@ -24,6 +24,8 @@ export function shortcutActions(app: App): Record<ShortcutAction, () => void> {
     options: flash("options", app.openOptions),
     trimStart: flash("trimStart", workspace.trimStartHere),
     trimEnd: flash("trimEnd", workspace.trimEndHere),
+    edit: flash("edit", app.editCurrent),
+    grid: flash("grid", app.openGrid),
     help: flash("help", app.openHelp),
     cancel: flash("cancel", () => workspace.armFolder(null)),
   };

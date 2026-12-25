@@ -106,20 +106,6 @@ impl TrimNote {
         Ok(note)
     }
 
-    /// Where `path`, one of those of a note in `folder`, is.
-    pub fn path_of(&self, folder: &Path, path: &str) -> PathBuf {
-        let mut full = std::path::absolute(folder).unwrap_or_else(|_| folder.to_path_buf());
-        for part in path.split('/') {
-            match part {
-                ".." => {
-                    full.pop();
-                }
-                name => full.push(name),
-            }
-        }
-        full
-    }
-
     /// Where the replacement stopped. Only looks at the disk through
     /// `file_at`, which describes the file at a path of the note, if any.
     pub fn stage(&self, file_at: impl Fn(&str) -> Option<Fingerprint>) -> TrimStage {
@@ -147,6 +133,20 @@ impl TrimNote {
             return TrimStage::OriginalAside { result_ready };
         }
         TrimStage::Unclear
+    }
+
+    /// One of the paths of a note that is in `folder`.
+    pub fn path_of(&self, folder: &Path, path: &str) -> PathBuf {
+        let mut full = std::path::absolute(folder).unwrap_or_else(|_| folder.to_path_buf());
+        for part in path.split('/') {
+            match part {
+                ".." => {
+                    full.pop();
+                }
+                name => full.push(name),
+            }
+        }
+        full
     }
 
     /// [`stage`](Self::stage) of a note that is in `folder`.

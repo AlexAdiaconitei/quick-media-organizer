@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { ClipEditor } from "$lib/editor/clipEditor.svelte";
   import type { TimelineEditor } from "$lib/editor/editor.svelte";
   import { formatClock } from "$lib/editor/time";
   import { format, t, type Locale } from "$lib/i18n";
@@ -9,16 +10,23 @@
   let {
     locale,
     editor,
+    clips = null,
+    summary = true,
     onDone,
   }: {
     locale: Locale;
     editor: TimelineEditor;
+    /// Edited instead of the parts, if there are.
+    clips?: ClipEditor | null;
+    summary?: boolean;
     onDone: () => void;
   } = $props();
 
   const ZOOM_STEP = 2;
 
-  const selectedNumber = $derived(editor.selected ? editor.segments.indexOf(editor.selected) + 1 : 0);
+  const edited = $derived(clips ?? editor);
+  const ranges = $derived(clips?.list ?? editor.segments);
+  const selectedNumber = $derived(edited.selected ? ranges.indexOf(edited.selected) + 1 : 0);
   const keptMs = $derived(
     editor.segments.reduce((sum, segment) => sum + segment.endMs - segment.startMs, 0),
   );
@@ -64,34 +72,24 @@
   <div class="group">
     {@render tool("timeline.markIn", "I", false, () => editor.markIn())}
     {@render tool("timeline.markOut", "O", false, () => editor.markOut())}
-    {#if restores}
+    {#if clips}
+      {@render tool("clips.add", "C", !clips.canAdd, () => clips.add())}
+      {@render tool("clips.duplicate", modLabel("D"), !clips.selected, () => clips.duplicate())}
+      {@render tool("clips.remove", "Del", !clips.selected, () => clips.remove())}
+    {:else if restores}
       {@render tool("timeline.restore", "", false, () => editor.restore())}
     {:else}
       {@render tool("timeline.remove", "Del", !editor.canRemove, () => editor.remove())}
     {/if}
-    {@render tool("timeline.split", "S", !editor.canSplit, () => editor.split())}
-    {@render tool("timeline.join", "", !editor.canJoin, () => editor.join())}
+    {#if !clips}
+      {@render tool("timeline.split", "S", !editor.canSplit, () => editor.split())}
+      {@render tool("timeline.join", "", !editor.canJoin, () => editor.join())}
+    {/if}
   </div>
 
   <div class="group">
-    {@render tool("timeline.undo", modLabel("Z"), !editor.canUndo, () => editor.undo())}
-    {@render tool("timeline.redo", modLabel("Shift+Z"), !editor.canRedo, () => editor.redo())}
-  </div>
-
-  <div class="group">
-    <button
-      type="button"
-      class="tool"
-      aria-pressed={editor.snapping}
-      title={t(locale, "timeline.snapHint")}
-      onmousedown={keepFocus}
-      onclick={() => (editor.snapping = !editor.snapping)}
-    >
-      {t(locale, "timeline.snap")}
-    </button>
-    {@render tool("timeline.zoomOut", "", false, () => editor.zoom(ZOOM_STEP), "−")}
-    {@render tool("timeline.zoomIn", "", false, () => editor.zoom(1 / ZOOM_STEP), "+")}
-    {@render tool("timeline.fit", "", false, () => editor.fit())}
+    {@render tool("timeline.undo", modLabel("Z"), !edited.canUndo, () => edited.undo())}
+    {@render tool("timeline.redo", modLabel("Shift+Z"), !edited.canRedo, () => edited.redo())}
   </div>
 </div>
 
@@ -104,16 +102,16 @@
         duration: formatClock(editor.marked.endMs - editor.marked.startMs),
       })}
     </span>
-  {:else if editor.selected}
-    {@const { id, startMs, endMs } = editor.selected}
-    <strong>{format(locale, "timeline.part", { number: selectedNumber })}</strong>
+  {:else if edited.selected}
+    {@const { id, startMs, endMs } = edited.selected}
+    <strong>{format(locale, clips ? "clips.clip" : "timeline.part", { number: selectedNumber })}</strong>
     {#key id}
       <TimeField
         {locale}
         showLabel
         label={t(locale, "timeline.start")}
         value={startMs}
-        onCommit={(ms) => editor.setEdge(id, "start", ms)}
+        onCommit={(ms) => edited.setEdge(id, "start", ms)}
         {onDone}
       />
       <TimeField
@@ -121,19 +119,38 @@
         showLabel
         label={t(locale, "timeline.end")}
         value={endMs}
-        onCommit={(ms) => editor.setEdge(id, "end", ms)}
+        onCommit={(ms) => edited.setEdge(id, "end", ms)}
         {onDone}
       />
     {/key}
   {:else}
-    <span>{t(locale, "timeline.hint")}</span>
+    <span>{t(locale, clips ? "clips.hint" : "timeline.hint")}</span>
   {/if}
-  <span class="summary">
-    {format(locale, editor.segments.length === 1 ? "timeline.onePart" : "timeline.parts", {
-      count: editor.segments.length,
-      duration: formatClock(keptMs),
-    })}
-  </span>
+  <div class="end">
+    {#if summary}
+      <span>
+        {format(locale, editor.segments.length === 1 ? "timeline.onePart" : "timeline.parts", {
+          count: editor.segments.length,
+          duration: formatClock(keptMs),
+        })}
+      </span>
+    {/if}
+    <div class="group">
+      <button
+        type="button"
+        class="tool"
+        aria-pressed={editor.snapping}
+        title={t(locale, "timeline.snapHint")}
+        onmousedown={keepFocus}
+        onclick={() => (editor.snapping = !editor.snapping)}
+      >
+        {t(locale, "timeline.snap")}
+      </button>
+      {@render tool("timeline.zoomOut", "", false, () => editor.zoom(ZOOM_STEP), "−")}
+      {@render tool("timeline.zoomIn", "", false, () => editor.zoom(1 / ZOOM_STEP), "+")}
+      {@render tool("timeline.fit", "", false, () => editor.fit())}
+    </div>
+  </div>
 </div>
 
 <style>
@@ -146,7 +163,7 @@
   }
 
   .toolbar {
-    gap: 0.5rem 1rem;
+    gap: 0.5rem 0.6rem;
   }
 
   .group {
@@ -195,7 +212,10 @@
     color: var(--text);
   }
 
-  .summary {
+  .end {
+    display: flex;
+    align-items: center;
+    gap: 0.8rem;
     margin-left: auto;
   }
 </style>

@@ -1,9 +1,10 @@
 <script lang="ts">
   /// Development only: the timeline over a made-up two hour match, or over a
-  /// real file with `?video=<url>`. Also `parts=50`, `locale=es` and `fps=`.
+  /// real file with `?video=<url>`. Also `parts=50`, `locale=es`, `fps=` and
+  /// `backdrop=1`.
   import { onMount } from "svelte";
 
-  import { demoCanvas, demoOptions } from "$lib/editor/demo";
+  import { demoCanvas, demoFrames, demoOptions, demoSound } from "$lib/editor/demo";
   import { TimelineEditor } from "$lib/editor/editor.svelte";
   import { timelineShortcuts } from "$lib/editor/shortcuts";
   import { timelineVideo } from "$lib/editor/videoPlayer";
@@ -17,6 +18,9 @@
   const locale = isLocale(requested) ? requested : "en";
   const video = params.get("video");
   const editor = new TimelineEditor(demoOptions(params));
+  const backdrop = params.has("backdrop")
+    ? { frames: demoFrames(editor.durationMs), sound: demoSound(editor.durationMs) }
+    : {};
 
   onMount(() => {
     const handleKeydown = createKeyHandler(timelineShortcuts(editor));
@@ -34,7 +38,7 @@
       <canvas width="640" height="360" {@attach demoCanvas(editor)}></canvas>
     {/if}
   </div>
-  <Timeline {locale} {editor} />
+  <Timeline {locale} {editor} {...backdrop} />
 </main>
 
 <style>

@@ -1,21 +1,18 @@
 //! Temporary files of a cut and the moment they get their final names.
 
 use super::container::Container;
-use super::files::{is_in_use, move_to_free_name, numbered_names, Fingerprint};
+use super::files::{is_in_use, move_to_free_name, numbered_names, Fingerprint, Publication};
+use super::names::{valid_stem, NAME_ENDING};
 use super::note::TrimNote;
 use super::{CutDestination, CutError, CutOutput, CutReport, CutRequest, CutWarning, KeepRange};
 use crate::backups;
-use crate::fs_util::{apply_timestamps, read_timestamps, rename_new, TimestampSnapshot};
+use crate::fs_util::{apply_timestamps, read_timestamps, rename_once_free, TimestampSnapshot};
 use crate::path_util::{shorten_stem, TRIM_TEMP_PREFIX};
-use crate::rename::sanitize_with_feedback;
 use crate::video::backup_file_name;
 use std::fs;
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-
-/// Room for what may follow the name of the video: `_cut (9999).webm`.
-const NAME_ENDING: usize = 20;
 
 /// Hidden files next to the destination, so giving them a name is a rename.
 /// Whatever is left when it goes away is deleted.
@@ -26,10 +23,10 @@ pub(super) struct Workspace {
 }
 
 impl Workspace {
-    pub fn new(folder: PathBuf) -> Self {
+    pub fn new(folder: PathBuf, tag: &str) -> Self {
         static COUNTER: AtomicU64 = AtomicU64::new(0);
         let id = format!(
-            "{}-{}-{}",
+            "{tag}{}-{}-{}",
             chrono::Local::now().format("%Y%m%d%H%M%S"),
             std::process::id(),
             COUNTER.fetch_add(1, Ordering::Relaxed)
@@ -130,29 +127,76 @@ impl PreparedCut {
     /// A replacement that did not go through ffmpeg.
     #[cfg(test)]
     pub fn replacing(source: &Path, content: &[u8], extension: &str, backup_dir: &Path) -> Self {
-        let mut space = Workspace::new(source.parent().unwrap().to_path_buf());
-        let result = space.temporary(extension);
-        fs::write(&result, content).unwrap();
-        Self {
-            source: source.to_path_buf(),
-            original: Fingerprint::of(source).unwrap(),
-            destination: CutDestination::ReplaceOriginal { confirmed: true },
-            output: CutOutput::Joined,
-            container: if extension == "mkv" {
-                Container::Mkv
-            } else {
-                Container::Mp4
-            },
-            results: vec![result],
-            pieces: vec![vec![KeepRange {
+        let request = CutRequest {
+            source: source.to_string_lossy().into_owned(),
+            keep: vec![KeepRange {
                 start_ms: 0,
                 end_ms: 5000,
                 name: None,
-            }]],
-            backup_dir: backup_dir.to_path_buf(),
-            warnings: Vec::new(),
+            }],
+            any_order: false,
+            output: CutOutput::Joined,
+            precision: super::CutPrecision::Keyframe,
+            destination: CutDestination::ReplaceOriginal { confirmed: true },
+        };
+        Self::fake(&request, content, extension, backup_dir, "")
+    }
+
+    /// Any cut with a single result that did not go through ffmpeg.
+    #[cfg(test)]
+    pub fn fake(
+        request: &CutRequest,
+        content: &[u8],
+        extension: &str,
+        backup_dir: &Path,
+        temp_tag: &str,
+    ) -> Self {
+        let source = Path::new(&request.source);
+        let mut space = Workspace::new(source.parent().unwrap().to_path_buf(), temp_tag);
+        let result = space.temporary(extension);
+        fs::write(&result, content).unwrap();
+        let container = if extension == "mkv" {
+            Container::Mkv
+        } else {
+            Container::Mp4
+        };
+        Self::new(
+            request,
+            Fingerprint::of(source).unwrap(),
             space,
+            container,
+            vec![result],
+            vec![request.keep.clone()],
+            backup_dir,
+            Vec::new(),
+        )
+    }
+
+    /// Leaves the result as it will be when it is published, so that whoever
+    /// has to recognise it afterwards can write down how. Of a cut with a
+    /// single result.
+    pub fn seal(&self) -> Result<Publication, CutError> {
+        self.date_results()?;
+        let temporary = &self.results[0];
+        let wanted = match self.destination {
+            CutDestination::ReplaceOriginal { .. } => self.names_in_place().next(),
+            _ => numbered_names(self.space.folder(), &self.stem(0), self.extension()).next(),
+        };
+        Ok(Publication {
+            temporary: temporary.clone(),
+            wanted: wanted.unwrap_or_default(),
+            file: Fingerprint::of(temporary)?,
+        })
+    }
+
+    fn date_results(&self) -> Result<(), CutError> {
+        let dates = Dates::of(&self.source)?;
+        for result in &self.results {
+            // Best effort: the files are good. Done before they get their
+            // names, so that they do not change any more afterwards.
+            let _ = dates.apply(result);
         }
+        Ok(())
     }
 
     /// Only renames, so it is quick enough to run with the app state locked.
@@ -160,12 +204,7 @@ impl PreparedCut {
         if !self.original.matches(&self.source) {
             return Err(CutError::SourceChanged);
         }
-        let dates = Dates::of(&self.source)?;
-        for result in &self.results {
-            // Best effort: the files are good. Done before they get their
-            // names, so that they do not change any more afterwards.
-            let _ = dates.apply(result);
-        }
+        self.date_results()?;
         let (outputs, backup, note) = match self.destination {
             CutDestination::ReplaceOriginal { .. } => {
                 let replaced = self.replace_original()?;
@@ -207,15 +246,15 @@ impl PreparedCut {
         let chosen = self.pieces[index][0]
             .name
             .as_deref()
-            .map(|name| sanitize_with_feedback(name).sanitized)
+            .map(valid_stem)
             .filter(|name| !name.is_empty());
         let source = self.source.file_stem().unwrap_or_default();
         let source = source.to_string_lossy();
         let source = shorten_stem(&source, NAME_ENDING);
         match (self.output, chosen) {
-            (CutOutput::Separate, Some(name)) => shorten_stem(&name, NAME_ENDING).to_string(),
+            (_, Some(name)) => name,
             (CutOutput::Separate, None) => format!("{source}_{:02}", index + 1),
-            (CutOutput::Joined, _) => format!("{source}_cut"),
+            (CutOutput::Joined, None) => format!("{source}_cut"),
         }
     }
 
@@ -246,7 +285,7 @@ impl PreparedCut {
         let mut output = names.next().ok_or_else(no_name)?;
         let aside = self.set_original_aside(&output)?;
         let placed = loop {
-            match rename_new(&self.results[0], &output) {
+            match rename_once_free(&self.results[0], &output) {
                 Err(error) if error.kind() == ErrorKind::AlreadyExists => {
                     // Taken a moment ago. The note must always say the truth.
                     let Some(next) = names.next() else {
@@ -263,7 +302,7 @@ impl PreparedCut {
         if let Err(error) = placed {
             // Between both renames the backup is the only original. If it
             // cannot return, the note stays to tell where it is.
-            rename_new(&aside.backup, &self.source).map_err(|undo| {
+            rename_once_free(&aside.backup, &self.source).map_err(|undo| {
                 CutError::Failed(format!(
                     "Could not replace the video ({error}) nor put it back ({undo}). It is in {}.",
                     aside.backup.display()
@@ -286,7 +325,7 @@ impl PreparedCut {
             backups::create(folder)?;
             let backup = folder.join(&name);
             let moved = self.write_note(&backup, output).and_then(|note| {
-                rename_new(&self.source, &backup).inspect_err(|_| {
+                rename_once_free(&self.source, &backup).inspect_err(|_| {
                     let _ = fs::remove_file(&note);
                 })?;
                 Ok(Aside { backup, note })
@@ -445,7 +484,7 @@ mod tests {
             assert_eq!(visible, 2, "the app folder and the temporary file");
             assert_eq!(note.original, format!("../../{name}"));
 
-            rename_new(&prepared.results[0], &output).unwrap();
+            crate::fs_util::rename_new(&prepared.results[0], &output).unwrap();
             assert_eq!(note.stage_on_disk(&backups), TrimStage::Replaced);
             assert_eq!(fs::read(aside.backup).unwrap(), b"original");
         }

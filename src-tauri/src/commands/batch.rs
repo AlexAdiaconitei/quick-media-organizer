@@ -1,13 +1,14 @@
 use super::{blocking, with_state};
 use crate::batch::desktop;
-use crate::batch::runner::{FfmpegEncoder, SharedBatchState};
-use crate::batch::{BatchEstimate, BatchJobStatus, BatchPreset, BatchSettings};
+use crate::batch::runner::FfmpegEncoder;
+use crate::batch::{BatchEstimate, BatchJobStatus, BatchPreset, BatchSettings, JobKind};
 use crate::capabilities::CapabilityStore;
+use crate::cut::{ChosenName, CutRequest};
 use crate::media::{IMAGE_EXTENSIONS, VIDEO_EXTENSIONS};
 use crate::models::MediaItem;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
-use tauri::{AppHandle, Manager, Runtime, State};
+use tauri::{AppHandle, Manager, Runtime};
 
 /// Metadata for files picked outside the open album.
 #[tauri::command]
@@ -114,7 +115,9 @@ pub async fn estimate_batch_size<R: Runtime>(
     .await
 }
 
-/// Returns as soon as the job is planned; progress arrives through events.
+/// Adds a conversion to the queue and returns as soon as it is planned;
+/// progress arrives through the events in [`desktop`]. Files that another job
+/// is using are skipped. `jobs.fileInUse` means that they all are.
 #[tauri::command]
 pub async fn start_batch_job<R: Runtime>(
     app: AppHandle<R>,
@@ -127,21 +130,71 @@ pub async fn start_batch_job<R: Runtime>(
     .await
 }
 
+/// Adds a cut to the same queue. Everything else about it goes through the
+/// commands and events of the other jobs.
 #[tauri::command]
-pub fn cancel_batch_job(batch: State<'_, SharedBatchState>, job_id: String) -> Result<(), String> {
-    batch.lock().map_err(|e| e.to_string())?.cancel(&job_id)
+pub async fn start_cut_job<R: Runtime>(
+    app: AppHandle<R>,
+    request: CutRequest,
+) -> Result<BatchJobStatus, String> {
+    blocking(&app, "start_cut_job", move |app| {
+        desktop::start_cut(app, &request)
+    })
+    .await
 }
 
+/// The names that the files of a cut would have, one per name wanted, and why
+/// those that are not the wanted one had to change.
 #[tauri::command]
-pub fn get_batch_job(
-    batch: State<'_, SharedBatchState>,
+pub async fn check_cut_names<R: Runtime>(
+    app: AppHandle<R>,
+    path: String,
+    folder: Option<String>,
+    exact: bool,
+    names: Vec<String>,
+) -> Result<Vec<ChosenName>, String> {
+    blocking(&app, "check_cut_names", move |_| {
+        let folder = folder.as_deref().map(Path::new);
+        crate::cut::check_names(Path::new(&path), folder, exact, &names)
+    })
+    .await
+}
+
+/// Where the originals would be kept if a job replaced them.
+#[tauri::command]
+pub async fn get_backup_folders<R: Runtime>(
+    app: AppHandle<R>,
+    kind: JobKind,
+    paths: Vec<String>,
+) -> Result<Vec<String>, String> {
+    blocking(&app, "get_backup_folders", move |app| {
+        desktop::backup_folders(app, kind, &paths)
+    })
+    .await
+}
+
+/// Works for any job, also for one that is still waiting. The rest go on. One
+/// that waits for its disk is over too, but what it had already done may only
+/// be recorded when the disk is back.
+#[tauri::command]
+pub async fn cancel_batch_job<R: Runtime>(app: AppHandle<R>, job_id: String) -> Result<(), String> {
+    blocking(&app, "cancel_batch_job", move |app| {
+        desktop::cancel_job(app, &job_id)
+    })
+    .await
+}
+
+/// For a job with `waiting_for`. `jobs.folderAway` means that the folder is
+/// still not there, and that nothing changed.
+#[tauri::command]
+pub async fn retry_batch_job<R: Runtime>(
+    app: AppHandle<R>,
     job_id: String,
 ) -> Result<BatchJobStatus, String> {
-    batch
-        .lock()
-        .map_err(|e| e.to_string())?
-        .snapshot(&job_id)
-        .ok_or_else(|| format!("Unknown batch job: {job_id}"))
+    blocking(&app, "retry_batch_job", move |app| {
+        desktop::retry_job(app, &job_id)
+    })
+    .await
 }
 
 /// Applies a finished job to the workspace it was started in. Safe to call
@@ -155,6 +208,13 @@ pub async fn finalize_batch_job<R: Runtime>(
         desktop::finalize_job(app, &job_id)
     })
     .await
+}
+
+/// In the order of the queue. Includes the last jobs that are over, so the
+/// window can pick up where it was after a reload.
+#[tauri::command]
+pub async fn list_jobs<R: Runtime>(app: AppHandle<R>) -> Result<Vec<BatchJobStatus>, String> {
+    blocking(&app, "list_jobs", |app| Ok(desktop::list_jobs(app))).await
 }
 
 /// Lists the media in a folder for a batch run, without opening it as an
@@ -220,15 +280,6 @@ fn is_under_named_dir(root: &Path, file: &Path, names: &[String]) -> bool {
     components
         .iter()
         .any(|component| names.contains(&component.as_os_str().to_string_lossy().to_lowercase()))
-}
-
-/// The job currently registered, if any. Lets the panel re-attach to a run
-/// that survived a window reload.
-#[tauri::command]
-pub async fn get_active_batch_job<R: Runtime>(
-    app: AppHandle<R>,
-) -> Result<Option<BatchJobStatus>, String> {
-    blocking(&app, "get_active_batch_job", |app| desktop::active_job(app)).await
 }
 
 #[cfg(test)]

@@ -10,7 +10,9 @@
     notice = "",
     disabled = false,
     screenshotDemo = false,
+    takeMarks,
     onApply,
+    onOpenEditor,
   }: {
     locale: Locale;
     videoRef?: HTMLVideoElement | null;
@@ -20,13 +22,16 @@
     notice?: string;
     disabled?: boolean;
     screenshotDemo?: boolean;
+    /// What was marked on this video when it left the screen.
+    takeMarks?: (video: string) => { start: number; end: number } | null;
     onApply: (trimStart: number, trimEnd: number) => void;
+    onOpenEditor: () => void;
   } = $props();
 
   let duration = $state(0);
   let trimStart = $state(0);
   let trimEnd = $state(0);
-  let lastVideoSrc = $state("");
+  let lastVideo = "";
 
   const canApply = $derived(
     ffmpegAvailable &&
@@ -66,24 +71,28 @@
     const nextDuration = videoRef.duration;
     if (!Number.isFinite(nextDuration) || nextDuration <= 0) return;
 
-    const src = videoRef.currentSrc || videoRef.src;
-    if (src !== lastVideoSrc) {
-      lastVideoSrc = src;
+    // Not its address: the same video may go on in a copy made for it, and the
+    // marks have to stay.
+    const video = videoRef.dataset.media || videoRef.currentSrc || videoRef.src;
+    if (video !== lastVideo) {
+      lastVideo = video;
       duration = nextDuration;
       if (screenshotDemo) {
         trimStart = nextDuration * 0.12;
         trimEnd = nextDuration * 0.78;
         videoRef.currentTime = trimStart + (trimEnd - trimStart) * 0.35;
       } else {
-        trimStart = 0;
-        trimEnd = nextDuration;
-        videoRef.currentTime = 0;
+        const marks = takeMarks?.(video);
+        trimStart = marks?.start ?? 0;
+        trimEnd = Math.min(marks?.end ?? nextDuration, nextDuration);
       }
       return;
     }
 
+    // A copy may last some milliseconds more, and that is nothing to trim.
+    const untouched = trimEnd >= duration - 0.05;
     duration = nextDuration;
-    trimEnd = Math.min(trimEnd, nextDuration);
+    trimEnd = untouched ? nextDuration : Math.min(trimEnd, nextDuration);
     trimStart = Math.min(trimStart, trimEnd - 0.05);
   }
 
@@ -242,6 +251,10 @@
       {t(locale, "trim.apply")}
     </button>
   </div>
+
+  <button type="button" class="ghost-btn trim-editor" {disabled} onclick={onOpenEditor}>
+    {t(locale, "trim.openEditor")}
+  </button>
 
   <p class="trim-hint">
     {format(locale, "trim.hint", {

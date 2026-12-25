@@ -1,7 +1,6 @@
 export const shell = {
   en: {
     appTitle: "Quick Media Organizer",
-    startupError: "Could not start the app. Check the error log.",
     common: {
       ok: "OK",
       cancel: "Cancel",
@@ -19,7 +18,6 @@ export const shell = {
   },
   es: {
     appTitle: "Quick Media Organizer",
-    startupError: "No se pudo iniciar la app. Revisa el registro de errores.",
     common: {
       ok: "OK",
       cancel: "Cancelar",

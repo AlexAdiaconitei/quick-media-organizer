@@ -107,6 +107,7 @@ impl Fixture {
                     name: None,
                 })
                 .collect(),
+            any_order: false,
             output: CutOutput::Joined,
             precision: CutPrecision::Keyframe,
             destination: CutDestination::Sibling,
@@ -124,6 +125,7 @@ impl Fixture {
                 tools: &self.tools,
                 video_backends: &|| Ok(Vec::new()),
                 backup_dir: &self.dir.path().join("backups"),
+                temp_tag: "",
                 cancel: &self.cancel,
                 on_progress,
             },
@@ -209,6 +211,112 @@ fn two_pieces_of_h264_with_reordered_frames() {
     let (output, info) = fixture.check(TWO, TWO_SECONDS);
     assert_eq!(output.file_name().unwrap(), "match_cut.mp4");
     assert!(info.video.has_b_frames);
+}
+
+/// A tiny picture of a moment, to tell one from another.
+fn picture(file: &Path, at: f64) -> Vec<u8> {
+    let result = no_window_command(&find_binary("ffmpeg").unwrap())
+        .args(["-v", "error", "-ss", &at.to_string(), "-i"])
+        .arg(file)
+        .args(["-frames:v", "1", "-vf", "scale=64:36,format=gray"])
+        .args(["-f", "rawvideo", "-"])
+        .output()
+        .unwrap();
+    assert_eq!(result.stdout.len(), 64 * 36, "no picture at {at}");
+    result.stdout
+}
+
+fn difference(one: &[u8], other: &[u8]) -> f64 {
+    let apart = |(a, b): (&u8, &u8)| f64::from(a.abs_diff(*b));
+    one.iter().zip(other).map(apart).sum::<f64>() / one.len() as f64
+}
+
+/// Checks that each moment of the result is the one of the original.
+fn shows(fixture: &Fixture, output: &Path, moments: &[(f64, f64)]) {
+    for &(at, original) in moments {
+        let shown = picture(output, at);
+        let closest = (0..30)
+            .map(|second| f64::from(second) + original.fract())
+            .min_by(|a, b| {
+                let away = |at: &f64| difference(&shown, &picture(&fixture.video, *at));
+                away(a).total_cmp(&away(b))
+            })
+            .unwrap();
+        assert_eq!(closest, original, "at {at} s");
+    }
+}
+
+/// Clips chosen by the user: the last one first, and two that overlap.
+#[test]
+fn clips_are_joined_as_listed() {
+    let Some(fixture) = Fixture::plain("match.mp4") else {
+        return;
+    };
+    let clips = [(20.0, 25.0), (0.0, 6.0), (4.0, 8.0)];
+    let mut request = fixture.request(&clips);
+    let refused = fixture.cut_with(&request, &|_| {}).unwrap_err();
+    assert_eq!(refused, CutError::InvalidRanges);
+
+    request.any_order = true;
+    let output = fixture.cut(&request).outputs[0].clone();
+    // The third one starts at the keyframe before: 0 s.
+    let info = SourceInfo::read(&fixture.tools, &output).unwrap();
+    assert!((info.duration - 19.0).abs() < 0.75, "{}", info.duration);
+    let sound = info.tracks.iter().find(|t| t.kind == TrackKind::Audio);
+    let offset = sound.unwrap().start.unwrap() - info.video.start.unwrap();
+    assert!(offset.abs() < 0.1, "{offset} s apart");
+    shows(
+        &fixture,
+        &output,
+        &[(2.5, 22.5), (7.5, 2.5), (13.5, 2.5), (17.5, 6.5)],
+    );
+
+    request.precision = exact(AudioMode::Aac);
+    let output = fixture.cut(&request).outputs[0].clone();
+    let info = SourceInfo::read(&fixture.tools, &output).unwrap();
+    assert!((info.duration - 15.0).abs() < 0.3, "{}", info.duration);
+    shows(&fixture, &output, &[(2.5, 22.5), (7.5, 2.5), (13.5, 6.5)]);
+}
+
+/// Without this, the second one would go back to the keyframe before it.
+#[test]
+fn a_clip_that_goes_on_where_the_last_one_ended_repeats_nothing() {
+    let Some(fixture) = Fixture::plain("match.mp4") else {
+        return;
+    };
+    let mut request = fixture.request(&[(20.0, 24.0), (10.0, 14.0), (14.0, 17.0)]);
+    request.any_order = true;
+    let output = fixture.cut(&request).outputs[0].clone();
+    let info = SourceInfo::read(&fixture.tools, &output).unwrap();
+    assert!((info.duration - 11.0).abs() < 0.5, "{}", info.duration);
+}
+
+#[test]
+fn clips_never_replace_the_original() {
+    let Some(fixture) = Fixture::plain("match.mp4") else {
+        return;
+    };
+    let before = fixture.hash();
+    let mut request = fixture.request(&[(20.0, 25.0), (0.0, 6.0)]);
+    request.any_order = true;
+    request.destination = CutDestination::ReplaceOriginal { confirmed: true };
+    let refused = fixture.cut_with(&request, &|_| {}).unwrap_err();
+    assert!(matches!(refused, CutError::InvalidRequest(_)), "{refused}");
+    assert_eq!(fixture.hash(), before);
+    assert_eq!(fixture.files(), ["match.mp4"]);
+}
+
+/// The editor asks for a name. It is never taken from another file.
+#[test]
+fn the_name_of_the_first_piece_names_the_joined_result() {
+    let Some(fixture) = Fixture::plain("match.mp4") else {
+        return;
+    };
+    let mut request = fixture.request(TWO);
+    request.keep[0].name = Some("final: home".into());
+    let names = [(); 2].map(|()| fixture.cut(&request).outputs[0].clone());
+    let names = names.map(|path| path.file_name().unwrap().to_string_lossy().into_owned());
+    assert_eq!(names, ["final home.mp4", "final home (2).mp4"]);
 }
 
 #[test]
@@ -567,6 +675,7 @@ fn an_exact_cut_works_on_every_available_encoder() {
                     tools: &fixture.tools,
                     video_backends: &|| Ok(vec![backend.clone()]),
                     backup_dir: fixture.dir.path(),
+                    temp_tag: "",
                     cancel: &fixture.cancel,
                     on_progress: &|_| {},
                 },
@@ -1140,6 +1249,7 @@ fn measure_long_cut() {
         let request = CutRequest {
             source: source.to_string_lossy().into_owned(),
             keep: vec![minutes(10, 55), minutes(70, 112)],
+            any_order: false,
             output: CutOutput::Joined,
             precision: CutPrecision::Keyframe,
             destination: CutDestination::Folder {
@@ -1154,6 +1264,7 @@ fn measure_long_cut() {
                 tools: &tools,
                 video_backends: &|| Ok(Vec::new()),
                 backup_dir: folder.path(),
+                temp_tag: "",
                 cancel: &AtomicBool::new(false),
                 on_progress: &|_| {},
             },

@@ -39,6 +39,22 @@
   box-shadow: 0 8px 24px rgba(255, 255, 255, 0.08);
 }
 
+.app-header .brand {
+  min-width: 0;
+}
+
+.home-btn {
+  flex: none;
+  padding: 0.5rem 0.9rem;
+  font-size: 0.88rem;
+}
+
+.folder-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .progress-wrap {
   flex: 1;
   max-width: 280px;
@@ -67,9 +83,43 @@
 }
 
 .toolbar-actions {
+  flex: none;
   display: flex;
   align-items: center;
   gap: 0.5rem;
+}
+
+.view-switch {
+  display: flex;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+}
+
+.view-switch button {
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 1.75rem;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+}
+
+.view-switch button:hover {
+  color: var(--text);
+}
+
+.view-switch button[aria-pressed="true"] {
+  background: var(--accent-soft);
+  color: var(--text);
+}
+
+.view-switch svg {
+  width: 15px;
+  height: 15px;
+  fill: currentColor;
 }
 
 .locale-switch {
@@ -110,6 +160,11 @@
   border: 1px solid var(--border);
   box-shadow: var(--shadow);
   animation: toastIn 180ms ease;
+}
+
+/* Over the picture: what is on its right is being used. */
+.app-shell:has(.editor) ~ .toast {
+  left: calc((100vw - clamp(320px, 28vw, 380px)) / 2);
 }
 
 /* Keeps the -50% centering that a plain slide would wipe out. */
@@ -198,6 +253,23 @@
   border-radius: 50%;
   background: var(--accent);
   box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+@media (max-width: 1100px) {
+  .app-header {
+    gap: 0.75rem;
+    padding: 0 1rem;
+  }
+
+  .app-header .ghost-btn,
+  .app-header .primary-btn {
+    padding: 0.5rem 0.75rem;
+    font-size: 0.84rem;
+  }
+
+  .progress-wrap {
+    min-width: 3.5rem;
+  }
 }
 
 @media (max-width: 768px) {
