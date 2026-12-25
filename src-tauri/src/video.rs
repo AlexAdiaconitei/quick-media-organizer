@@ -1,3 +1,4 @@
+use crate::child::end_with_app;
 use std::collections::hash_map::{DefaultHasher, HashMap};
 use std::fs;
 use std::hash::{Hash, Hasher};
@@ -102,6 +103,7 @@ impl FfmpegTools {
             .stderr(Stdio::piped())
             .spawn()
             .map_err(|error| format!("Failed to run ffmpeg: {error}"))?;
+        end_with_app(&child);
         // Drained on its own thread: a full pipe would stop ffmpeg.
         let stderr = child.stderr.take();
         let errors = std::thread::spawn(move || {
@@ -222,6 +224,7 @@ impl FfmpegTools {
         let mut child = command
             .spawn()
             .map_err(|e| format!("Failed to run ffmpeg: {e}"))?;
+        end_with_app(&child);
 
         // ffmpeg writes diagnostics to stderr; drain it on its own thread so a
         // full pipe buffer cannot deadlock the progress reader.

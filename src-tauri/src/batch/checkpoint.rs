@@ -15,6 +15,7 @@ use super::cutting::{self, Resume};
 use super::runner::{self, Interrupted, ItemPlan, PlannedItem};
 use super::{BatchItemState, BatchItemStatus, BatchJobStatus, BatchReplacement, BatchSettings};
 use crate::cut::CutError;
+use crate::path_util::BATCH_TEMP_PREFIX;
 
 const CHECKPOINT_DIR: &str = "jobs";
 /// Until 0.2.0 there was a single job, in the first of these that is valid.
@@ -128,7 +129,7 @@ fn take_up_again(
     };
     let Some(done) = finished.first() else {
         status.state = BatchItemState::Pending;
-        return Some(plan.clone());
+        return Some(with_new_temporary(plan));
     };
     status.state = BatchItemState::Done;
     status.progress = 1.0;
@@ -140,6 +141,20 @@ fn take_up_again(
         replacements.extend(finished);
     }
     None
+}
+
+/// The encoder of the last run may still hold the old one.
+fn with_new_temporary(plan: &ItemPlan) -> ItemPlan {
+    let mut plan = plan.clone();
+    if let ItemPlan::Encode(plan) = &mut plan {
+        let name = plan.temp_output.file_name().unwrap_or_default();
+        let name = name.to_string_lossy();
+        let stamp = chrono::Local::now().format("%Y%m%d%H%M%S%f");
+        let rest = name.strip_prefix(BATCH_TEMP_PREFIX).unwrap_or(&name);
+        let name = format!("{BATCH_TEMP_PREFIX}{stamp}-{rest}");
+        plan.temp_output.set_file_name(name);
+    }
+    plan
 }
 
 /// All the checkpoints. There is one of these for the whole app.
@@ -354,6 +369,9 @@ mod tests {
         );
         let output = &planned[1].plan.as_ref().unwrap().encode().final_output;
         assert!(output.ends_with("b.jpg"));
+        // Whoever was writing to the old one may not have stopped.
+        let temporary = &planned[1].plan.as_ref().unwrap().encode().temp_output;
+        assert_ne!(temporary.file_name().unwrap(), ".qmo-tmp-1-b.jpg");
         assert_eq!(loaded[0].job.replacements.len(), 1);
         assert!(!legacy.exists());
         assert_eq!(store.load().len(), 1, "it is in its new place");

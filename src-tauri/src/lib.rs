@@ -8,6 +8,7 @@ mod app_paths;
 mod armed_folder_tests;
 mod batch;
 mod capabilities;
+mod child;
 mod commands;
 mod cut;
 mod error_log;
