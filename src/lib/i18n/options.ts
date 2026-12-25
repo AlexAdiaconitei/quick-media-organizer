@@ -13,6 +13,9 @@ export const options = {
       recursiveHint: "Re-scans all subfolders and may change queue order.",
       videoSound: "Play videos with sound",
       videoSoundHint: "Autoplay with audio when reviewing clips.",
+      previewCache: "Space for video previews",
+      previewCacheHint:
+        "Copies of videos this computer cannot play directly. The oldest are deleted first.",
       renameMode: "Rename mode",
       renameFree: "Free names with auto counter",
       renamePrefix: "Prefix + counter",
@@ -36,6 +39,9 @@ export const options = {
       recursiveHint: "Vuelve a escanear subcarpetas y puede cambiar el orden de la cola.",
       videoSound: "Reproducir vídeos con sonido",
       videoSoundHint: "Autoplay con audio al revisar clips.",
+      previewCache: "Espacio para vistas previas de vídeo",
+      previewCacheHint:
+        "Copias de los vídeos que este equipo no reproduce directamente. Se borran antes las más antiguas.",
       renameMode: "Modo de renombrado",
       renameFree: "Nombres libres con contador",
       renamePrefix: "Prefijo + contador",
