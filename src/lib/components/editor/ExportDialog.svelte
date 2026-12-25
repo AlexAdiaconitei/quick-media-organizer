@@ -19,11 +19,18 @@
   } = $props();
 
   const exporting = $derived(editing.export);
-  const replaces = $derived(exporting.destination === "replace");
+  const clipping = $derived(editing.clipping);
+  const replaces = $derived(!clipping && exporting.destination === "replace");
+  const count = $derived(exporting.chosenClips.length);
+  const hasName = $derived(
+    clipping
+      ? count > 0 && (!exporting.joins || exporting.joinedName.trim() !== "")
+      : exporting.name.trim() !== "",
+  );
   const ready = $derived(
     !exporting.running &&
       // Nothing is replaced without saying where the original goes.
-      (replaces ? !!exporting.backupFolder : exporting.name.trim() !== "") &&
+      (replaces ? !!exporting.backupFolder : hasName) &&
       (exporting.destination !== "folder" || !!exporting.folder),
   );
   const presets = $derived(
@@ -35,17 +42,34 @@
     { value: "folder", label: "editor.folder" },
     { value: "replace", label: "editor.replace" },
   ];
+  /// Clips never take the place of the video they come from.
+  const destinations = $derived(
+    DESTINATIONS.filter(({ value }) => !clipping || value !== "replace"),
+  );
+
+  /// Those whose file will not be called as they are.
+  const changedNames = $derived(exporting.clipNames.filter(({ problem }) => problem));
+  const names = $derived.by(() => {
+    const first = exporting.clipNames[0]?.file ?? "";
+    const last = exporting.clipNames.at(-1)?.file ?? "";
+    return exporting.clipNames.length === 1
+      ? format(locale, "clips.willBeOne", { first })
+      : format(locale, "clips.willBe", { first, last });
+  });
+
+  $effect(() => exporting.checkNames());
 
   const fastHint = $derived.by(() => {
-    const { fastEarly } = editing;
-    if (fastEarly.length === 0) return t(locale, "editor.fastHint");
-    const most = Math.max(...fastEarly.map(({ startMs, realMs }) => startMs - realMs));
+    const early = editing.fastEarlyExport;
+    if (early.length === 0) return t(locale, "editor.fastHint");
+    const most = Math.max(...early.map(({ startMs, realMs }) => startMs - realMs));
     const seconds = new Intl.NumberFormat(locale, {
       minimumFractionDigits: 1,
       maximumFractionDigits: 1,
     }).format(most / 1000);
-    return format(locale, fastEarly.length === 1 ? "editor.fastEarlyOne" : "editor.fastEarly", {
-      count: fastEarly.length,
+    const texts = clipping ? "clips" : "editor";
+    return format(locale, `${texts}.${early.length === 1 ? "fastEarlyOne" : "fastEarly"}`, {
+      count: early.length,
       seconds,
     });
   });
@@ -65,6 +89,11 @@
     } catch (error) {
       notices.fail(error);
     }
+  }
+
+  /// The dialog starts on what it asks first.
+  function focusIfChosen(input: HTMLInputElement) {
+    if (input.checked) input.focus();
   }
 
   function submit(event: SubmitEvent) {
@@ -103,30 +132,76 @@
     tabindex="-1"
   >
     <form onsubmit={submit}>
-      <h2 id="export-title">{t(locale, "editor.exportTitle")}</h2>
+      <h2 id="export-title">{t(locale, clipping ? "clips.exportTitle" : "editor.exportTitle")}</h2>
 
       <div class="columns">
         <div class="column">
-          <label class="field">
-            <span class="legend">{t(locale, "editor.name")}</span>
-            <input
-              type="text"
-              autocomplete="off"
-              spellcheck="false"
-              disabled={replaces}
-              bind:value={
-                () => (replaces ? editing.name : exporting.name), (name) => (exporting.name = name)
-              }
-              {@attach (input) => {
-                input.focus();
-                input.select();
-              }}
-            />
-          </label>
+          {#if clipping}
+            <fieldset>
+              <legend class="legend">{t(locale, "clips.what")}</legend>
+              {#each [false, true] as onlyChecked (onlyChecked)}
+                {@const total = editing.clips?.[onlyChecked ? "checked" : "list"].length ?? 0}
+                <label class="checkbox-row">
+                  <input
+                    type="radio"
+                    name="export-clips"
+                    value={onlyChecked}
+                    disabled={total === 0}
+                    bind:group={exporting.onlyChecked}
+                    {@attach focusIfChosen}
+                  />
+                  <span>
+                    {format(locale, onlyChecked ? "clips.checked" : "clips.all", { count: total })}
+                  </span>
+                </label>
+              {/each}
+            </fieldset>
+            <fieldset>
+              <legend class="legend">{t(locale, "clips.as")}</legend>
+              {#each [false, true] as joins (joins)}
+                <label class="checkbox-row">
+                  <input
+                    type="radio"
+                    name="export-output"
+                    value={joins}
+                    bind:group={exporting.joins}
+                  />
+                  <span>{t(locale, joins ? "clips.joined" : "clips.separate")}</span>
+                </label>
+              {/each}
+              {#if exporting.joins}
+                <input
+                  type="text"
+                  class="indented"
+                  autocomplete="off"
+                  spellcheck="false"
+                  aria-label={t(locale, "editor.name")}
+                  bind:value={exporting.joinedName}
+                />
+              {/if}
+            </fieldset>
+          {:else}
+            <label class="field">
+              <span class="legend">{t(locale, "editor.name")}</span>
+              <input
+                type="text"
+                autocomplete="off"
+                spellcheck="false"
+                disabled={replaces}
+                bind:value={
+                  () => (replaces ? editing.name : exporting.name), (name) => (exporting.name = name)
+                }
+                {@attach (input) => {
+                  input.focus();
+                  input.select();
+                }}
+              />
+            </label>
+          {/if}
 
           <fieldset>
             <legend class="legend">{t(locale, "editor.where")}</legend>
-            {#each DESTINATIONS as { value, label } (value)}
+            {#each destinations as { value, label } (value)}
               <label class="checkbox-row">
                 <input
                   type="radio"
@@ -198,6 +273,22 @@
           </div>
         </div>
       </div>
+
+      {#if clipping && exporting.clipNames.length > 0}
+        <div class="names" role="status">
+          <p>{names}</p>
+          {#if changedNames.length > 0}
+            <p class="warning">{t(locale, "clips.changedNames")}</p>
+            <ul>
+              {#each exporting.clipNames as { file, problem, wanted }, index (index)}
+                {#if problem}
+                  <li>{format(locale, `clips.${problem}`, { wanted })} → {file}</li>
+                {/if}
+              {/each}
+            </ul>
+          {/if}
+        </div>
+      {/if}
 
       {#if exporting.error}
         <p class="error" role="alert">{translate(locale, exporting.error)}</p>
@@ -292,6 +383,29 @@
   .small {
     padding: 0.4rem 0.9rem;
     font-size: 0.82rem;
+  }
+
+  .names {
+    max-height: 7rem;
+    margin-top: 1rem;
+    overflow-y: auto;
+    color: var(--muted);
+    font-size: 0.82rem;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+  }
+
+  .names p,
+  .names ul {
+    margin: 0;
+  }
+
+  .names ul {
+    padding-left: 1.2rem;
+  }
+
+  .names .warning {
+    color: var(--text);
   }
 
   .error {

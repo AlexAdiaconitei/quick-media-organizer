@@ -1,11 +1,17 @@
 import type { TimelineEditor } from "./editor.svelte";
 import { pxToTime } from "./scale";
-import type { Edge } from "./segments";
 
 /// Pixels a pointer has to travel before a press becomes a drag.
 const THRESHOLD_PX = 2;
 /// Dragging this close to a border moves the view.
 const PAN_ZONE_PX = 16;
+
+/// What follows the pointer, once it has begun to.
+export interface Draggable {
+  dragTo(ms: number, snap: boolean): void;
+  endDrag(): void;
+  cancelDrag(): void;
+}
 
 export interface Grab {
   pointerId: number;
@@ -13,16 +19,16 @@ export interface Grab {
   x: number;
   /// Moves freely, without sticking to anything.
   free: boolean;
-  /// The edge that was grabbed; otherwise it is the playhead.
-  edge?: { id: number; edge: Edge; x: number };
+  /// What was grabbed, and where it is; otherwise it is the playhead.
+  target?: { drags: Draggable; x: number };
 }
 
-/// One pointer dragging an edge or the playhead. Events only take note of where
+/// One pointer dragging an edge, a new clip or the playhead. Events only take note of where
 /// it is: the work is done once per frame, however many arrive.
 export class TimelineDrag {
   readonly pointerId: number;
   #editor: TimelineEditor;
-  #edge: boolean;
+  #target: Draggable | null;
   #startX: number;
   #x: number;
   /// From the edge to where it was grabbed, so it does not jump.
@@ -33,16 +39,15 @@ export class TimelineDrag {
   #last = performance.now();
   #frame: number;
 
-  constructor(editor: TimelineEditor, { pointerId, x, free, edge }: Grab) {
+  constructor(editor: TimelineEditor, { pointerId, x, free, target }: Grab) {
     this.pointerId = pointerId;
     this.#editor = editor;
-    this.#edge = !!edge;
+    this.#target = target?.drags ?? null;
     this.#startX = x;
     this.#x = x;
-    this.#offset = edge ? x - edge.x : 0;
+    this.#offset = target ? x - target.x : 0;
     this.#free = free;
-    if (edge) editor.beginDrag(edge.id, edge.edge);
-    else editor.scrubTo(pxToTime(editor.scale, x), this.#snaps);
+    if (!target) editor.scrubTo(pxToTime(editor.scale, x), this.#snaps);
     this.#frame = requestAnimationFrame(this.#follow);
   }
 
@@ -56,9 +61,9 @@ export class TimelineDrag {
   finish(keep: boolean) {
     this.#apply();
     cancelAnimationFrame(this.#frame);
-    if (!this.#edge) this.#editor.endScrub();
-    else if (keep) this.#editor.endDrag();
-    else this.#editor.cancelDrag();
+    if (!this.#target) this.#editor.endScrub();
+    else if (keep) this.#target.endDrag();
+    else this.#target.cancelDrag();
   }
 
   get #snaps() {
@@ -86,7 +91,7 @@ export class TimelineDrag {
     this.#dirty = false;
     const { scale, widthPx } = this.#editor;
     const ms = pxToTime(scale, Math.min(widthPx, Math.max(0, this.#x - this.#offset)));
-    if (this.#edge) this.#editor.dragTo(ms, this.#snaps);
+    if (this.#target) this.#target.dragTo(ms, this.#snaps);
     else this.#editor.scrubTo(ms, this.#snaps);
   }
 }

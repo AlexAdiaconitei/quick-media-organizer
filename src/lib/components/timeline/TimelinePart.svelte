@@ -1,6 +1,6 @@
 <script lang="ts">
-  import type { TimelineEditor } from "$lib/editor/editor.svelte";
-  import { edgeLimits, type Edge, type Segment } from "$lib/editor/segments";
+  import type { RangeEditor } from "$lib/editor/editor.svelte";
+  import type { Edge, Segment } from "$lib/editor/segments";
   import { formatClock, formatPrecise } from "$lib/editor/time";
   import { format, type Locale } from "$lib/i18n";
 
@@ -9,22 +9,35 @@
     editor,
     segment,
     number,
+    noun = "timeline.part",
+    label,
     left,
     width,
+    lane = 0,
+    lanes,
     onReveal,
   }: {
     locale: Locale;
-    editor: TimelineEditor;
+    editor: RangeEditor;
     segment: Segment;
     number: number;
+    /// Start of the keys of its texts.
+    noun?: "timeline.part" | "clips.clip";
+    /// How long it lasts, unless told otherwise.
+    label?: string;
     /// Pixels, already kept close to the visible area.
     left: number;
     width: number;
+    /// Its row, for those that can overlap.
+    lane?: number;
+    lanes?: number;
     /// Something in here got the focus and has to be on screen.
     onReveal: (ms: number) => void;
   } = $props();
 
   const MIN_LABEL_PX = 110;
+  /// Room for the number alone, which finds it on the list.
+  const MIN_NUMBER_PX = 36;
 
   const selected = $derived(segment.id === editor.selected?.id);
 
@@ -32,7 +45,7 @@
   function handleKeydown(event: KeyboardEvent, edge: Edge) {
     if (event.ctrlKey || event.metaKey || event.altKey) return;
     const step = event.shiftKey ? Math.round(editor.fps) : 1;
-    const limits = edgeLimits(editor.segments, segment.id, edge, editor.durationMs);
+    const limits = editor.limits(segment.id, edge);
     if (event.key === "ArrowLeft" || event.key === "ArrowDown") {
       editor.nudgeEdge(segment.id, edge, -step);
     } else if (event.key === "ArrowRight" || event.key === "ArrowUp") {
@@ -51,7 +64,7 @@
 
 {#snippet handle(edge: Edge)}
   {@const ms = edge === "start" ? segment.startMs : segment.endMs}
-  {@const limits = edgeLimits(editor.segments, segment.id, edge, editor.durationMs)}
+  {@const limits = editor.limits(segment.id, edge)}
   <!-- Tab only stops at the edges of the selected part: with 50 parts, going
        through all of them would take 150 presses. -->
   <div
@@ -60,7 +73,7 @@
     tabindex={selected ? 0 : -1}
     data-edge={edge}
     data-id={segment.id}
-    aria-label={format(locale, edge === "start" ? "timeline.partStart" : "timeline.partEnd", { number })}
+    aria-label={format(locale, edge === "start" ? `${noun}Start` : `${noun}End`, { number })}
     aria-orientation="horizontal"
     aria-valuemin={limits?.startMs}
     aria-valuemax={limits?.endMs}
@@ -74,6 +87,9 @@
 
 <div
   class={["part", { selected }]}
+  data-id={segment.id}
+  style:top="{(lane / (lanes ?? 1)) * 100}%"
+  style:height="{100 / (lanes ?? 1)}%"
   style:left="{left}px"
   style:width="{width}px"
   style:--handle="{Math.max(3, Math.min(12, width / 4))}px"
@@ -83,7 +99,7 @@
     type="button"
     class="part-body"
     aria-pressed={selected}
-    aria-label={format(locale, "timeline.partRange", {
+    aria-label={format(locale, `${noun}Range`, {
       number,
       start: formatClock(segment.startMs),
       end: formatClock(segment.endMs),
@@ -92,7 +108,9 @@
     onclick={() => editor.select(segment.id)}
   >
     {#if width > MIN_LABEL_PX}
-      <span>{segment.name ?? formatClock(segment.endMs - segment.startMs)}</span>
+      <span>{label ?? formatClock(segment.endMs - segment.startMs)}</span>
+    {:else if lanes && width > MIN_NUMBER_PX}
+      <span>{number}</span>
     {/if}
   </button>
   {@render handle("start")}
@@ -102,7 +120,6 @@
 <style>
   .part {
     position: absolute;
-    inset-block: 0;
     border-radius: 5px;
     background: var(--part, #3a3835);
     box-shadow: inset 0 0 0 1px #5a5651;

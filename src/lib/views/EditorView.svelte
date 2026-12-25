@@ -1,15 +1,17 @@
 <script lang="ts">
   import { openPath } from "@tauri-apps/plugin-opener";
 
+  import ClipList from "../components/editor/ClipList.svelte";
   import ExportDialog from "../components/editor/ExportDialog.svelte";
   import ExportStatus from "../components/editor/ExportStatus.svelte";
+  import ModeSwitch from "../components/editor/ModeSwitch.svelte";
   import PartList from "../components/editor/PartList.svelte";
   import ResultSummary from "../components/editor/ResultSummary.svelte";
   import Timeline from "../components/timeline/Timeline.svelte";
   import VideoPreviewStatus from "../components/VideoPreviewStatus.svelte";
   import { segmentAt } from "../editor/segments";
   import { timelineVideo } from "../editor/videoPlayer";
-  import { t, translate } from "../i18n";
+  import { format, t, translate } from "../i18n";
   import { getApp } from "../state/app.svelte";
   import type { VideoEditing } from "../state/videoEditing.svelte";
   import { modLabel } from "../shortcuts";
@@ -23,7 +25,8 @@
   const timeline = $derived(editing.timeline);
   const preview = $derived(editing.preview);
   const drive = $derived(timeline && timelineVideo(timeline));
-  const onRemoved = $derived(!!timeline && !segmentAt(timeline.segments, timeline.playheadMs));
+  const clips = $derived(editing.clipping ? editing.clips : null);
+  const onRemoved = $derived(!!timeline && !clips && !segmentAt(timeline.segments, timeline.playheadMs));
 
   // The pictures of the timeline wait for the video itself.
   let decorated = false;
@@ -34,6 +37,11 @@
   }
 
   $effect(() => editing.follow());
+
+  const noticeText = $derived.by(() => {
+    if (editing.notice === "clipsMoved") return "clips.moved";
+    return clips && editing.notice === "recovered" ? "clips.recovered" : `editor.${editing.notice}`;
+  });
 
   const focusEditor = () => editing.root?.focus({ preventScroll: true });
   /// A click must not take the keyboard away from the editor.
@@ -68,7 +76,11 @@
           {t(locale, "editor.saveRetry")}
         </button>
       {:else if editing.saveState !== "none"}
-        {t(locale, editing.saveState === "saving" ? "editor.saving" : "editor.saved")}
+        {#if editing.saveState === "saving"}
+          {t(locale, "editor.saving")}
+        {:else}
+          {t(locale, clips ? "clips.saved" : "editor.saved")}
+        {/if}
       {/if}
     </p>
     <button
@@ -83,12 +95,16 @@
     <button
       type="button"
       class="ghost-btn"
-      title="{t(locale, 'editor.resultHint')} (P)"
+      title="{t(locale, clips ? 'clips.playAllHint' : 'editor.resultHint')} (P)"
       disabled={!editing.canExport}
       onmousedown={keepFocus}
       onclick={editing.toggleResult}
     >
-      {t(locale, timeline?.showingResult ? "editor.stopResult" : "editor.seeResult")}
+      {#if timeline?.showingResult}
+        {t(locale, "editor.stopResult")}
+      {:else}
+        {t(locale, clips ? "clips.playAll" : "editor.seeResult")}
+      {/if}
     </button>
     <button
       type="button"
@@ -107,14 +123,19 @@
     </div>
   {:else if editing.notice}
     <div class="notice" role="status">
-      <p>{t(locale, `editor.${editing.notice}`)}</p>
+      <p>{t(locale, noticeText)}</p>
       {#if editing.notice !== "replaced"}
         <button type="button" class="link" onclick={editing.startOver}>
-          {t(locale, "editor.startOver")}
+          {t(locale, editing.notice === "clipsMoved" ? "clips.discard" : "editor.startOver")}
         </button>
       {/if}
       <button type="button" class="link" onclick={editing.dismissNotice}>
-        {t(locale, editing.notice === "changed" ? "editor.keepCuts" : "editor.dismiss")}
+        {t(
+          locale,
+          editing.notice === "changed" || editing.notice === "clipsMoved"
+            ? "editor.keepCuts"
+            : "editor.dismiss",
+        )}
       </button>
     </div>
   {/if}
@@ -135,7 +156,11 @@
         ></video>
       {/if}
       <VideoPreviewStatus {locale} {preview} name={editing.name} onOpenExternal={openOutside} />
-      {#if timeline?.showingResult}
+      {#if clips?.playing}
+        <p class="tag">
+          {format(locale, "clips.playing", { number: clips.list.indexOf(clips.playing) + 1 })}
+        </p>
+      {:else if timeline?.showingResult}
         <p class="tag">{t(locale, "editor.showingResult")}</p>
       {:else if onRemoved}
         <p class="tag">{t(locale, "editor.removedHere")}</p>
@@ -144,10 +169,15 @@
 
     <aside>
       {#if timeline}
-        <ResultSummary {locale} {editing} />
-        <div class="parts">
-          <PartList {locale} editor={timeline} early={editing.early} onDone={focusEditor} />
-        </div>
+        <ModeSwitch {locale} {editing} />
+        {#if clips}
+          <ClipList {locale} {clips} early={editing.earlyClips} onDone={focusEditor} />
+        {:else}
+          <ResultSummary {locale} {editing} />
+          <div class="parts">
+            <PartList {locale} editor={timeline} early={editing.early} onDone={focusEditor} />
+          </div>
+        {/if}
       {:else}
         <p class="wait" role="status">{t(locale, editing.problem ?? "editor.loading")}</p>
       {/if}
@@ -159,6 +189,7 @@
     <Timeline
       {locale}
       editor={timeline}
+      {clips}
       frames={preview.strip}
       sound={preview.waveform}
       leadIns={editing.early}

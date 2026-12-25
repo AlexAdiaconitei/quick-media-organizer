@@ -1,12 +1,14 @@
 import { untrack } from "svelte";
 import { SvelteMap } from "svelte/reactivity";
 
+import { ClipEditor } from "../editor/clipEditor.svelte";
+import { CLIP_NAMES, clipsDuration, type Clips } from "../editor/clips";
 import { TimelineEditor } from "../editor/editor.svelte";
 import { duration, fastDuration, fastStarts, joinTouching } from "../editor/fastCut";
 import type { Range, Segments } from "../editor/segments";
 import { invokeLogged } from "../errorReporter";
 import { VideoPreview } from "../preview/videoPreview.svelte";
-import type { MediaProbe, OpenedEdit, VideoEdit } from "../types";
+import type { EditMode, KeepRange, MediaProbe, OpenedEdit, VideoEdit } from "../types";
 import { VideoExport } from "./videoExport.svelte";
 import type { Jobs } from "./jobs.svelte";
 
@@ -19,9 +21,28 @@ export interface EditorEntry {
   replaced?: boolean;
 }
 
-export type EditorNotice = "recovered" | "changed" | "replaced";
+/// `clipsMoved`: the video was replaced by its cuts, and the clips are still
+/// those of the original.
+export type EditorNotice = "recovered" | "changed" | "replaced" | "clipsMoved";
 
-/// One video open in the editor. Every cut is saved as soon as it is made, so
+/// What is saved, to tell what has to be saved again.
+interface Work {
+  kept: Segments;
+  exact: boolean;
+  mode: EditMode;
+  clips: Clips;
+  template: string;
+}
+
+const toRange = ({ start_ms, end_ms, name }: KeepRange) => ({
+  startMs: start_ms,
+  endMs: end_ms,
+  name,
+});
+
+/// One video open in the editor. Either parts of it are removed or clips are
+/// taken out of it. Both kinds of work are kept, whichever is on screen. Every
+/// cut is saved as soon as it is made, so
 /// that leaving, closing the app or losing power never costs more than what
 /// was being done at that moment.
 ///
@@ -34,6 +55,9 @@ export class VideoEditing {
 
   /// Missing until its length is known.
   timeline = $state.raw<TimelineEditor | null>(null);
+  /// Over the same timeline.
+  clips = $state.raw<ClipEditor | null>(null);
+  #mode = $state<EditMode>("parts");
   media = $state.raw<MediaProbe | null>(null);
   /// Why it cannot be edited, as a message key.
   problem = $state<string | null>(null);
@@ -57,23 +81,32 @@ export class VideoEditing {
   readonly fastEarly = $derived(fastStarts(this.parts, this.#keyframes));
   /// Same, for the kind of cut that is chosen.
   readonly early = $derived(this.exact ? [] : this.fastEarly);
-  readonly finalMs = $derived(
-    this.exact ? duration(this.parts) : fastDuration(this.parts, this.#keyframes),
+  readonly clipping = $derived(this.#mode === "clips");
+  /// Same, for each clip.
+  readonly earlyClips = $derived(this.exact ? [] : this.#earlyOf(this.clips?.list ?? []));
+  /// Same, of what is going to be exported with a fast cut.
+  readonly fastEarlyExport = $derived.by(() =>
+    this.clipping ? this.#earlyOf(this.export.chosenClips) : this.fastEarly,
   );
+  readonly finalMs = $derived.by(() => {
+    const keyframes = this.exact ? null : this.#keyframes;
+    if (this.clipping) return clipsDuration(this.export.chosenClips, this.export.joins, keyframes);
+    return keyframes ? fastDuration(this.parts, keyframes) : duration(this.parts);
+  });
   /// Of a fast cut, which keeps the quality and so the size of each second.
   readonly finalBytes = $derived(
     this.media ? (this.media.size_bytes * this.finalMs) / Math.max(1, this.media.duration_ms) : 0,
   );
-  /// Something is removed, and something is left.
+  /// Something is removed, and something is left. Or there are clips.
   readonly canExport = $derived.by(() => {
+    if (this.clipping) return !!this.clips?.list.length;
     const total = duration(this.parts);
     return !!this.timeline && total > 0 && total < this.timeline.durationMs;
   });
 
   #version = "";
   #closed = false;
-  /// What is saved, to tell what has to be saved again.
-  #saved: { kept: unknown; exact: boolean } | null = null;
+  #saved: Work | null = null;
   #exported = false;
   #next: { edit: VideoEdit | null } | null = null;
   #saving: Promise<void> | null = null;
@@ -109,43 +142,86 @@ export class VideoEditing {
     }
 
     const edit = opened?.edit ?? null;
+    // The cuts are already made in this video. The clips are not.
+    const usedUp = !!edit?.exported && !!opened?.changed;
     const timeline = new TimelineEditor({
       durationMs: media.duration_ms,
       fps: media.fps > 0 ? media.fps : 30,
-      segments: edit?.keep.map(({ start_ms, end_ms }) => ({ startMs: start_ms, endMs: end_ms })),
+      segments: usedUp
+        ? undefined
+        : edit?.keep.map(({ start_ms, end_ms }) => ({ startMs: start_ms, endMs: end_ms })),
+    });
+    const clips = new ClipEditor(timeline, {
+      video: this.name.replace(/\.[^.]+$/, ""),
+      clips: edit?.clips?.map(toRange),
+      template: edit?.clip_names,
     });
     this.#version = opened?.version ?? "";
     this.exact = edit?.exact ?? false;
-    this.#exported = edit?.exported ?? false;
+    this.#exported = !usedUp && !!edit?.exported;
+    // What is marked in the trim panel is a part to keep.
+    this.#mode = (!entry.keep && edit?.mode) || "parts";
     if (edit) {
-      this.notice = opened?.changed ? "changed" : "recovered";
+      this.notice = usedUp ? "clipsMoved" : opened?.changed ? "changed" : "recovered";
       if (this.saveState !== "failed") this.saveState = "saved";
     } else if (entry.replaced) {
       this.notice = "replaced";
     }
-    this.#saved = { kept: timeline.kept, exact: this.exact };
-    timeline.seek(edit?.playhead_ms ?? entry.atMs ?? 0);
+    this.#saved = this.#work(timeline, clips);
+    timeline.seek((usedUp ? null : edit?.playhead_ms) ?? entry.atMs ?? 0);
     if (entry.keep) timeline.keepOnly(entry.keep);
     this.media = media;
+    this.clips = clips;
     this.timeline = timeline;
+  }
+
+  get mode(): EditMode {
+    return this.#mode;
+  }
+
+  /// The work of the other mode stays as it is.
+  setMode = (mode: EditMode) => {
+    if (mode === this.#mode) return;
+    this.timeline?.pause();
+    this.timeline?.clearMarks();
+    this.#mode = mode;
+  };
+
+  #earlyOf(clips: Clips) {
+    return clips.flatMap((clip) => fastStarts([clip], this.#keyframes));
+  }
+
+  #work(timeline: TimelineEditor, clips: ClipEditor): Work {
+    return {
+      kept: timeline.kept,
+      exact: this.exact,
+      mode: this.#mode,
+      clips: clips.kept,
+      template: clips.template,
+    };
   }
 
   /// Saves what changed and finds out where its parts will really start.
   follow() {
-    const { timeline, exact } = this;
-    const kept = timeline?.kept;
+    const { timeline, clips } = this;
+    if (!timeline || !clips) return;
+    const work = this.#work(timeline, clips);
     // The rest reads and writes much more, and none of it is a new cut.
-    if (kept) untrack(() => this.#onChange(kept, exact));
+    untrack(() => this.#onChange(work));
   }
 
-  #onChange(kept: Segments, exact: boolean) {
-    if (!this.#saved) return;
-    if (kept !== this.#saved.kept || exact !== this.#saved.exact) {
-      this.#saved = { kept, exact };
-      this.#exported = false;
+  #onChange(work: Work) {
+    const saved = this.#saved;
+    if (!saved) return;
+    const changed = (Object.keys(work) as (keyof Work)[]).some((key) => work[key] !== saved[key]);
+    if (changed) {
+      this.#saved = work;
+      if (work.kept !== saved.kept || work.exact !== saved.exact) this.#exported = false;
       void this.save();
     }
-    void this.#findKeyframes(joinTouching(kept).map(({ startMs }) => startMs));
+    void this.#findKeyframes(
+      [...joinTouching(work.kept), ...work.clips].map(({ startMs }) => startMs),
+    );
   }
 
   /// Pictures and sound for the timeline, once the video itself can be seen:
@@ -162,17 +238,25 @@ export class VideoEditing {
   /// The changes it was warned about are fine.
   dismissNotice = () => {
     // From here on these cuts belong to the video as it is now.
-    if (this.notice === "changed") void this.save();
+    if (this.#asks) void this.save();
     this.notice = null;
   };
 
+  /// The notice is a question, and has to be answered.
+  get #asks(): boolean {
+    return this.notice === "changed" || this.notice === "clipsMoved";
+  }
+
   toggleResult = () => {
     if (this.timeline?.showingResult) this.timeline.pause();
+    else if (this.clipping) this.clips?.playAll();
     else this.timeline?.playResult();
   };
 
+  /// Only in the mode that is on screen, or in the one of the notice.
   startOver = () => {
-    this.timeline?.startOver();
+    if (this.clipping || this.notice === "clipsMoved") this.clips?.startOver();
+    else this.timeline?.startOver();
     this.notice = null;
   };
 
@@ -221,13 +305,20 @@ export class VideoEditing {
   }
 
   #edit(): VideoEdit | null {
-    const { timeline } = this;
-    if (!timeline || timeline.untouched) return null;
+    const { timeline, clips } = this;
+    if (!timeline || !clips || (timeline.untouched && clips.empty)) return null;
     return {
       keep: timeline.kept.map(({ startMs, endMs }) => ({ start_ms: startMs, end_ms: endMs })),
       playhead_ms: timeline.playheadMs,
       exact: this.exact,
       exported: this.#exported,
+      mode: this.#mode,
+      clips: clips.kept.map(({ startMs, endMs, name }) => ({
+        start_ms: startMs,
+        end_ms: endMs,
+        name: name ?? null,
+      })),
+      clip_names: clips.template === CLIP_NAMES ? null : clips.template,
     };
   }
 
@@ -254,9 +345,9 @@ export class VideoEditing {
   async leave(): Promise<boolean> {
     this.timeline?.pause();
     // Unanswered, the question about the video that changed has to come back.
-    if (this.notice !== "changed" && !this.timeline?.untouched) await this.save();
+    if (!this.#asks && this.#edit()) await this.save();
     else await this.#saving;
-    return this.saveState !== "failed" || !this.timeline || this.timeline.untouched;
+    return this.saveState !== "failed" || !this.#edit();
   }
 
   close() {

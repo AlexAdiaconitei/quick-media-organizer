@@ -27,6 +27,7 @@ pub enum NameProblem {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ChosenName {
+    pub wanted: String,
     /// Without the extension.
     pub name: String,
     pub file: String,
@@ -82,6 +83,7 @@ fn choose(folder: &Path, source: &str, extension: &str, wanted: &[String]) -> Ve
                 .into_owned();
         }
         ChosenName {
+            wanted: wanted.trim().to_string(),
             file: format!("{name}.{extension}"),
             name,
             problem,

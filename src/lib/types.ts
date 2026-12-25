@@ -157,19 +157,37 @@ export type CutDestination =
 
 export interface CutRequest {
   source: string;
-  /// What stays, in order and without overlaps.
+  /// What stays, in order and without overlaps unless `any_order`.
   keep: KeepRange[];
+  /// They are clips: they go as listed, and may overlap.
+  any_order?: boolean;
   output: "joined" | "separate";
   precision: { mode: "keyframe" } | { mode: "exact"; video: VideoSettings };
   destination: CutDestination;
 }
 
-/// Cuts that have not been exported, as they are stored.
+/// Answer of `check_cut_names`: what the file of a cut would be called.
+export interface ChosenName {
+  wanted: string;
+  /// Without the extension.
+  name: string;
+  file: string;
+  /// Why it is not the name that was asked for.
+  problem: "invalid" | "repeated" | "taken" | null;
+}
+
+export type EditMode = "parts" | "clips";
+
+/// What has not been exported, as it is stored. Each mode has its own.
 export interface VideoEdit {
   keep: KeepRange[];
   playhead_ms: number;
   exact: boolean;
   exported: boolean;
+  mode: EditMode;
+  clips: KeepRange[];
+  /// Null for the usual one.
+  clip_names: string | null;
 }
 
 /// Answer of `open_video_edit`.

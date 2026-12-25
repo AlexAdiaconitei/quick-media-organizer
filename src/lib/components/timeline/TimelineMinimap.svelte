@@ -1,7 +1,15 @@
 <script lang="ts">
   import type { TimelineEditor } from "$lib/editor/editor.svelte";
+  import type { Segment } from "$lib/editor/segments";
 
-  let { editor }: { editor: TimelineEditor } = $props();
+  let {
+    editor,
+    ranges = editor.segments,
+  }: {
+    editor: TimelineEditor;
+    /// What to show: the parts, unless told otherwise.
+    ranges?: readonly Segment[];
+  } = $props();
 
   let widthPx = $state(0);
   /// Where inside the window it was grabbed, in milliseconds from its centre.
@@ -44,7 +52,7 @@
   onpointerup={handleUp}
   onpointercancel={handleUp}
 >
-  {#each editor.segments as segment (segment.id)}
+  {#each ranges as segment (segment.id)}
     <div
       class="minimap-part"
       style:left={percent(segment.startMs)}
