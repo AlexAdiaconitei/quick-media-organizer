@@ -1,12 +1,14 @@
 use crate::models::{MediaItem, MediaKind, SortMode};
-use crate::path_util::{is_path_in_ignored_dir, IGNORED_FOLDER_NAMES};
-use crate::path_util::{BATCH_TEMP_PREFIX, TRIM_TEMP_PREFIX, UNDO_TEMP_PREFIX};
+use crate::path_util::{
+    BATCH_TEMP_PREFIX, IGNORED_FOLDER_NAMES, TRIM_TEMP_PREFIX, UNDO_TEMP_PREFIX,
+};
 use chrono::{DateTime, Utc};
-use rayon::prelude::*;
+use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 use walkdir::WalkDir;
 
 pub const IMAGE_EXTENSIONS: &[&str] = &[
@@ -15,7 +17,6 @@ pub const IMAGE_EXTENSIONS: &[&str] = &[
 pub const VIDEO_EXTENSIONS: &[&str] = &[
     "mp4", "mov", "m4v", "avi", "mkv", "3gp", "webm", "mts", "m2ts", "ts", "mpg",
 ];
-const IGNORED_DIRS: &[&str] = IGNORED_FOLDER_NAMES;
 
 pub fn is_media_extension(ext: &str) -> bool {
     let ext = ext.to_ascii_lowercase();
@@ -26,6 +27,132 @@ pub fn is_video_extension(ext: &str) -> bool {
     VIDEO_EXTENSIONS.contains(&ext.to_ascii_lowercase().as_str())
 }
 
+/// What one look at an album finds, before opening any file.
+#[derive(Debug, Default)]
+pub struct Album {
+    /// Not sorted.
+    pub items: Vec<MediaItem>,
+    /// Every folder below the root, relative to it and with `/`.
+    pub subfolders: Vec<String>,
+    /// Whether `items` includes the subfolders.
+    pub recursive: bool,
+    /// Files below the root that are not in `items`.
+    pub subfolder_media: usize,
+}
+
+/// Which files of an album are for review.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Scope {
+    Root,
+    /// The root, unless all there is to review is in the subfolders.
+    RootIfAny,
+    WithSubfolders,
+}
+
+struct FoundFile {
+    path: PathBuf,
+    in_root: bool,
+    size: u64,
+    modified: Option<SystemTime>,
+}
+
+impl FoundFile {
+    fn read(path: PathBuf) -> Self {
+        let meta = fs::metadata(&path).ok();
+        Self {
+            in_root: true,
+            size: meta.as_ref().map_or(0, fs::Metadata::len),
+            modified: meta.and_then(|meta| meta.modified().ok()),
+            path,
+        }
+    }
+
+    fn extension(&self) -> String {
+        self.path
+            .extension()
+            .and_then(|extension| extension.to_str())
+            .unwrap_or_default()
+            .to_ascii_lowercase()
+    }
+
+    fn is_video(&self) -> bool {
+        is_video_extension(&self.extension())
+    }
+}
+
+/// Reads the whole tree, once.
+pub fn read_album(root: &Path, scope: Scope) -> Result<Album, String> {
+    let (files, subfolders) = walk(root, usize::MAX)?;
+    let below = files.iter().filter(|file| !file.in_root).count();
+    let recursive = match scope {
+        Scope::Root => false,
+        Scope::RootIfAny => below > 0 && below == files.len(),
+        Scope::WithSubfolders => true,
+    };
+    Ok(Album {
+        items: group_live_photos(files.into_iter().filter(|file| recursive || file.in_root)),
+        subfolders,
+        recursive,
+        subfolder_media: if recursive { 0 } else { below },
+    })
+}
+
+/// The media and the folders below `root`, without entering the ones the app
+/// ignores. On Windows size and date come with the listing, so no file is
+/// touched.
+fn walk(root: &Path, max_depth: usize) -> Result<(Vec<FoundFile>, Vec<String>), String> {
+    #[cfg(test)]
+    walks::count();
+
+    let mut files = Vec::new();
+    let mut folders = Vec::new();
+    let entries = WalkDir::new(root)
+        .max_depth(max_depth)
+        .into_iter()
+        .filter_entry(keeps_walking);
+    for entry in entries {
+        #[cfg(test)]
+        walks::count_entry();
+        let entry = match entry {
+            Ok(entry) => entry,
+            // Reported rather than swallowed: an unreadable folder must not
+            // look like an empty one.
+            Err(error) if error.depth() == 0 => {
+                return Err(format!("Cannot read {}: {error}", root.display()))
+            }
+            Err(_) => continue,
+        };
+        if entry.depth() == 0 {
+            continue;
+        }
+        let path = entry.path();
+        if entry.file_type().is_dir() {
+            if let Ok(relative) = path.strip_prefix(root) {
+                folders.push(relative.to_string_lossy().replace('\\', "/"));
+            }
+            continue;
+        }
+        if !is_supported_file(path) {
+            continue;
+        }
+        let meta = if entry.file_type().is_symlink() {
+            fs::metadata(path).ok()
+        } else {
+            entry.metadata().ok()
+        };
+        if let Some(meta) = meta.filter(fs::Metadata::is_file) {
+            files.push(FoundFile {
+                in_root: entry.depth() == 1,
+                size: meta.len(),
+                modified: meta.modified().ok(),
+                path: entry.into_path(),
+            });
+        }
+    }
+    folders.sort();
+    Ok((files, folders))
+}
+
 /// Skips an ignored folder *and everything under it*, so the app's own
 /// `.quick-media-organizer/trim-backups` never shows up as a destination.
 fn keeps_walking(entry: &walkdir::DirEntry) -> bool {
@@ -33,113 +160,57 @@ fn keeps_walking(entry: &walkdir::DirEntry) -> bool {
         || !entry
             .file_name()
             .to_str()
-            .is_some_and(|name| IGNORED_DIRS.contains(&name))
+            .is_some_and(|name| IGNORED_FOLDER_NAMES.contains(&name))
 }
 
-pub fn list_subfolders(root: &Path) -> Vec<String> {
-    let mut folders = Vec::new();
+/// How many times this thread has gone through a folder, and past how many
+/// files and folders.
+#[cfg(test)]
+pub mod walks {
+    use std::cell::Cell;
 
-    if !root.is_dir() {
-        return folders;
+    thread_local!(static SEEN: Cell<(usize, usize)> = const { Cell::new((0, 0)) });
+
+    pub(super) fn count() {
+        let (walks, entries) = SEEN.get();
+        SEEN.set((walks + 1, entries));
     }
 
-    for entry in WalkDir::new(root)
-        .min_depth(1)
-        .into_iter()
-        .filter_entry(keeps_walking)
-        .filter_map(Result::ok)
-    {
-        if !entry.file_type().is_dir() {
-            continue;
-        }
-
-        if let Ok(relative) = entry.path().strip_prefix(root) {
-            folders.push(relative.to_string_lossy().replace('\\', "/"));
-        }
+    pub(super) fn count_entry() {
+        let (walks, entries) = SEEN.get();
+        SEEN.set((walks, entries + 1));
     }
 
-    folders.sort();
-    folders.dedup();
-    folders
+    pub fn during<T>(work: impl FnOnce() -> T) -> (usize, usize, T) {
+        SEEN.set((0, 0));
+        let result = work();
+        let (walks, entries) = SEEN.get();
+        (walks, entries, result)
+    }
 }
 
-/// Media the queue is missing while "include subfolders" is off: everything
-/// below `root` at any depth, skipping the app's own folders.
-pub fn count_root_subfolder_media(root: &Path) -> usize {
-    WalkDir::new(root)
-        .min_depth(2)
-        .into_iter()
-        .filter_entry(keeps_walking)
-        .filter_map(Result::ok)
-        .filter(|entry| entry.file_type().is_file() && is_supported_file(entry.path()))
-        .count()
-}
-
+/// The media of a folder that is not being opened as an album.
 pub fn scan_folder(root: &Path, recursive: bool) -> Result<Vec<MediaItem>, String> {
-    let mut files: Vec<PathBuf> = Vec::new();
-
-    if recursive {
-        for entry in WalkDir::new(root)
-            .min_depth(1)
-            .into_iter()
-            .filter_map(Result::ok)
-        {
-            if !entry.file_type().is_file() {
-                continue;
-            }
-
-            let path = entry.path();
-            if is_path_in_ignored_dir(root, path) {
-                continue;
-            }
-
-            if is_supported_file(path) {
-                files.push(path.to_path_buf());
-            }
-        }
-    } else {
-        // Reported rather than swallowed: an unreadable folder must not look
-        // like an empty one.
-        let entries =
-            fs::read_dir(root).map_err(|e| format!("Cannot read {}: {e}", root.display()))?;
-        for entry in entries.filter_map(Result::ok) {
-            let path = entry.path();
-            if path.is_file() && is_supported_file(&path) {
-                files.push(path);
-            }
-        }
-    }
-
-    let mut grouped = group_live_photos(&files);
-    sort_items(&mut grouped, SortMode::ExifDate);
-    Ok(grouped)
+    let (files, _) = walk(root, if recursive { usize::MAX } else { 1 })?;
+    let mut items = group_live_photos(files);
+    sort_items(&mut items, SortMode::ExifDate);
+    Ok(items)
 }
 
-pub fn build_media_item_from_paths(path_strs: &[String]) -> MediaItem {
-    let paths: Vec<PathBuf> = path_strs.iter().map(PathBuf::from).collect();
-    let kind = if paths.len() >= 2 && detect_live_photo_pair(&paths).is_some() {
+pub fn build_media_item_from_paths(paths: &[String]) -> MediaItem {
+    let files: Vec<_> = paths
+        .iter()
+        .map(|path| FoundFile::read(path.into()))
+        .collect();
+    let is_pair = files.len() >= 2
+        && files.iter().any(FoundFile::is_video)
+        && files.iter().any(|file| !file.is_video());
+    let kind = if is_pair {
         MediaKind::LivePhoto
     } else {
         MediaKind::Single
     };
-    build_media_item_fast(&paths, kind)
-}
-
-pub fn enrich_exif_dates_for_sort(items: &mut [MediaItem]) {
-    items.par_iter_mut().for_each(|item| {
-        if item.is_video || item.exif_date.is_some() {
-            return;
-        }
-        let primary = PathBuf::from(&item.paths[0]);
-        item.exif_date = read_exif_date_only(&primary);
-    });
-}
-
-pub fn prepare_sorted_items(items: &mut [MediaItem], mode: SortMode) {
-    if mode == SortMode::ExifDate {
-        enrich_exif_dates_for_sort(items);
-    }
-    sort_items(items, mode);
+    build_media_item(&files, kind)
 }
 
 pub fn enrich_item_metadata(item: &mut MediaItem) {
@@ -164,13 +235,19 @@ pub fn enrich_item_metadata(item: &mut MediaItem) {
     }
 }
 
+/// What else is known about the file goes when it is not the same any more. Its
+/// date stays: it decides the place in the queue.
 pub fn refresh_item_size(item: &mut MediaItem) {
+    let previous = item.size_bytes;
     item.size_bytes = item
         .paths
         .iter()
         .filter_map(|path| fs::metadata(path).ok())
         .map(|meta| meta.len())
         .sum();
+    if item.size_bytes != previous {
+        (item.width, item.height, item.duration_ms) = (None, None, None);
+    }
 }
 
 pub fn diagnose_media_file(path: &Path) -> crate::models::MediaFileDiagnosis {
@@ -266,128 +343,69 @@ fn is_typescript(path: &Path) -> bool {
             .map_or(true, |()| header[0] != 0x47 && header[4] != 0x47)
 }
 
-fn group_key(path: &Path) -> String {
-    let parent = path
-        .parent()
-        .map(|p| p.to_string_lossy().to_string())
-        .unwrap_or_default();
-    let stem = path
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .unwrap_or_default();
-    format!("{parent}|{stem}")
-}
-
-fn group_live_photos(files: &[PathBuf]) -> Vec<MediaItem> {
-    let mut groups: HashMap<String, Vec<PathBuf>> = HashMap::new();
-
-    for path in files {
+/// A photo and a video with the same name in the same folder are one item.
+fn group_live_photos(files: impl IntoIterator<Item = FoundFile>) -> Vec<MediaItem> {
+    let mut groups: HashMap<PathBuf, Vec<FoundFile>> = HashMap::new();
+    for file in files {
         groups
-            .entry(group_key(path))
+            .entry(file.path.with_extension(""))
             .or_default()
-            .push(path.clone());
+            .push(file);
     }
 
-    let mut items = Vec::new();
-    let mut seen_groups = std::collections::HashSet::new();
-
-    for path in files {
-        let key = group_key(path);
-        if !seen_groups.insert(key.clone()) {
-            continue;
+    let mut items = Vec::with_capacity(groups.len());
+    for mut group in groups.into_values() {
+        let image = group.iter().rposition(|file| !file.is_video());
+        let video = group.iter().rposition(FoundFile::is_video);
+        if let (Some(image), Some(video)) = (image, video) {
+            // The later one first, so the other keeps its place.
+            let later = group.remove(image.max(video));
+            let earlier = group.remove(image.min(video));
+            let pair = if image > video {
+                [later, earlier]
+            } else {
+                [earlier, later]
+            };
+            items.push(build_media_item(&pair, MediaKind::LivePhoto));
         }
-
-        let group = groups.remove(&key).unwrap_or_default();
-        let pair = detect_live_photo_pair(&group);
-        if let Some(pair) = pair {
-            items.push(build_media_item_fast(&pair, MediaKind::LivePhoto));
-            let paired: std::collections::HashSet<_> = pair.iter().collect();
-            for candidate in group {
-                if !paired.contains(&candidate) {
-                    items.push(build_media_item_fast(&[candidate], MediaKind::Single));
-                }
-            }
-        } else {
-            for candidate in group {
-                items.push(build_media_item_fast(&[candidate], MediaKind::Single));
-            }
-        }
+        items.extend(
+            group
+                .into_iter()
+                .map(|file| build_media_item(&[file], MediaKind::Single)),
+        );
     }
-
     items
 }
 
-fn detect_live_photo_pair(group: &[PathBuf]) -> Option<Vec<PathBuf>> {
-    if group.len() < 2 {
-        return None;
-    }
-
-    let mut image: Option<PathBuf> = None;
-    let mut video: Option<PathBuf> = None;
-
-    for path in group {
-        let ext = path
-            .extension()
-            .and_then(|e| e.to_str())
-            .unwrap_or_default()
-            .to_ascii_lowercase();
-
-        if is_video_extension(&ext) {
-            video = Some(path.clone());
-        } else if IMAGE_EXTENSIONS.contains(&ext.as_str()) {
-            image = Some(path.clone());
-        }
-    }
-
-    match (image, video) {
-        (Some(img), Some(vid)) => Some(vec![img, vid]),
-        _ => None,
-    }
-}
-
-fn build_media_item_fast(paths: &[PathBuf], kind: MediaKind) -> MediaItem {
-    let primary = &paths[0];
-    let file_name = primary
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or_default()
-        .to_string();
-    let extension = primary
-        .extension()
-        .and_then(|e| e.to_str())
-        .unwrap_or_default()
-        .to_ascii_lowercase();
-
-    let mut modified_at = None;
-    let mut size_bytes = 0u64;
-    for path in paths {
-        if let Ok(meta) = fs::metadata(path) {
-            size_bytes += meta.len();
-            if path == primary {
-                modified_at = meta.modified().ok().map(|t| {
-                    DateTime::<Utc>::from(t)
-                        .format("%Y-%m-%d %H:%M:%S")
-                        .to_string()
-                });
-            }
-        }
-    }
-
+/// The first file is the one that is shown.
+fn build_media_item(files: &[FoundFile], kind: MediaKind) -> MediaItem {
+    let primary = &files[0];
+    let extension = primary.extension();
     MediaItem {
-        id: primary.to_string_lossy().to_string(),
-        paths: paths
+        id: primary.path.to_string_lossy().to_string(),
+        paths: files
             .iter()
-            .map(|p| p.to_string_lossy().to_string())
+            .map(|file| file.path.to_string_lossy().to_string())
             .collect(),
-        file_name,
-        extension: extension.clone(),
+        file_name: primary
+            .path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or_default()
+            .to_string(),
         exif_date: None,
-        modified_at,
-        size_bytes,
+        modified_at: primary.modified.map(|time| {
+            DateTime::<Utc>::from(time)
+                .format("%Y-%m-%d %H:%M:%S")
+                .to_string()
+        }),
+        size_bytes: files.iter().map(|file| file.size).sum(),
         is_video: is_video_extension(&extension),
+        extension,
         kind,
         width: None,
         height: None,
+        duration_ms: None,
     }
 }
 
@@ -395,15 +413,6 @@ struct ExifFields {
     exif_date: Option<String>,
     width: Option<u32>,
     height: Option<u32>,
-}
-
-fn read_exif_date_only(path: &Path) -> Option<String> {
-    let file = fs::File::open(path).ok()?;
-    let exif = exif::Reader::new()
-        .read_from_container(&mut std::io::BufReader::new(file))
-        .ok()?;
-    exif.get_field(exif::Tag::DateTimeOriginal, exif::In::PRIMARY)
-        .map(|field| field.display_value().to_string())
 }
 
 fn read_exif_fields(path: &Path) -> ExifFields {
@@ -439,38 +448,96 @@ fn sort_date(item: &MediaItem) -> Option<&String> {
 }
 
 pub fn sort_items(items: &mut [MediaItem], mode: SortMode) {
-    items.sort_by(|a, b| match mode {
-        SortMode::FileName => a.file_name.to_lowercase().cmp(&b.file_name.to_lowercase()),
-        SortMode::ModifiedDate => a
-            .modified_at
-            .cmp(&b.modified_at)
-            .then(a.file_name.cmp(&b.file_name)),
-        SortMode::ExifDate => sort_date(a)
-            .cmp(&sort_date(b))
-            .then(a.file_name.cmp(&b.file_name)),
-    });
+    items.sort_by(|a, b| compare_items(a, b, mode));
+}
+
+pub fn compare_items(a: &MediaItem, b: &MediaItem, mode: SortMode) -> Ordering {
+    let by_name = || (&a.file_name, &a.id).cmp(&(&b.file_name, &b.id));
+    match mode {
+        SortMode::FileName => {
+            (a.file_name.to_lowercase(), &a.id).cmp(&(b.file_name.to_lowercase(), &b.id))
+        }
+        SortMode::ModifiedDate => a.modified_at.cmp(&b.modified_at).then_with(by_name),
+        SortMode::ExifDate => sort_date(a).cmp(&sort_date(b)).then_with(by_name),
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::PathBuf;
+
+    /// Writes each file, with its folders.
+    fn album(files: &[&str]) -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        for file in files {
+            let path = dir.path().join(file);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, "media").unwrap();
+        }
+        dir
+    }
+
+    fn names(items: &[MediaItem]) -> Vec<&str> {
+        let mut names: Vec<_> = items.iter().map(|item| item.file_name.as_str()).collect();
+        names.sort_unstable();
+        names
+    }
 
     #[test]
-    fn groups_live_photos_within_same_folder_only() {
-        let files = vec![
-            PathBuf::from("/album/a/photo.jpg"),
-            PathBuf::from("/album/b/photo.jpg"),
-            PathBuf::from("/album/a/photo.mp4"),
-        ];
+    fn one_walk_finds_everything_about_an_album() {
+        let dir = album(&["a.jpg", "notes.txt", "trip/b.jpg", "trip/day 1/c.mp4"]);
+        let (walks, _, found) = walks::during(|| read_album(dir.path(), Scope::Root).unwrap());
+        assert_eq!(walks, 1);
+        assert_eq!(names(&found.items), ["a.jpg"]);
+        assert_eq!(found.subfolders, ["trip", "trip/day 1"]);
+        assert_eq!((found.recursive, found.subfolder_media), (false, 2));
+    }
 
-        let items = group_live_photos(&files);
+    #[test]
+    fn an_album_with_everything_in_subfolders_includes_them() {
+        let dir = album(&["trip/b.jpg", "trip/c.jpg"]);
+        let (walks, _, found) = walks::during(|| read_album(dir.path(), Scope::RootIfAny).unwrap());
+        assert_eq!(walks, 1);
+        assert_eq!(names(&found.items), ["b.jpg", "c.jpg"]);
+        assert_eq!((found.recursive, found.subfolder_media), (true, 0));
+    }
 
+    #[test]
+    fn ignored_folders_are_never_entered() {
+        let dir = album(&[
+            "a.jpg",
+            "_deleted/1.jpg",
+            "trip/_deleted/2.jpg",
+            ".quick-media-organizer/trim-backups/3.mp4",
+        ]);
+        let (_, entries, found) =
+            walks::during(|| read_album(dir.path(), Scope::WithSubfolders).unwrap());
+        assert_eq!(names(&found.items), ["a.jpg"]);
+        assert_eq!(found.subfolders, ["trip"]);
+        // The root, a.jpg and trip.
+        assert_eq!(entries, 3);
+    }
+
+    #[test]
+    fn a_folder_that_cannot_be_read_is_an_error() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(read_album(&dir.path().join("gone"), Scope::Root).is_err());
+        assert!(scan_folder(&dir.path().join("gone"), true).is_err());
+    }
+
+    #[test]
+    fn a_live_photo_is_a_pair_in_the_same_folder() {
+        let dir = album(&["a/photo.jpg", "b/photo.jpg", "a/photo.mp4"]);
+        let items = scan_folder(dir.path(), true).unwrap();
         assert_eq!(items.len(), 2);
-        assert!(items.iter().any(|item| item.kind == MediaKind::LivePhoto));
-        assert!(items.iter().any(|item| {
-            item.kind == MediaKind::Single && item.paths[0].ends_with("/album/b/photo.jpg")
-        }));
+        let live: Vec<_> = items
+            .iter()
+            .filter(|item| item.kind == MediaKind::LivePhoto)
+            .collect();
+        assert_eq!(live.len(), 1);
+        assert!(live[0].paths[0].ends_with("photo.jpg") && live[0].paths[1].ends_with("photo.mp4"));
+        assert_eq!(live[0].size_bytes, 10);
+        assert!(!live[0].is_video);
     }
 
     /// A folder can be scanned while a trim or a batch writes into it.
@@ -480,6 +547,14 @@ mod tests {
         assert!(!is_supported_file(Path::new("/album/.trim-tmp-clip.mp4")));
         assert!(!is_supported_file(Path::new("/album/.qmo-tmp-3.mp4")));
         assert!(!is_supported_file(Path::new("/album/.qmo-undo-1-a.mp4")));
+    }
+
+    #[test]
+    fn what_shares_a_name_with_a_live_photo_is_not_lost() {
+        let dir = album(&["photo.jpg", "photo.mp4", "photo.png", "photo (1).jpg"]);
+        let items = scan_folder(dir.path(), false).unwrap();
+        assert_eq!(items.iter().map(|item| item.paths.len()).sum::<usize>(), 4);
+        assert_eq!(items.len(), 3);
     }
 
     #[test]
@@ -497,21 +572,5 @@ mod tests {
         names.sort_unstable();
         assert_eq!(names, ["a.mts", "b.M2TS", "c.webm", "d.mpg", "e.ts"]);
         assert!(items.iter().all(|item| item.is_video));
-    }
-
-    #[test]
-    fn emits_all_files_when_group_has_extra_stem_siblings() {
-        let files = vec![
-            PathBuf::from("/album/photo.jpg"),
-            PathBuf::from("/album/photo.mp4"),
-            PathBuf::from("/album/photo (1).jpg"),
-        ];
-
-        let items = group_live_photos(&files);
-
-        assert_eq!(items.len(), 2);
-        let primaries: Vec<_> = items.iter().map(|item| item.paths[0].clone()).collect();
-        assert!(primaries.iter().any(|path| path.ends_with("photo.jpg")));
-        assert!(primaries.iter().any(|path| path.ends_with("photo (1).jpg")));
     }
 }

@@ -14,6 +14,11 @@ use crate::media::{is_media_extension, is_video_extension};
 /// Image extensions ffmpeg can decode but (in most builds) not encode.
 const DECODE_ONLY_IMAGE_EXTENSIONS: &[&str] = &["heic", "heif"];
 
+/// Not `-vf`: ffmpeg joins the tiles of a phone HEIC with a graph of its own
+/// and refuses a simple filter after it. An unlabelled graph takes the whole
+/// photo, already turned.
+const IMAGE_FILTER: &str = "-filter_complex";
+
 pub fn lower_extension(path: &Path) -> String {
     path.extension()
         .and_then(|e| e.to_str())
@@ -111,11 +116,21 @@ pub fn image_flags(settings: &ImageSettings, out_ext: &str) -> Result<Vec<String
     }
 
     if let Some(max_edge) = settings.max_edge {
-        args.push("-vf".into());
+        args.push(IMAGE_FILTER.into());
         args.push(image_scale_filter(max_edge));
     }
 
     Ok(args)
+}
+
+/// The limit in arguments made by [`image_flags`].
+pub fn max_edge_of(flags: &[String]) -> Option<u32> {
+    let filter = flags
+        .iter()
+        .skip_while(|flag| *flag != IMAGE_FILTER)
+        .nth(1)?;
+    let (_, limit) = filter.split_once("min(")?;
+    limit.split_once(',')?.0.parse().ok()
 }
 
 /// Clamp the long edge, keep the aspect ratio, never upscale.
@@ -333,6 +348,16 @@ mod tests {
         assert!(webp.contains("-c:v libwebp"));
         assert!(webp.contains("-quality 80"));
         assert!(webp.contains("scale='if(gt(iw,ih),min(2560,iw),-2)'"));
+
+        assert_eq!(
+            max_edge_of(&image_flags(&settings, "webp").unwrap()),
+            Some(2560)
+        );
+        let unlimited = ImageSettings {
+            max_edge: None,
+            ..settings.clone()
+        };
+        assert_eq!(max_edge_of(&image_flags(&unlimited, "webp").unwrap()), None);
 
         let jpeg = image_flags(&settings, "jpg").unwrap().join(" ");
         assert!(jpeg.contains("-c:v mjpeg"));
