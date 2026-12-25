@@ -74,6 +74,7 @@ fn trim_with(
             end_ms: milliseconds(end),
             name: None,
         }],
+        any_order: false,
         output: CutOutput::Joined,
         precision: CutPrecision::Keyframe,
         // The panel says that trimming replaces the file.

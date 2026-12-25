@@ -229,6 +229,10 @@ fn commands_that_touch_disk_or_spawn_processes_leave_the_main_thread() {
             json!({ "paths": [album.join("a.jpg")] }),
         ),
         (
+            "check_cut_names",
+            json!({ "path": missing, "folder": null, "exact": false, "names": ["a"] }),
+        ),
+        (
             "get_backup_folders",
             json!({ "kind": "cut", "paths": [missing] }),
         ),

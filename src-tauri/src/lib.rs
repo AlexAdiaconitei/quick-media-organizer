@@ -126,6 +126,7 @@ macro_rules! command_handler {
             $crate::commands::batch::estimate_batch_size,
             $crate::commands::batch::start_batch_job,
             $crate::commands::batch::start_cut_job,
+            $crate::commands::batch::check_cut_names,
             $crate::commands::batch::get_backup_folders,
             $crate::commands::batch::cancel_batch_job,
             $crate::commands::batch::retry_batch_job,

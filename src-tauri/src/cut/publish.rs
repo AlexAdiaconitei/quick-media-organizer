@@ -2,19 +2,16 @@
 
 use super::container::Container;
 use super::files::{is_in_use, move_to_free_name, numbered_names, Fingerprint, Publication};
+use super::names::{valid_stem, NAME_ENDING};
 use super::note::TrimNote;
 use super::{CutDestination, CutError, CutOutput, CutReport, CutRequest, CutWarning, KeepRange};
 use crate::fs_util::{apply_timestamps, read_timestamps, rename_once_free, TimestampSnapshot};
 use crate::path_util::{shorten_stem, APP_FOLDER_NAME, TRIM_TEMP_PREFIX};
-use crate::rename::sanitize_with_feedback;
 use crate::video::backup_file_name;
 use std::fs;
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-
-/// Room for what may follow the name of the video: `_cut (9999).webm`.
-const NAME_ENDING: usize = 20;
 
 /// Hidden files next to the destination, so giving them a name is a rename.
 /// Whatever is left when it goes away is deleted.
@@ -136,6 +133,7 @@ impl PreparedCut {
                 end_ms: 5000,
                 name: None,
             }],
+            any_order: false,
             output: CutOutput::Joined,
             precision: super::CutPrecision::Keyframe,
             destination: CutDestination::ReplaceOriginal { confirmed: true },
@@ -247,13 +245,13 @@ impl PreparedCut {
         let chosen = self.pieces[index][0]
             .name
             .as_deref()
-            .map(|name| sanitize_with_feedback(name).sanitized)
+            .map(valid_stem)
             .filter(|name| !name.is_empty());
         let source = self.source.file_stem().unwrap_or_default();
         let source = source.to_string_lossy();
         let source = shorten_stem(&source, NAME_ENDING);
         match (self.output, chosen) {
-            (_, Some(name)) => shorten_stem(&name, NAME_ENDING).to_string(),
+            (_, Some(name)) => name,
             (CutOutput::Separate, None) => format!("{source}_{:02}", index + 1),
             (CutOutput::Joined, None) => format!("{source}_cut"),
         }
