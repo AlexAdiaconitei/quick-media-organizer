@@ -51,6 +51,16 @@ export class Workspace {
   video = $state<HTMLVideoElement | null>(null);
   trimPanel = $state<TrimPanelHandle | null>(null);
 
+  /// Where the editor left a video, for when it is on screen again.
+  resumeVideo: { path: string; seconds: number } | null = null;
+
+  /// Only the first time that the video is shown.
+  takeResumeTime = (path: string): number => {
+    const seconds = this.resumeVideo?.path === path ? this.resumeVideo.seconds : 0;
+    this.resumeVideo = null;
+    return seconds;
+  };
+
   readonly progress = $derived(queueProgress(this.data));
   /// A file is on screen and can be worked on.
   readonly ready = $derived.by(

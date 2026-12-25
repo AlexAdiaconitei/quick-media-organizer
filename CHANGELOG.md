@@ -39,6 +39,18 @@ entries out of `Unreleased` and into a `## [x.y.z]` section.
 - HEIC and TIFF photos are now shown on Windows, through a JPEG copy in the cache
   folder. It needs FFmpeg; the original is not touched.
 - Videos now show their capture date, dimensions and length.
+- Added a full screen video editor to remove parts of a video, such as the
+  warm-up and the break of a match, and export the rest as one new file. It opens
+  with `E` or `Alt+E` in a folder, from the trim panel, or with "Edit a video…" on
+  Home, without adding any folder.
+- The editor plays the result before exporting it, and shows the length and
+  approximate size it will have, and which parts start earlier in a fast cut.
+- Exporting can be fast, without re-encoding, or exact, compress the video at the
+  same time, and save it anywhere or replace the original, which asks first and
+  keeps a backup.
+- Cuts that have not been exported are saved as they are made. They are there when
+  you open the video again, also after moving or renaming it, and the app warns you
+  if the video has changed since.
 
 ### Changed
 
@@ -89,6 +101,8 @@ entries out of `Unreleased` and into a `## [x.y.z]` section.
 
 ### Fixed
 
+- Before a batch replaces files from several folders, the app now lists every
+  folder where the originals are kept, not only the first one.
 - The welcome screen no longer flashes at every start, nor comes back when "Don't
   show again" was not ticked.
 - `Esc` closes Help and Options when they are opened from the welcome screen.

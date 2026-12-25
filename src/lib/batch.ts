@@ -6,10 +6,16 @@ import type {
   BatchItemStatus,
   BatchPreset,
   BatchSettings,
+  CutRequest,
   FfmpegCapabilities,
   ImageFormat,
   MediaItem,
 } from "./types";
+
+/// Where the originals would be kept if a job replaced them.
+export function backupFolders(kind: BatchJobStatus["kind"], paths: string[]): Promise<string[]> {
+  return invokeLogged<string[]>("get_backup_folders", { kind, paths });
+}
 
 /// False in a plain browser (`pnpm dev` without the Tauri shell): there is no
 /// IPC bridge, so invoke/listen would throw on every call.
@@ -282,6 +288,10 @@ export async function startJob(
   settings: BatchSettings,
 ): Promise<BatchJobStatus> {
   return invokeLogged<BatchJobStatus>("start_batch_job", { paths, settings });
+}
+
+export async function startCut(request: CutRequest): Promise<BatchJobStatus> {
+  return invokeLogged<BatchJobStatus>("start_cut_job", { request });
 }
 
 export async function cancelJob(jobId: string): Promise<void> {

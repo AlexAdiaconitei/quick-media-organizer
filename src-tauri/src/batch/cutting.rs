@@ -55,10 +55,20 @@ impl CutPlan {
     }
 }
 
+/// Where the original goes if the cut replaces it. `album` is the open folder,
+/// which receives the ones of its videos.
+pub fn backup_dir(source: &Path, album: Option<&Path>) -> PathBuf {
+    album
+        .filter(|album| source.starts_with(album))
+        .map_or_else(|| folder_of(source), Path::to_path_buf)
+        .join(APP_FOLDER_NAME)
+        .join("trim-backups")
+}
+
 /// Every piece of a [`CutOutput::Separate`] request becomes an item of its
 /// own, so that one that fails does not take the others with it.
 ///
-/// `album` is the open folder, which receives the original if it is replaced.
+/// See [`backup_dir`] for `album`.
 pub fn plan(
     request: &CutRequest,
     album: Option<&Path>,
@@ -67,11 +77,7 @@ pub fn plan(
     request.check()?;
     let source = Path::new(&request.source);
     let source_file = Fingerprint::of(source)?;
-    let backup_dir = album
-        .filter(|album| source.starts_with(album))
-        .map_or_else(|| folder_of(source), Path::to_path_buf)
-        .join(APP_FOLDER_NAME)
-        .join("trim-backups");
+    let backup_dir = backup_dir(source, album);
     let item = |index: usize, request: CutRequest| {
         let mut status =
             BatchItemStatus::new(&request.source, BatchMediaType::Video, source_file.size);

@@ -1,6 +1,7 @@
 use super::{blocking, log_notice, with_state};
 use crate::batch::desktop::{self, JobGate};
 use crate::models::{AppSettings, FrontendState, MediaItem, RenameMode, SortMode};
+use crate::shutdown::Closing;
 use crate::state::SharedState;
 use crate::storage::{Folder, Notice, Storage, WorkspaceId};
 use crate::workspaces::{self, Availability, Request, WorkspaceInfo};
@@ -61,12 +62,14 @@ pub struct Bootstrap {
     /// `availability` is still unknown: `list_workspaces` finds out.
     pub workspaces: Vec<WorkspaceInfo>,
     /// What went wrong while loading. From here on, notices arrive through
-    /// the `storage-notice` event, so listen to it before asking.
+    /// the `storage-notice` event, so listen to it before asking. Same for
+    /// `window-closing`, see [`Closing`].
     pub notices: Vec<Notice>,
 }
 
 #[tauri::command]
 pub async fn get_bootstrap<R: Runtime>(app: AppHandle<R>) -> Result<Bootstrap, String> {
+    app.state::<Closing>().window_is_up();
     let log = app.clone();
     with_state(&app, "get_bootstrap", move |state| {
         // An unusable registry has its own notice and must not stop the start.

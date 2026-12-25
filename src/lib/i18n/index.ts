@@ -1,5 +1,6 @@
 import type { Locale } from "../types";
 import { batch } from "./batch";
+import { editor } from "./editor";
 import { home } from "./home";
 import { options } from "./options";
 import { preview } from "./preview";
@@ -16,7 +17,7 @@ export type { Locale };
 
 /// One file per area, each holding its English and Spanish side by side. The
 /// tables are merged here, so a key keeps its name wherever it is declared.
-export const areas = { shell, home, workspace, shortcuts, preview, timeline, trim, options, batch, update, support, storage };
+export const areas = { shell, home, workspace, shortcuts, preview, timeline, editor, trim, options, batch, update, support, storage };
 
 const messages = {
   en: {
@@ -26,6 +27,7 @@ const messages = {
     ...shortcuts.en,
     ...preview.en,
     ...timeline.en,
+    ...editor.en,
     ...trim.en,
     ...options.en,
     ...batch.en,
@@ -40,6 +42,7 @@ const messages = {
     ...shortcuts.es,
     ...preview.es,
     ...timeline.es,
+    ...editor.es,
     ...trim.es,
     ...options.es,
     ...batch.es,

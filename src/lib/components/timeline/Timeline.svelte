@@ -17,12 +17,18 @@
     editor,
     frames = [],
     sound = null,
+    leadIns = [],
+    summary = true,
   }: {
     locale: Locale;
     editor: TimelineEditor;
     /// Pictures of the video, in order. They may arrive little by little.
     frames?: TimelineFrame[];
     sound?: TimelineSound | null;
+    /// Stretches that look removed but that a fast cut keeps.
+    leadIns?: { startMs: number; realMs: number }[];
+    /// How much is kept. Not needed next to a view that says more.
+    summary?: boolean;
   } = $props();
 
   const pictured = $derived(frames.length > 0 || !!sound?.peaks.length);
@@ -130,7 +136,7 @@
 </script>
 
 <section class="timeline" bind:this={root} tabindex="-1" aria-label={t(locale, "timeline.title")}>
-  <TimelineToolbar {locale} {editor} onDone={focusTimeline} />
+  <TimelineToolbar {locale} {editor} {summary} onDone={focusTimeline} />
 
   <!-- The pointer's side of controls that the keyboard reaches one by one. -->
   <div
@@ -177,6 +183,11 @@
             </button>
           {/if}
         </div>
+      {/each}
+
+      {#each leadIns as { realMs, startMs } (startMs)}
+        {@const { left, width } = box(realMs, startMs)}
+        <div class="lead-in" style:left="{left}px" style:width="{width}px"></div>
       {/each}
 
       {#each editor.segments as segment, index (segment.id)}
@@ -317,6 +328,14 @@
       transparent 0 6px,
       var(--surface-hover) 6px 7px
     );
+  }
+
+  .lead-in {
+    position: absolute;
+    inset-block: 0;
+    border-left: 2px dashed var(--accent);
+    background: rgba(212, 207, 199, 0.3);
+    pointer-events: none;
   }
 
   .restore {

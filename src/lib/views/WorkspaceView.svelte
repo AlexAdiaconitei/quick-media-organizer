@@ -46,6 +46,7 @@
         bind:videoRef={workspace.video}
         demoMode={!!app.screenshotMode}
         videoWithSound={preferences.videoWithSound}
+        startAt={workspace.takeResumeTime}
         onError={(message) => notices.fail(message)}
       />
     </div>

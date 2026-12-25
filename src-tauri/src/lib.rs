@@ -108,6 +108,10 @@ macro_rules! command_handler {
             $crate::commands::video::probe_video_duration,
             $crate::commands::video::probe_media,
             $crate::commands::video::keyframe_before,
+            // Editor
+            $crate::commands::edits::pick_video,
+            $crate::commands::edits::open_video_edit,
+            $crate::commands::edits::save_video_edit,
             // Thumbnails
             $crate::commands::thumbnails::request_thumbnails,
             $crate::commands::thumbnails::resolve_photo_preview,
@@ -122,6 +126,7 @@ macro_rules! command_handler {
             $crate::commands::batch::estimate_batch_size,
             $crate::commands::batch::start_batch_job,
             $crate::commands::batch::start_cut_job,
+            $crate::commands::batch::get_backup_folders,
             $crate::commands::batch::cancel_batch_job,
             $crate::commands::batch::retry_batch_job,
             $crate::commands::batch::list_jobs,
@@ -142,6 +147,7 @@ macro_rules! command_handler {
             $crate::commands::system::get_ffmpeg_capabilities,
             $crate::commands::system::redetect_ffmpeg_capabilities,
             $crate::commands::system::get_update_context,
+            $crate::commands::system::confirm_closing,
         ]
     };
 }

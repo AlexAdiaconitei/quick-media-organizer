@@ -1203,13 +1203,17 @@ pub(super) fn displaced_path_for(source: &Path) -> PathBuf {
     ))
 }
 
-pub fn backup_path_for(source: &Path) -> PathBuf {
-    let dir = source
+/// Where a conversion keeps the original that it replaces.
+pub fn backup_dir(source: &Path) -> PathBuf {
+    source
         .parent()
         .unwrap_or_else(|| Path::new("."))
         .join(APP_FOLDER_NAME)
-        .join("batch-backups");
-    dir.join(backup_file_name(source))
+        .join("batch-backups")
+}
+
+pub fn backup_path_for(source: &Path) -> PathBuf {
+    backup_dir(source).join(backup_file_name(source))
 }
 
 fn update_item<F>(job: &Mutex<BatchJobStatus>, index: usize, apply: F) -> Option<BatchItemStatus>

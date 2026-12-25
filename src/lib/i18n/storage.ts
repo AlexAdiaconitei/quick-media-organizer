@@ -24,6 +24,7 @@ export const storage = {
         "That folder also has progress saved by an older version of the app. If it is the same album, go on: yours from this version stays in use and the other is archived. If it is not, open it as a separate folder. Go on?",
       batchNotUndoable:
         "This batch does not belong to any folder on your list, so it cannot be undone from the app. Your originals were kept in {path}",
+      editCorrupt: "The cuts saved for this video could not be read. They were kept aside, and it opens whole.",
       unknownWorkspace: "This folder is no longer on the list.",
       alreadyRegistered: "That folder is already on the list as another workspace.",
       unfinishedJobs:
@@ -69,6 +70,7 @@ export const storage = {
         "Esa carpeta tiene además un progreso guardado por una versión anterior de la app. Si es el mismo álbum, continúa: seguirá en uso el de esta versión y el otro se archivará. Si no lo es, ábrela como una carpeta aparte. ¿Continuar?",
       batchNotUndoable:
         "Este lote no pertenece a ninguna carpeta de tu lista, así que no se puede deshacer desde la app. Tus originales se han conservado en {path}",
+      editCorrupt: "No se han podido leer los cortes guardados de este vídeo. Se han apartado, y se abre entero.",
       unknownWorkspace: "Esta carpeta ya no está en la lista.",
       alreadyRegistered: "Esa carpeta ya está en la lista como otro espacio de trabajo.",
       unfinishedJobs:

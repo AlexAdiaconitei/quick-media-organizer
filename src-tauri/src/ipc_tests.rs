@@ -213,6 +213,11 @@ fn commands_that_touch_disk_or_spawn_processes_leave_the_main_thread() {
         ("probe_video_duration", json!({ "path": missing })),
         ("probe_media", json!({ "path": missing })),
         ("keyframe_before", json!({ "path": missing, "atMs": 0 })),
+        ("open_video_edit", json!({ "path": missing })),
+        (
+            "save_video_edit",
+            json!({ "path": missing, "version": "0-0", "edit": null }),
+        ),
         ("get_ffmpeg_capabilities", json!({})),
         ("redetect_ffmpeg_capabilities", json!({})),
         (
@@ -222,6 +227,10 @@ fn commands_that_touch_disk_or_spawn_processes_leave_the_main_thread() {
         (
             "describe_media_paths",
             json!({ "paths": [album.join("a.jpg")] }),
+        ),
+        (
+            "get_backup_folders",
+            json!({ "kind": "cut", "paths": [missing] }),
         ),
         ("get_batch_presets", json!({})),
         ("delete_batch_preset", json!({ "id": "none" })),

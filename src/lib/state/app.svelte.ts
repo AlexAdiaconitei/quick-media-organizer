@@ -2,6 +2,7 @@ import { listen } from "@tauri-apps/api/event";
 import { createContext, tick } from "svelte";
 
 import { initErrorReporting, invokeLogged, reportError } from "../errorReporter";
+import { t } from "../i18n";
 import { getScreenshotMode } from "../screenshotDemo";
 import { failSplash, removeSplash } from "../splash";
 import type { Bootstrap, StorageNotice } from "../types";
@@ -11,10 +12,10 @@ import { Home } from "./home.svelte";
 import { Jobs } from "./jobs.svelte";
 import { Notices } from "./notices.svelte";
 import { Preferences } from "./preferences.svelte";
+import { VideoEditing, type EditorEntry } from "./videoEditing.svelte";
 import { Updates } from "./updates.svelte";
 import { Workspace } from "./workspace.svelte";
 
-/// `editor` has no screen yet; the page is where it gets mounted.
 export type AppView = "home" | "workspace" | "editor";
 
 /// Wires the areas together. Each area owns its state; this only holds what
@@ -34,11 +35,14 @@ export class App {
   started = $state(false);
   showOptions = $state(false);
   showHelp = $state(false);
+  /// The video in the editor, on top of whatever was on screen.
+  editing = $state.raw<VideoEditing | null>(null);
   #stopFollowing = () => {};
 
-  readonly view: AppView = $derived(
-    this.preferences.showWelcome || !this.workspace.data.folder_path ? "home" : "workspace",
-  );
+  readonly view: AppView = $derived.by(() => {
+    if (this.editing) return "editor";
+    return this.preferences.showWelcome || !this.workspace.data.folder_path ? "home" : "workspace";
+  });
   readonly sidebarLayout = $derived(
     this.preferences.layoutMode === "sidebar" && this.workspace.ready,
   );
@@ -50,6 +54,7 @@ export class App {
       this.showHelp ||
       this.jobs.panelOpen ||
       this.updates.dialogOpen ||
+      !!this.editing?.export.open ||
       !!this.notices.confirm,
   );
 
@@ -75,6 +80,7 @@ export class App {
     // Before asking: from then on notices only arrive as events.
     await listen<StorageNotice>("storage-notice", ({ payload }) => this.#showNotice(payload));
     await listen("queue-dates-ready", () => void workspace.settleQueue());
+    await listen("window-closing", () => void this.#confirmClosing());
     const bootstrap = await invokeLogged<Bootstrap>("get_bootstrap");
     preferences.apply(bootstrap.settings);
     workspace.start(bootstrap.state);
@@ -109,13 +115,21 @@ export class App {
     if (document.activeElement === document.body) this.focusMain();
   }
 
+  /// The window closes once this is answered. If the cuts could not be saved,
+  /// the backend says so and leaves it open.
+  async #confirmClosing() {
+    const saved = (await this.editing?.leave()) ?? true;
+    await invokeLogged("confirm_closing", { saved });
+  }
+
   #showNotice(notice: StorageNotice) {
     this.notices.showStorage(this.preferences.locale, notice);
   }
 
   /// Puts the keyboard back on the view once nothing covers it.
   focusMain = () => {
-    if (this.view === "home") void this.home.focus();
+    if (this.editing) this.editing.root?.focus();
+    else if (this.view === "home") void this.home.focus();
     else this.workspace.focusRename();
   };
 
@@ -128,6 +142,70 @@ export class App {
     const id = this.workspace.data.workspace_id;
     if (await this.workspace.close()) await this.home.enter(id);
   };
+
+  /// Opens any video in the editor, from any screen. No workspace is needed.
+  editVideo = (path: string, entry: EditorEntry = {}) => {
+    this.editing?.close();
+    const editing: VideoEditing = new VideoEditing(path, entry, this.jobs, (output) => {
+      // The user may have left, or gone on to another video.
+      if (this.editing === editing) this.editVideo(output, { replaced: true });
+    });
+    this.editing = editing;
+  };
+
+  /// The file being reviewed, where it was and with what is marked to trim.
+  editCurrent = () => {
+    const { workspace } = this;
+    const path = workspace.data.item?.is_video && workspace.data.item.paths[0];
+    if (!path || !workspace.ready || !workspace.idle || workspace.skipping) return;
+    const range = workspace.trimPanel?.getTrimRange();
+    this.editVideo(path, {
+      atMs: (workspace.video?.currentTime ?? 0) * 1000,
+      keep: range && { startMs: range.start * 1000, endMs: range.end * 1000 },
+    });
+  };
+
+  pickVideo = async () => {
+    try {
+      const path = await invokeLogged<string | null>("pick_video");
+      if (path) this.editVideo(path);
+    } catch (error) {
+      this.notices.fail(error);
+    }
+  };
+
+  /// Back to where the video was opened from. The cuts are already saved, or
+  /// the user is asked first.
+  leaveEditor = async () => {
+    const { editing } = this;
+    if (!editing) return;
+    if ((await editing.leave()) || this.editing !== editing) {
+      this.#closeEditor(editing);
+      return;
+    }
+    const { locale } = this.preferences;
+    this.notices.confirm = {
+      message: t(locale, "editor.leaveUnsaved"),
+      confirmLabel: t(locale, "editor.leaveAnyway"),
+      onConfirm: () => {
+        this.notices.confirm = null;
+        this.#closeEditor(editing);
+      },
+      onCancel: () => editing.root?.focus(),
+    };
+  };
+
+  #closeEditor(editing: VideoEditing) {
+    editing.close();
+    if (this.editing !== editing) return;
+    // It may be on screen again.
+    this.workspace.resumeVideo = {
+      path: editing.path,
+      seconds: (editing.timeline?.playheadMs ?? 0) / 1000,
+    };
+    this.editing = null;
+    void tick().then(this.focusMain);
+  }
 
   toggleMetadata = () => {
     this.preferences.showMetadata = !this.preferences.showMetadata;

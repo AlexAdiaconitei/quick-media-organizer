@@ -270,3 +270,107 @@ describe("precision", () => {
     expect(parts()).toEqual([[0, DURATION]]);
   });
 });
+
+describe("seeing the result", () => {
+  it("jumps over what was removed before showing any of it", () => {
+    open([[0, 10_000], [60_000, 70_000], [70_000, 80_000]]);
+    editor.seek(9_000);
+    player.shown = [];
+    editor.playResult();
+    expect(editor.showingResult).toBe(true);
+    expect(player.rate).toBe(1);
+
+    editor.playedTo(9_900);
+    expect(player.shown).toEqual([]);
+    // Too close: the next look could come after the cut.
+    editor.playedTo(9_985);
+    expect(player.shown).toEqual([60_000]);
+    expect(editor.playheadMs).toBe(60_000);
+
+    // Parts that touch play straight through.
+    editor.playedTo(69_990);
+    expect(player.shown).toEqual([60_000]);
+    editor.playedTo(79_990);
+    expect(editor.rate).toBe(0);
+    expect(editor.showingResult).toBe(false);
+  });
+
+  it("starts at the next part from a removed stretch, and over from the end", () => {
+    open([[10_000, 20_000], [60_000, 70_000]]);
+    editor.seek(30_000);
+    editor.playResult();
+    expect(editor.playheadMs).toBe(60_000);
+    editor.pause();
+    editor.seek(80_000);
+    editor.playResult();
+    expect(editor.playheadMs).toBe(10_000);
+  });
+
+  it("looks further ahead when it plays faster", () => {
+    open([[0, 10_000], [60_000, 70_000]]);
+    editor.playResult();
+    editor.shuttle(1);
+    editor.shuttle(1);
+    expect(player.rate).toBe(4);
+    editor.playedTo(9_880);
+    expect(editor.playheadMs).toBe(9_880);
+    editor.playedTo(9_920);
+    expect(editor.playheadMs).toBe(60_000);
+  });
+
+  it("is over when the user moves, pauses or plays backwards", () => {
+    open([[0, 10_000], [60_000, 70_000]]);
+    for (const leave of [() => editor.seek(5_000), () => editor.pause(), () => editor.shuttle(-1)]) {
+      editor.playResult();
+      leave();
+      expect(editor.showingResult).toBe(false);
+      editor.pause();
+    }
+    // The normal playback shows everything.
+    editor.seek(9_000);
+    editor.togglePlay();
+    editor.playedTo(10_040);
+    expect(editor.playheadMs).toBe(10_040);
+  });
+});
+
+describe("changes to the whole list", () => {
+  it("keeps only a stretch of what there is, in one step", () => {
+    open([[0, 10_000], [20_000, 60_000]]);
+    editor.keepOnly({ startMs: 5_000, endMs: 30_000 });
+    expect(parts()).toEqual([[5_000, 10_000], [20_000, 30_000]]);
+    editor.undo();
+    expect(parts()).toEqual([[0, 10_000], [20_000, 60_000]]);
+  });
+
+  it("starts over, and that can be undone", () => {
+    open([[0, 10_000], [20_000, 60_000]]);
+    expect(editor.untouched).toBe(false);
+    editor.startOver();
+    expect(parts()).toEqual([[0, DURATION]]);
+    expect(editor.untouched).toBe(true);
+    editor.undo();
+    expect(editor.untouched).toBe(false);
+  });
+
+  it("does not count a part on its way as changed", () => {
+    open([[0, 10_000], [20_000, 60_000]]);
+    const before = editor.kept;
+    const { id } = editor.segments[0];
+    editor.beginDrag(id, "end");
+    editor.dragTo(5_000, false);
+    expect(editor.segments).not.toBe(before);
+    expect(editor.kept).toBe(before);
+    editor.endDrag();
+    expect(editor.kept).not.toBe(before);
+  });
+
+  it("takes a new length for a part from where it starts", () => {
+    open([[0, 10_000], [20_000, 60_000]]);
+    editor.setLength(editor.segments[0].id, 4_000);
+    expect(parts()[0]).toEqual([0, 4_000]);
+    // Up to the next part.
+    editor.setLength(editor.segments[0].id, 90_000);
+    expect(parts()[0]).toEqual([0, 20_000]);
+  });
+});

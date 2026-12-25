@@ -129,6 +129,11 @@
   animation: toastIn 180ms ease;
 }
 
+/* Over the picture: what is on its right is being used. */
+.app-shell:has(.editor) ~ .toast {
+  left: calc((100vw - clamp(320px, 28vw, 380px)) / 2);
+}
+
 /* Keeps the -50% centering that a plain slide would wipe out. */
 @keyframes toastIn {
   from {

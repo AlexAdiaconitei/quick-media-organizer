@@ -46,6 +46,7 @@ use verify::{check_playback, Expected};
 pub struct KeepRange {
     pub start_ms: u64,
     pub end_ms: u64,
+    /// Of the file with this piece. A joined one takes that of the first.
     #[serde(default)]
     pub name: Option<String>,
 }

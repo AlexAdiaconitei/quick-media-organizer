@@ -9,12 +9,14 @@ import {
   matchingPreset,
   retryJob,
   shouldFinalizeRecoveredJob,
+  startCut,
   startJob,
 } from "../batch";
 import type {
   BatchJobStatus,
   BatchProgressSummary,
   BatchSettings,
+  CutRequest,
   JobItemUpdate,
   MediaItem,
 } from "../types";
@@ -62,6 +64,9 @@ export class Jobs {
   /// was asked for: what it says about them is old.
   #changed = new Set<Set<string>>();
 
+  /// See `over`.
+  #waiting = new Map<string, (job: BatchJobStatus) => void>();
+
   #setKnown = () => {};
   /// Settles when the jobs of the last run are on the list, or cannot be.
   readonly known = new Promise<void>((resolve) => (this.#setKnown = resolve));
@@ -91,11 +96,28 @@ export class Jobs {
   }
 
   async start(paths: string[], settings: BatchSettings): Promise<BatchJobStatus> {
-    const job = await startJob(paths, settings);
+    return this.#add(await startJob(paths, settings));
+  }
+
+  async startCut(request: CutRequest): Promise<BatchJobStatus> {
+    return this.#add(await startCut(request));
+  }
+
+  #add(job: BatchJobStatus): BatchJobStatus {
     // A short one can be over before this answer arrives.
     if (!this.find(job.job_id)) this.list.push(job);
     this.#touch(job.job_id);
     return job;
+  }
+
+  /// Settles when a job is over and what it did has been recorded, or could
+  /// not be.
+  over(id: string): Promise<BatchJobStatus> {
+    const job = this.find(id);
+    if (job && !job.running && (job.finalized || this.unrecorded.includes(id))) {
+      return Promise.resolve(job);
+    }
+    return new Promise((resolve) => this.#waiting.set(id, resolve));
   }
 
   /// Fails if the disk that the job waits for is still not there.
@@ -135,6 +157,8 @@ export class Jobs {
     const others = this.unrecorded.filter((id) => id !== job.job_id);
     this.unrecorded = job.finalized ? others : [...others, job.job_id];
     this.#touch(job.job_id);
+    this.#waiting.get(job.job_id)?.(job);
+    this.#waiting.delete(job.job_id);
   }
 
   /// A job whose undo could not be saved keeps its files until it can. Called

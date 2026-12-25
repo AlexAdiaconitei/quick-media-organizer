@@ -1,4 +1,5 @@
 import { hasModifier, isMacPlatform, isSkipShortcut, modKey } from "../shortcuts";
+import { editorShortcuts } from "../editor/shortcuts";
 import type { App } from "../state/app.svelte";
 import { shortcutActions } from "./actions";
 import type { ShortcutAction } from "./reference";
@@ -78,6 +79,17 @@ const altBracket = (char: "[" | "]") => (event: KeyboardEvent) => {
   return event.code === (char === "[" ? "BracketLeft" : "BracketRight");
 };
 
+const isEditKey = (event: KeyboardEvent) =>
+  event.key.toLowerCase() === "e" && !event.repeat && !hasModifier(event) && !event.altKey;
+/// Like `altBracket`: on a Mac, Option+E starts an accent while typing.
+const isAltEditKey = (event: KeyboardEvent) =>
+  event.altKey &&
+  event.code === "KeyE" &&
+  !event.repeat &&
+  !hasModifier(event) &&
+  !event.getModifierState("AltGraph") &&
+  !(isMacPlatform() && isTextField(targetOf(event)));
+
 /// Every shortcut of the app, most specific situation first: what is on top of
 /// the screen answers before what is underneath.
 export function appShortcuts(app: App): ShortcutContext[] {
@@ -95,6 +107,7 @@ export function appShortcuts(app: App): ShortcutContext[] {
   const skip = move("skip");
   const armed = () => !!workspace.data.armed_folder;
   const canNavigate = () => workspace.ready && workspace.idle;
+  const canEdit = () => canNavigate() && !!workspace.data.item?.is_video;
   const canTrim = () =>
     workspace.idle && !!workspace.data.item?.is_video && !!workspace.trimPanel;
 
@@ -151,6 +164,29 @@ export function appShortcuts(app: App): ShortcutContext[] {
       active: () => app.showHelp,
       exclusive: true,
       shortcuts: [{ id: "help.close", matches: key("Escape"), run: app.closeHelp }],
+    },
+    {
+      id: "export",
+      active: () => !!app.editing?.export.open,
+      exclusive: true,
+      shortcuts: [
+        { id: "export.close", matches: key("Escape"), run: () => app.editing?.export.close() },
+      ],
+    },
+    {
+      // Nothing of what is behind it answers, not even undo.
+      id: "editor.field",
+      active: (event) => !!app.editing && isTextField(targetOf(event)),
+      exclusive: true,
+      shortcuts: [],
+    },
+    {
+      id: "editor",
+      active: () => !!app.editing,
+      exclusive: true,
+      get shortcuts() {
+        return editorShortcuts(app);
+      },
     },
     {
       // Under the dialogs, which can be opened from it.
@@ -256,6 +292,7 @@ export function appShortcuts(app: App): ShortcutContext[] {
           when: canTrim,
           run: actions.trimEnd,
         },
+        { id: "editor.openAnywhere", matches: isAltEditKey, when: canEdit, run: actions.edit },
       ],
     },
     {
@@ -296,6 +333,12 @@ export function appShortcuts(app: App): ShortcutContext[] {
       shortcuts: [
         { id: "trim.start", matches: bracket("["), when: canTrim, run: actions.trimStart },
         { id: "trim.end", matches: bracket("]"), when: canTrim, run: actions.trimEnd },
+        {
+          id: "editor.open",
+          matches: (event) => isEditKey(event) && !isTextField(targetOf(event)),
+          when: canEdit,
+          run: actions.edit,
+        },
         {
           id: "review.trash",
           matches: (event) => isDeleteKey(event) && !isTextField(targetOf(event)),

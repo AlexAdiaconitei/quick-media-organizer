@@ -8,6 +8,7 @@
   import Switch from "./Switch.svelte";
   import {
     applyRescan,
+    backupFolders,
     builtInPresets,
     dedupeItems,
     defaultBatchSettings,
@@ -123,9 +124,8 @@
     selectedItems.some((item) => ["heic", "heif"].includes(item.extension)),
   );
   const replacesOriginals = $derived(settings.output.mode === "replace_original");
-  const backupHint = $derived(
-    `${selectedItems[0]?.paths[0]?.replace(/[/\\][^/\\]*$/, "") ?? ""}/.quick-media-organizer/batch-backups/`,
-  );
+  /// Where the originals would go: next to each file, so one per folder.
+  let backups = $state.raw<string[]>([]);
   const estimateFingerprint = $derived(
     JSON.stringify([selectedPaths(items, selected), settings]),
   );
@@ -433,6 +433,15 @@
     }
   }
 
+  async function requestReplaceMode() {
+    try {
+      backups = await backupFolders("convert", selectedPaths(items, selected));
+      showReplaceConfirm = true;
+    } catch (error) {
+      onError(String(error));
+    }
+  }
+
   function confirmReplaceMode() {
     settings.output = { mode: "replace_original", backup: true, confirmed: true };
     showReplaceConfirm = false;
@@ -646,7 +655,7 @@
             onDeletePreset={(id) => void deletePreset(id)}
             onApplyPreset={applyPreset}
             onPickOutputFolder={() => void pickOutputFolder()}
-            onRequestReplaceMode={() => (showReplaceConfirm = true)}
+            onRequestReplaceMode={() => void requestReplaceMode()}
           />
           {#if hasVideos || !capabilities.available}
             <div class="encoder-detection">
@@ -777,7 +786,7 @@
   open={showReplaceConfirm}
   fileCount={selectedItems.length}
   totalBytes={selectedBytes}
-  backupPath={backupHint}
+  backupFolders={backups}
   onConfirm={confirmReplaceMode}
   onCancel={cancelReplaceMode}
 />

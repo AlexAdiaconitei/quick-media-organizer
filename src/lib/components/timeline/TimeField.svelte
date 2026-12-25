@@ -82,7 +82,7 @@
   }
 
   .time-field input {
-    width: 7.6rem;
+    width: var(--time-field-width, 7.6rem);
     padding: 0.3rem 0.5rem;
     border-radius: 8px;
     font-size: 0.85rem;
