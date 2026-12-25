@@ -29,7 +29,8 @@
     const { sidecars, renamed } = preview;
     return [
       ...warnings,
-      ...(sidecars > 0 ? [format(locale, "bulk.sidecars", { count: sidecars })] : []),
+      ...(sidecars === 1 ? [t(locale, "bulk.sidecar")] : []),
+      ...(sidecars > 1 ? [format(locale, "bulk.sidecars", { count: sidecars })] : []),
       ...(renamed > 0 ? [t(locale, "bulk.skippedNumbers")] : []),
     ];
   });
@@ -138,7 +139,8 @@
 
   .names {
     min-height: 6rem;
-    max-height: 40vh;
+    /* The card takes 85vh: the list scrolls, and not both of them. */
+    max-height: max(6rem, min(40vh, 85vh - 21rem));
     margin-top: 0.85rem;
     padding: 0.6rem 0.75rem;
     overflow-y: auto;

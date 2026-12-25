@@ -1,4 +1,15 @@
-import { copyFile, mkdir, readdir, stat, utimes, writeFile } from "node:fs/promises";
+import {
+  copyFile,
+  mkdir,
+  mkdtemp,
+  readdir,
+  rm,
+  stat,
+  symlink,
+  truncate,
+  utimes,
+  writeFile,
+} from "node:fs/promises";
 import { join } from "node:path";
 import { expect } from "playwright/test";
 
@@ -55,6 +66,25 @@ async function openGrid(app) {
   await app.page.keyboard.press("Alt+g");
   await expect(grid(app)).toBeFocused();
 }
+
+/** Notes how long each frame takes from now on. @param {App} app */
+async function watchFrames({ page }) {
+  await page.evaluate(() => {
+    const times = /** @type {number[]} */ ([]);
+    /** @type {any} */ (window).frames_ = times;
+    let last = performance.now();
+    const next = (/** @type {number} */ now) => {
+      times.push(now - last);
+      last = now;
+      requestAnimationFrame(next);
+    };
+    requestAnimationFrame(next);
+  });
+}
+
+/** @param {App} app */
+const slowestFrame = ({ page }) =>
+  page.evaluate(() => Math.max(.../** @type {any} */ (window).frames_));
 
 /** @param {import("playwright/test").Locator} locator */
 async function center(locator) {
@@ -287,24 +317,14 @@ test("many files show their progress, can be stopped, and survive the app being 
   await page.keyboard.press("Control+a");
   await expect(status(app)).toContainText("1500 selected");
 
-  await page.evaluate(() => {
-    const times = /** @type {number[]} */ ([]);
-    /** @type {any} */ (window).frames_ = times;
-    let last = performance.now();
-    const next = (/** @type {number} */ now) => {
-      times.push(now - last);
-      last = now;
-      requestAnimationFrame(next);
-    };
-    requestAnimationFrame(next);
-  });
+  await watchFrames(app);
   await page.keyboard.press("1");
   const progress = page.getByRole("dialog", { name: "Moving files…" });
   await expect(progress).toBeVisible();
   await expect(progress).toContainText("of 1500 files");
   await page.keyboard.press("Escape");
   await expect(toast(app)).toContainText("Cancelled", { timeout: 60_000 });
-  const slowest = await page.evaluate(() => Math.max(.../** @type {any} */ (window).frames_));
+  const slowest = await slowestFrame(app);
   console.log("slowest frame", Math.round(slowest), "ms");
   expect(slowest).toBeLessThan(500);
   expect(await contents(album)).toEqual(before);
@@ -324,6 +344,67 @@ test("many files show their progress, can be stopped, and survive the app being 
   await expect(again.page.locator("#rename-input")).toBeVisible({ timeout: 60_000 });
   await expect(toast(again)).toContainText("Every one is back where it was");
   expect(await contents(album)).toEqual(before);
+});
+
+/** Needs a folder on a disk other than the one of the temporary files. */
+test("a large video on its way to another disk shows its progress and can be stopped", async ({
+  workDir,
+  launch,
+}) => {
+  const otherDisk = process.env.QMO_E2E_OTHER_DISK;
+  test.skip(!otherDisk, "QMO_E2E_OTHER_DISK is not set");
+  test.slow();
+  const album = await photoAlbum(workDir, 2);
+  const video = join(album, "video.mp4");
+  await writeFile(video, "");
+  await truncate(video, 2 ** 30);
+  await utimes(video, DATE, DATE);
+  const before = await contents(album);
+  const deleted = await mkdtemp(join(String(otherDisk), "qmo-e2e-"));
+  const app = await launch("data", { settings });
+  try {
+    await symlink(deleted, join(album, "_deleted"), "junction");
+    const { page } = app;
+    await app.openFolder(album);
+    await openGrid(app);
+    await page.keyboard.press("Control+a");
+    await page.keyboard.press("Delete");
+    await watchFrames(app);
+    await page.getByRole("button", { name: "Delete 3" }).click();
+    const progress = page.getByRole("dialog", { name: "Moving files…" });
+    await expect(progress).toBeVisible();
+    const bar = progress.getByRole("progressbar");
+    const value = () => bar.evaluate((/** @type {HTMLProgressElement} */ bar) => bar.value);
+    // It advances within one file.
+    await expect.poll(async () => (await value()) % 1).toBeGreaterThan(0);
+    const first = await value();
+    await expect.poll(value).toBeGreaterThan(first);
+    expect(Math.floor(await value())).toBe(Math.floor(first));
+
+    const asked = Date.now();
+    await progress.getByRole("button", { name: "Cancel" }).click();
+    await expect(toast(app)).toContainText("Cancelled");
+    console.log("stopped after", Date.now() - asked, "ms at", first.toFixed(2), "of 3 files");
+    const slowest = await slowestFrame(app);
+    console.log("slowest frame", Math.round(slowest), "ms");
+    expect(slowest).toBeLessThan(500);
+    expect(await readdir(deleted)).toEqual([]);
+    expect(await contents(album)).toEqual(before);
+
+    // The whole way there and back.
+    await page.keyboard.press("Delete");
+    await page.getByRole("button", { name: "Delete 3" }).click();
+    await expect(toast(app)).toContainText("3 files", { timeout: 60_000 });
+    expect((await readdir(deleted)).length).toBe(3);
+    await page.keyboard.press("Control+z");
+    await expect.poll(() => readdir(deleted), { timeout: 60_000 }).toEqual([]);
+    await expect(progress).toBeHidden({ timeout: 60_000 });
+    expect(await contents(album)).toEqual(before);
+  } finally {
+    await app.close();
+    await rm(deleted, { recursive: true, force: true });
+    await rm(video, { force: true });
+  }
 });
 
 for (const locale of ["en", "es"]) {

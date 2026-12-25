@@ -49,6 +49,10 @@
   margin-bottom: 0.5rem;
 }
 
+.folder-picker-search input {
+  width: 100%;
+}
+
 .folder-suggestions-dropdown {
   display: grid;
   gap: 0.25rem;
