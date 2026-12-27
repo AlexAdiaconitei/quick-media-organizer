@@ -85,11 +85,14 @@ entries out of `Unreleased` and into a `## [x.y.z]` section.
 - Videos and clips can be exported without sound, also the whole video with nothing
   else removed.
 - Videos in Review have controls with the look of the app: position, speed, volume and
-  full screen. With the focus on the video, `Space`, the arrows, `Home`, `End`, `M` and
+  full screen, and buttons to go back or forward 10 seconds, which the editor has too.
+  With the focus on the video, `Space`, the arrows, `Home`, `End`, `M` and
   `F` work too.
 
 ### Changed
 
+- Nothing has the focus when the app opens on Home. The keys work all the same.
+- Batch optimize has another icon, with its name next to it in the header if there is room.
 - The whole app has a new look, the same on every screen, with icons in its buttons.
   The keys are the same. The most used actions of Review (save, choose a folder,
   skip, delete and undo) are now buttons too, next to the name.

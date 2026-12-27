@@ -289,6 +289,11 @@ export function appShortcuts(app: App): ShortcutContext[] {
       exclusive: true,
       shortcuts: [
         { id: "welcome.close", matches: key("Escape"), run: app.closeWelcome },
+        {
+          id: "welcome.start",
+          matches: (event) => isNewEnter(event) && targetOf(event)?.tagName === "BODY",
+          run: app.closeWelcome,
+        },
         { id: "welcome.help", matches: isHelpKey, run: app.openHelp },
         { id: "welcome.options", matches: mod("o"), run: app.openOptions },
         { id: "welcome.batch", matches: mod("b"), run: app.openBatch },
@@ -329,13 +334,13 @@ export function appShortcuts(app: App): ShortcutContext[] {
         {
           id: "home.remove",
           matches: (event) => isDeleteKey(event) && onRow("Delete")(event),
-          when: () => !!home.selected,
+          when: () => !!home.marked,
           run: () => home.selected && home.remove(home.selected),
         },
         {
           id: "home.rename",
           matches: onRow("F2"),
-          when: () => !!home.selected,
+          when: () => !!home.marked,
           run: () => home.selected && home.startRenaming(home.selected),
         },
         {

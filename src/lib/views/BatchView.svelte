@@ -198,7 +198,7 @@
       disabled={!batch.canStart}
       onclick={batch.start}
     >
-      <Icon name="compress" />
+      <Icon name="optimize" />
       {#if batch.selectedItems.length === 0}
         {t(locale, "batch.run.startNothing")}
       {:else}

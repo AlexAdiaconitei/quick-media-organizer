@@ -44,7 +44,7 @@
           {t(locale, "openFolder")}
         </button>
         <button type="button" class="ghost-btn" onclick={app.openBatch}>
-          <Icon name="compress" />
+          <Icon name="optimize" />
           {t(locale, "batch.open")}
         </button>
       </div>

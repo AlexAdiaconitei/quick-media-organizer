@@ -110,7 +110,7 @@ opacity alone. The focus ring is one rule in `app.css`; do not write another.
   button, or in its `aria-label`.
 - A button with only an icon has `aria-label` and a `title` with the same name
   and its key: `Grid (G)`.
-- One icon, one meaning: `compress` is optimize everywhere, `cut` is the video
+- One icon, one meaning: `optimize` is optimize everywhere, `cut` is the video
   editor, `folderMove` is moving. A filled star is a favourite.
 - No emoji and no typed glyphs (`×`, `←`, `★`) as icons.
 
@@ -118,6 +118,7 @@ opacity alone. The focus ring is one rule in `app.css`; do not write another.
 
 - **Header.** Where you are on the left, the view in the middle, how it is going
   and the tools on the right. Tools are icons in the same order on every screen.
+  Optimize also says its name if there is room.
 - **Home.** A list and not cards: names, paths and progress are compared by
   reading down. "Open folder" is the primary.
 - **Review.** The photo, and a panel in the order of the work: name, where to,

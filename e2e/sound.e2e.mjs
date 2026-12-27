@@ -40,7 +40,10 @@ test("a video under review has the controls of the app", async ({ workDir, launc
   await expect(video).toBeFocused();
   await page.keyboard.press("Home");
   await page.keyboard.press("ArrowRight");
-  await page.keyboard.press("ArrowRight");
+  await expect.poll(async () => (await player(app)).time).toBe(10);
+  await page.getByRole("button", { name: "Forward 10 seconds" }).click();
+  await expect.poll(async () => (await player(app)).time).toBe(20);
+  await page.getByRole("button", { name: "Back 10 seconds" }).click();
   await expect.poll(async () => (await player(app)).time).toBe(10);
   await expect(page.getByRole("slider", { name: "Position in the video" })).toHaveAttribute("aria-valuetext", "0:10");
 
@@ -85,6 +88,11 @@ test("the editor is muted from its tools, and exports without sound", async ({ w
   await expect.poll(async () => (await player(app)).muted).toBe(false);
   await page.keyboard.press("m");
   await expect.poll(async () => (await player(app)).muted).toBe(true);
+
+  await page.getByRole("button", { name: "Adelantar 10 segundos" }).click();
+  await expect.poll(async () => (await player(app)).time).toBe(10);
+  await page.getByRole("button", { name: "Atrasar 10 segundos" }).click();
+  await expect.poll(async () => (await player(app)).time).toBe(0);
 
   // Whole, there is only something to export if the sound goes.
   await page.keyboard.press("Control+e");

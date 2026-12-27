@@ -42,6 +42,10 @@ export class Home {
   readonly selected = $derived(
     this.shown.find(({ id }) => id === this.#selectedId) ?? lastWorkspace(this.shown),
   );
+  /// The one that is marked. None when the app opens, until it is used.
+  readonly marked = $derived(
+    this.query || this.selected?.id === this.#selectedId ? this.selected : undefined,
+  );
 
   #workspace: Workspace;
   #preferences: Preferences;
@@ -141,7 +145,7 @@ export class Home {
     if (!selected) return;
     const last = shown.length - 1;
     const at = shown.indexOf(selected);
-    const target = {
+    const target = !this.marked && (to === "previous" || to === "next") ? at : {
       previous: Math.max(at - 1, 0),
       next: Math.min(at + 1, last),
       first: 0,

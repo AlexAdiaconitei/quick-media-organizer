@@ -299,6 +299,15 @@ export class TimelineEditor implements RangeEditor {
     this.seek(this.playheadMs + count * 1000);
   }
 
+  /// Unlike the steps, it goes on playing from there.
+  jump(seconds: number) {
+    const { rate, showingResult } = this;
+    this.stepSeconds(seconds);
+    if (rate === 0 || this.playheadMs >= lastFrameTime(this.durationMs, this.fps)) return;
+    this.play(rate);
+    this.showingResult = showingResult;
+  }
+
   // --- Editing ------------------------------------------------------------
 
   select(id: number | null) {

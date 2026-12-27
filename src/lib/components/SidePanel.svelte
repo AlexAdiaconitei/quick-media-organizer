@@ -54,7 +54,7 @@
         >
           <!-- A trim is waiting there. -->
           <Icon
-            name={tab === "optimize" ? "compress" : workspace.pendingTrim ? "cut" : "pencil"}
+            name={tab === "optimize" ? "optimize" : workspace.pendingTrim ? "cut" : "pencil"}
             size={16}
           />
           {t(locale, tab === "rename" ? "sidePanel.tabRename" : "sidePanel.tabOptimize")}

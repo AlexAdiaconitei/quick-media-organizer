@@ -149,8 +149,9 @@ export class App {
     this.started = true;
     await tick();
     removeSplash();
-    // By now the user may be using something else.
-    if (document.activeElement === document.body) this.focusMain();
+    // By now the user may be using something else. Home answers to its keys
+    // without it, and nothing is lit until one is pressed.
+    if (this.view !== "home" && document.activeElement === document.body) this.focusMain();
   }
 
   /// The window closes once this is answered. If the cuts could not be saved,

@@ -106,6 +106,16 @@ describe("playback", () => {
     editor.stepFrames(1);
     expect(player.rate).toBe(0);
   });
+
+  it("goes on after jumping, unless it was stopped or that is the end", () => {
+    editor.jump(10);
+    expect([editor.playheadMs, editor.rate]).toEqual([10_000, 0]);
+    editor.shuttle(1);
+    editor.jump(10);
+    expect([editor.playheadMs, editor.rate]).toEqual([20_000, 1]);
+    editor.jump(DURATION);
+    expect([editor.playheadMs, editor.rate]).toEqual([DURATION - 40, 0]);
+  });
 });
 
 describe("marking and removing", () => {

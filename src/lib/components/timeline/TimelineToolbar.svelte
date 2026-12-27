@@ -67,6 +67,7 @@
 
 <div class="toolbar" role="toolbar" aria-label={t(locale, "timeline.tools")}>
   <div class="group">
+    {@render tool("player.back10", "back10", "", false, () => editor.jump(-10))}
     <button
       type="button"
       class="tool"
@@ -77,6 +78,7 @@
     >
       <span class={["swap", { on: playing }]}><Icon name="play" /><Icon name="pause" /></span>
     </button>
+    {@render tool("player.forward10", "forward10", "", false, () => editor.jump(10))}
     <TimeField
       {locale}
       label={t(locale, "timeline.time")}

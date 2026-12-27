@@ -271,7 +271,12 @@ describe("on Home", () => {
 
   it("goes through the folders, from the last one opened", async () => {
     expect(app.home.selected?.id).toBe("b");
-    expect(press("ArrowDown", ROW)).toBe("home.next");
+    // Nothing is marked when the app opens: the first key only marks it.
+    expect(app.home.marked).toBeUndefined();
+    expect(press("Delete")).toBeNull();
+    expect(press("F2")).toBeNull();
+    expect(press("ArrowDown")).toBe("home.next");
+    expect(app.home.marked?.id).toBe("b");
     expect(press("ArrowDown", ROW)).toBe("home.next");
     expect(app.home.selected?.id).toBe("c");
     expect(press("Home")).toBe("home.first");
@@ -283,6 +288,7 @@ describe("on Home", () => {
   });
 
   it("removes only after asking, and renames", () => {
+    press("ArrowDown");
     expect(press("Delete", ROW, { repeat: true })).toBeNull();
     expect(press("Delete", ROW)).toBe("home.remove");
     expect(app.notices.confirm).not.toBeNull();
@@ -334,7 +340,9 @@ describe("with something on top", () => {
   it("keeps the rules to help, options and batch, each closed before them", () => {
     app.preferences.showWelcome = true;
     expect(press("Ctrl+d")).toBeNull();
-    expect(press("Enter")).toBeNull();
+    // Its button does not have the focus when the app opens.
+    expect(press("Enter")).toBe("welcome.start");
+    app.preferences.showWelcome = true;
     expect(press("?")).toBe("welcome.help");
     expect(press("Escape")).toBe("help.close");
     expect(press("Ctrl+o")).toBe("welcome.options");

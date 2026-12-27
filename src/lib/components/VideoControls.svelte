@@ -21,7 +21,7 @@
   } = $props();
 
   const RATES = [1, 1.5, 2, 0.5];
-  const STEP_SECONDS = 5;
+  const STEP_SECONDS = 10;
 
   let time = $state(0);
   let duration = $state(0);
@@ -119,7 +119,20 @@
   };
 </script>
 
+{#snippet jump(key: string, icon: "back10" | "forward10", seconds: number, arrow: string)}
+  <button
+    type="button"
+    class="tool"
+    title="{t(locale, key)} ({arrow})"
+    aria-label={t(locale, key)}
+    onclick={then(() => seek(video.currentTime + seconds))}
+  >
+    <Icon name={icon} />
+  </button>
+{/snippet}
+
 <div class="video-controls" role="group" aria-label={t(locale, "player.controls")}>
+  {@render jump("player.back10", "back10", -STEP_SECONDS, "←")}
   <button
     type="button"
     class="tool"
@@ -129,6 +142,7 @@
   >
     <span class={["swap", { on: !paused }]}><Icon name="play" /><Icon name="pause" /></span>
   </button>
+  {@render jump("player.forward10", "forward10", STEP_SECONDS, "→")}
   <span class="time">{formatShort(time)} / {formatShort(duration)}</span>
   <input
     type="range"
