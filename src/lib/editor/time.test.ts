@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { formatClock, formatPrecise, frameAt, frameTime, lastFrameTime, parseTime, toFrame } from "./time";
+import { formatClock, formatPrecise, formatShort, frameAt, frameTime, lastFrameTime, parseTime, toFrame } from "./time";
 
 const HOUR = 3_600_000;
 
@@ -10,6 +10,14 @@ describe("formatClock", () => {
     expect(formatClock(65_000)).toBe("0:01:05");
     expect(formatClock(2 * HOUR - 1)).toBe("1:59:59");
     expect(formatClock(12 * HOUR)).toBe("12:00:00");
+  });
+});
+
+describe("formatShort", () => {
+  it("leaves out the hours that are not there", () => {
+    expect([0, 9.99, 65, 600, 3600, 36_061].map(formatShort)).toEqual([
+      "0:00", "0:09", "1:05", "10:00", "1:00:00", "10:01:01",
+    ]);
   });
 });
 

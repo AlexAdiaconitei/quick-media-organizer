@@ -106,6 +106,13 @@ pub struct TrackSelection {
     pub dropped_any: bool,
 }
 
+impl TrackSelection {
+    /// Asked for, so it does not count as something that did not fit.
+    pub fn drop_audio(&mut self) {
+        self.tracks.retain(|track| track.kind != TrackKind::Audio);
+    }
+}
+
 /// The main video, every audio track and the subtitles `container` can hold.
 /// Data tracks (time code, telemetry), covers and unknown codecs stay behind.
 pub fn select_tracks(source: &SourceInfo, container: Container) -> TrackSelection {

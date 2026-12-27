@@ -4,15 +4,19 @@
   import { formatClock } from "$lib/editor/time";
   import { format, t, type Locale } from "$lib/i18n";
   import { modLabel } from "$lib/shortcuts";
+  import type { Sound } from "$lib/state/sound.svelte";
 
   import Icon from "../Icon.svelte";
   import type { IconName } from "../icons";
+  import VolumeControl from "../VolumeControl.svelte";
   import TimeField from "./TimeField.svelte";
 
   let {
     locale,
     editor,
     clips = null,
+    sound = null,
+    silent = false,
     summary = true,
     onDone,
   }: {
@@ -20,6 +24,10 @@
     editor: TimelineEditor;
     /// Edited instead of the parts, if there are.
     clips?: ClipEditor | null;
+    /// What is heard while editing. Exporting does not depend on it.
+    sound?: Sound | null;
+    /// The video has none.
+    silent?: boolean;
     summary?: boolean;
     onDone: () => void;
   } = $props();
@@ -77,6 +85,9 @@
       {onDone}
     />
     <span class="total">/ {formatClock(editor.durationMs)}</span>
+    {#if sound}
+      <VolumeControl {locale} {sound} disabled={silent} {onDone} />
+    {/if}
   </div>
 
   <div class="group">
@@ -179,40 +190,6 @@
 
   .group {
     gap: 6px;
-  }
-
-  .tool {
-    display: grid;
-    place-items: center;
-    width: var(--control-h);
-    height: var(--control-h-sm);
-    padding: 0;
-    border: 0;
-    border-radius: var(--radius);
-    background: var(--surface);
-    color: var(--text);
-    transition:
-      background-color var(--fast),
-      transform var(--fast);
-  }
-
-  .tool:active:not(:disabled) {
-    transform: scale(0.95);
-  }
-
-  .tool:hover:not(:disabled) {
-    background: var(--surface-hover);
-  }
-
-  .tool:disabled {
-    background: transparent;
-    color: var(--muted);
-    box-shadow: inset 0 0 0 1px var(--border);
-  }
-
-  .tool[aria-pressed="true"] {
-    background: var(--accent);
-    color: var(--ink);
   }
 
   .total,

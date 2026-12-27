@@ -103,6 +103,7 @@ export function editorShortcuts(app: App): Shortcut[] {
     ...(clips ? clipKeys(clips) : timeline ? partKeys(timeline) : []),
     ...(timeline ? editingKeys(timeline, clips ?? timeline) : []),
     { id: "editor.result", matches: plain("p"), run: () => editing?.toggleResult() },
+    { id: "editor.sound", matches: plain("m"), run: () => app.editorSound.toggle() },
     { id: "editor.export", matches: (event) => modKey(event) === "e", run: () => editing?.export.show() },
     {
       id: "editor.stopResult",

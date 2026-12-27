@@ -151,6 +151,42 @@
   filter: blur(4px);
 }
 
+/* --- The tools of a player or an editor: many together, known by their icon --- */
+
+.tool {
+  display: grid;
+  place-items: center;
+  width: var(--control-h);
+  height: var(--control-h-sm);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  transition:
+    background-color var(--fast),
+    transform var(--fast);
+}
+
+.tool:active:not(:disabled) {
+  transform: scale(0.95);
+}
+
+.tool:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+
+.tool:disabled {
+  background: transparent;
+  color: var(--muted);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+
+.tool[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--ink);
+}
+
 /* --- A few options, all in sight -----------------------------------------
    One piece slides under the chosen one. `--count` and `--at` place it. */
 

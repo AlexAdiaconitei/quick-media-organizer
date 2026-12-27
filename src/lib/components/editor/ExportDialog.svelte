@@ -31,6 +31,7 @@
   );
   const ready = $derived(
     !exporting.running &&
+      (editing.hasCuts || exporting.dropsAudio) &&
       // Nothing is replaced without saying where the original goes.
       (replaces ? !!exporting.backupFolder : hasName) &&
       (exporting.destination !== "folder" || !!exporting.folder),
@@ -74,6 +75,11 @@
       count: early.length,
       seconds,
     });
+  });
+
+  const soundHint = $derived.by(() => {
+    if (!editing.hasSound) return "editor.noSound";
+    return editing.hasCuts ? "editor.withoutSoundHint" : "editor.withoutSoundWhole";
   });
 
   const size = $derived.by(() => {
@@ -261,6 +267,19 @@
             </div>
           {/if}
         </div>
+
+        <label class="checkbox-row top">
+          <input
+            type="checkbox"
+            disabled={!editing.hasSound}
+            checked={exporting.dropsAudio}
+            onchange={(event) => exporting.setWithoutSound(event.currentTarget.checked)}
+          />
+          <span>
+            {t(locale, "editor.withoutSound")}
+            <small class="option-hint">{t(locale, soundHint)}</small>
+          </span>
+        </label>
       </div>
     </div>
 

@@ -185,6 +185,7 @@ describe("the result", () => {
     expect(editing.export.request()).toEqual({
       source: "D:\\match.mp4",
       keep: [{ start_ms: 12_000, end_ms: 60_000, name: "Final" }],
+      drop_audio: false,
       output: "joined",
       precision: { mode: "keyframe" },
       destination: { mode: "sibling" },
@@ -202,6 +203,32 @@ describe("the result", () => {
     });
     editing.export.setExact(false);
     expect(editing.export.request().precision).toEqual({ mode: "keyframe" });
+  });
+
+  it("can go without its sound, also when nothing else is removed", async () => {
+    const probe = { duration_ms: 60_000, fps: 25, video_codec: "h264", size_bytes: 6000 };
+    backend.answers.probe_media = () => ({ ...probe, audio_codec: "aac", audio_bit_rate: 400 });
+    const editing = await open();
+    expect([editing.hasCuts, editing.canExport, editing.finalBytes]).toEqual([false, true, 6000]);
+    editing.export.setWithoutSound(true);
+    // 400 bits a second are 3000 bytes a minute.
+    expect(editing.finalBytes).toBe(3000);
+    expect(editing.export.request()).toMatchObject({
+      keep: [{ start_ms: 0, end_ms: 60_000 }],
+      drop_audio: true,
+    });
+    editing.export.setExact(true);
+    expect(editing.export.request().precision).toMatchObject({ mode: "exact", video: { audio: "drop" } });
+
+    backend.answers.probe_media = () => ({ ...probe, audio_codec: "aac", audio_bit_rate: null });
+    const unknown = await open();
+    unknown.export.setWithoutSound(true);
+    expect(unknown.finalBytes).toBeNull();
+
+    backend.answers.probe_media = () => ({ ...probe, audio_codec: null, audio_bit_rate: null });
+    const silent = await open();
+    silent.export.setWithoutSound(true);
+    expect([silent.canExport, silent.export.dropsAudio]).toEqual([false, false]);
   });
 
   /// Those of a video that was replaced do not fit what took its place.
@@ -311,6 +338,7 @@ describe("clips", () => {
           { start_ms: 12_000, end_ms: 15_000, name: "taken (2)" },
         ],
         any_order: true,
+        drop_audio: false,
         output: "separate",
         precision: { mode: "keyframe" },
         destination: { mode: "sibling" },

@@ -215,6 +215,8 @@ export interface MediaProbe {
   fps: number;
   video_codec: string;
   audio_codec: string | null;
+  /// Bits per second, of all the tracks. Not every container says it.
+  audio_bit_rate: number | null;
   rotation: number;
   size_bytes: number;
   captured_at: string | null;
@@ -239,6 +241,8 @@ export interface CutRequest {
   keep: KeepRange[];
   /// They are clips: they go as listed, and may overlap.
   any_order?: boolean;
+  /// Leaves the audio out.
+  drop_audio?: boolean;
   output: "joined" | "separate";
   precision: { mode: "keyframe" } | { mode: "exact"; video: VideoSettings };
   destination: CutDestination;

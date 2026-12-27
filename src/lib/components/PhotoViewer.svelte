@@ -2,6 +2,7 @@
   import { openPath } from "@tauri-apps/plugin-opener";
   import { reportError } from "../errorReporter";
   import { t, type Locale } from "../i18n";
+  import type { Sound } from "../state/sound.svelte";
   import type { Arrival } from "../state/workspace.svelte";
   import type { MediaItem } from "../types";
   import PhotoPreview from "./PhotoPreview.svelte";
@@ -12,7 +13,7 @@
     item,
     videoRef = $bindable<HTMLVideoElement | null>(null),
     demoMode = false,
-    videoWithSound = false,
+    sound,
     startAt,
     arrival,
     onError = () => {},
@@ -21,7 +22,7 @@
     item: MediaItem | null | undefined;
     videoRef?: HTMLVideoElement | null;
     demoMode?: boolean;
-    videoWithSound?: boolean;
+    sound: Sound;
     /// Where to start a video, in seconds. Asked once each time one is shown.
     startAt?: (path: string) => number;
     /// The side that the next one comes from.
@@ -74,7 +75,7 @@
             {item}
             {mediaKey}
             {demoMode}
-            {videoWithSound}
+            {sound}
             {startAt}
             bind:videoRef
             onOpenExternal={() => void openInDefaultApp()}

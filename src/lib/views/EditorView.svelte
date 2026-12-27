@@ -21,7 +21,7 @@
   let { editing }: { editing: VideoEditing } = $props();
 
   const app = getApp();
-  const { notices, preferences } = app;
+  const { editorSound, notices, preferences } = app;
 
   const locale = $derived(preferences.locale);
   const timeline = $derived(editing.timeline);
@@ -90,23 +90,9 @@
     <JobsButton />
     <button
       type="button"
-      class="icon-btn"
-      aria-label={t(locale, "editor.sound")}
-      title={t(locale, "editor.sound")}
-      aria-pressed={preferences.videoWithSound}
-      onmousedown={keepFocus}
-      onclick={() => (preferences.videoWithSound = !preferences.videoWithSound)}
-    >
-      <span class={["swap", { on: preferences.videoWithSound }]}>
-        <Icon name="mute" />
-        <Icon name="sound" />
-      </span>
-    </button>
-    <button
-      type="button"
       class="ghost-btn"
       title="{t(locale, clips ? 'clips.playAllHint' : 'editor.resultHint')} (P)"
-      disabled={!editing.canExport}
+      disabled={!editing.hasCuts}
       onmousedown={keepFocus}
       onclick={editing.toggleResult}
     >
@@ -164,12 +150,13 @@
           class={{ removed: onRemoved }}
           src={preview.url}
           poster={preview.posterUrl}
-          muted={!preferences.videoWithSound}
+          muted={!editorSound.on}
           preload="auto"
           playsinline
           onloadeddata={handleFirstFrame}
           {@attach preview.connect}
           {@attach drive}
+          {@attach editorSound.connect}
         ></video>
       {/if}
       <VideoPreviewStatus {locale} {preview} name={editing.name} onOpenExternal={openOutside} />
@@ -209,6 +196,8 @@
       {clips}
       frames={preview.strip}
       sound={preview.waveform}
+      heard={editorSound}
+      silent={!!editing.media && !editing.media.audio_codec}
       leadIns={editing.early}
       summary={false}
     />

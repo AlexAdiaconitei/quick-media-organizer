@@ -88,3 +88,12 @@ export const settled = (app) =>
     const video = document.querySelector("video");
     return !!video && video.readyState >= 2 && !video.seeking;
   });
+
+/** @param {import("./app.mjs").App} app @param {string} from @param {string} to */
+export async function removeRange(app, from, to) {
+  await goTo(app, from);
+  await app.page.keyboard.press("i");
+  await goTo(app, to);
+  await app.page.keyboard.press("o");
+  await app.page.keyboard.press("Delete");
+}

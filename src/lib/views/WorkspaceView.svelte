@@ -58,7 +58,7 @@
         item={workspace.data.item}
         bind:videoRef={workspace.video}
         demoMode={!!app.screenshotMode}
-        videoWithSound={preferences.videoWithSound}
+        sound={app.reviewSound}
         startAt={workspace.takeResumeTime}
         arrival={workspace.arrival}
         onError={(message) => notices.fail(message)}

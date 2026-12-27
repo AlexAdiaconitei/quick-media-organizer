@@ -135,6 +135,7 @@ impl PreparedCut {
                 name: None,
             }],
             any_order: false,
+            drop_audio: false,
             output: CutOutput::Joined,
             precision: super::CutPrecision::Keyframe,
             destination: CutDestination::ReplaceOriginal { confirmed: true },

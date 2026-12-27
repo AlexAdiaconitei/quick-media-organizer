@@ -80,6 +80,13 @@ entries out of `Unreleased` and into a `## [x.y.z]` section.
   deleted those. The ones that some undo or job still needs are never deleted. Cuts
   and clips that were not exported are listed apart and are not deleted from there.
 - The shortcut bar can be folded, and stays that way.
+- The video editor has its own sound button and volume next to the play button, also
+  with `M`. They do not change the option for playing videos with sound.
+- Videos and clips can be exported without sound, also the whole video with nothing
+  else removed.
+- Videos in Review have controls with the look of the app: position, speed, volume and
+  full screen. With the focus on the video, `Space`, the arrows, `Home`, `End`, `M` and
+  `F` work too.
 
 ### Changed
 
