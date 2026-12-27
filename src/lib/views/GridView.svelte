@@ -140,7 +140,7 @@
     {@render act("bulk.trash", "trash", t(locale, "shortcuts.deleteKey"), count === 0 || !idle, () =>
       void organizer.trash(),
     )}
-    {@render act("bulk.optimize", "compress", modLabel("B"), count === 0, app.optimizeTargets)}
+    {@render act("bulk.optimize", "optimize", modLabel("B"), count === 0, app.optimizeTargets)}
     {#if browser.cursorItem?.is_video}
       {@render act("grid.edit", "cut", "E", false, () => app.editFromGrid(browser.cursorItem))}
     {/if}

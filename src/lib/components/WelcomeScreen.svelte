@@ -22,7 +22,7 @@
     <Rules {locale} />
 
     <div class="modal-actions welcome-actions">
-      <button class="primary-btn" onclick={onStart} {@attach (button) => button.focus()}>
+      <button class="primary-btn" onclick={onStart}>
         {t(locale, "welcomeStart")}
       </button>
       <span class="option-hint">{t(locale, "welcomeLater")}</span>

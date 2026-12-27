@@ -63,7 +63,7 @@
 </script>
 
 <li
-  class={["workspace-row", { selected, unavailable, opening }]}
+  class={["workspace-row", { selected: selected && !!home.marked, unavailable, opening }]}
   data-id={folder.id}
   aria-busy={opening}
 >

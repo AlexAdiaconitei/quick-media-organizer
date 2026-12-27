@@ -111,8 +111,14 @@ test("the whole list works from the keyboard", async ({ album, launch, workDir }
   await registerFolders(join(workDir, "data"), paths);
   const app = await launch("data");
   const { page } = app;
-  await expect(page.locator(".workspace-open").first()).toBeFocused();
+  // Nothing is lit until a key is pressed.
+  await expect(page.locator(".workspace-open").first()).toBeVisible();
+  expect(await page.evaluate(() => document.activeElement?.tagName)).toBe("BODY");
+  await expect(selected(app)).toHaveCount(0);
+  await app.capture("home-start");
+  await page.keyboard.press("ArrowDown");
   await expect(selected(app)).toHaveText("one");
+  await expect(page.locator(".workspace-open").first()).toBeFocused();
 
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("ArrowDown");
@@ -180,7 +186,7 @@ test("the whole list works from the keyboard", async ({ album, launch, workDir }
   // Pinned first, and still the last one opened is the one Enter opens.
   const again = await launch("data", { settings: undefined });
   await expect(again.page.locator(".name-text")).toHaveText(["Beach", "two", "three"]);
-  await expect(selected(again)).toHaveText("two");
+  await expect(again.page.locator('.workspace-open[aria-current="true"] .name-text')).toHaveText("two");
 });
 
 for (const locale of ["en", "es"]) {
@@ -208,7 +214,7 @@ for (const locale of ["en", "es"]) {
     await expect(page.locator(".workspace-row .thumbnail img")).toHaveCount(names.length - 1);
     await expect(page.locator(".workspace-row.unavailable .thumbnail img")).toHaveCount(0);
     await app.capture(`home-${locale}`);
-    const openMenu = () => page.locator(".selected .more").click();
+    const openMenu = () => page.locator('.workspace-row:has([aria-current="true"]) .more').click();
     await app.capture(`menu-${locale}`, openMenu);
     // A change of size closes it; Escape does too, back on its row.
     await page.setViewportSize({ width: 1000, height: 700 });

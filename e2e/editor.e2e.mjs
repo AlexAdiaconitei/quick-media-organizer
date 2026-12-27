@@ -6,7 +6,7 @@ import { expect } from "playwright/test";
 
 import { invoke, test } from "./app.mjs";
 import {
-  durations, editFromHome, goTo, hash, makeMatch, run, settled, soundDelays,
+  durations, editFromHome, goTo, hash, makeMatch, removeRange, run, settled, soundDelays,
 } from "./match.mjs";
 
 /** Two hours, from twenty minutes. @param {string} folder */
@@ -16,15 +16,6 @@ async function makeLongMatch(folder) {
   await run("ffmpeg", ["-v", "error", "-stream_loop", "5", "-i", part, "-c", "copy", match]);
   await rm(part);
   return match;
-}
-
-/** @param {import("./app.mjs").App} app @param {string} from @param {string} to */
-async function removeRange(app, from, to) {
-  await goTo(app, from);
-  await app.page.keyboard.press("i");
-  await goTo(app, to);
-  await app.page.keyboard.press("o");
-  await app.page.keyboard.press("Delete");
 }
 
 /** Start, end and length of each part, as shown. @param {import("./app.mjs").App} app */
@@ -261,8 +252,9 @@ test("offers the exact cut in place, and replaces the original only when told tw
   await page.keyboard.press("Control+z");
   await expect.poll(() => hash(video).catch(() => "")).toBe(original);
 
-  // The original is back, and so is what was cut from it.
-  await expect(page.locator("video")).toBeVisible();
+  // The original is back, and so is what was cut from it. The file is there
+  // before the app is done undoing.
+  await expect(page.getByRole("button", { name: "Abrir en el editor" })).toBeEnabled();
   await page.keyboard.press("Alt+e");
   await expect(page.getByText("Aquí están tus cortes de la última vez.")).toBeVisible();
 });

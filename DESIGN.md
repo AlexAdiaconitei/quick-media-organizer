@@ -110,7 +110,7 @@ opacity alone. The focus ring is one rule in `app.css`; do not write another.
   button, or in its `aria-label`.
 - A button with only an icon has `aria-label` and a `title` with the same name
   and its key: `Grid (G)`.
-- One icon, one meaning: `compress` is optimize everywhere, `cut` is the video
+- One icon, one meaning: `optimize` is optimize everywhere, `cut` is the video
   editor, `folderMove` is moving. A filled star is a favourite.
 - No emoji and no typed glyphs (`×`, `←`, `★`) as icons.
 
@@ -118,15 +118,22 @@ opacity alone. The focus ring is one rule in `app.css`; do not write another.
 
 - **Header.** Where you are on the left, the view in the middle, how it is going
   and the tools on the right. Tools are icons in the same order on every screen.
+  Optimize also says its name if there is room.
 - **Home.** A list and not cards: names, paths and progress are compared by
   reading down. "Open folder" is the primary.
 - **Review.** The photo, and a panel in the order of the work: name, where to,
   save; then skip, delete, undo; then trimming, details and shortcuts. With the
   panel below, the first three go in one row.
+- **Player.** `VideoControls.svelte`, under the picture and never over it, except in
+  full screen, where it goes away when the pointer is still. Its keys work with the
+  focus on the video. In full screen no key reaches the file.
 - **Grid.** What it shows above, where files can go on the left, what to do with
   the selection below. In a narrow window the actions keep only their icon.
 - **Video editor.** Picture, list and timeline. Its tools are icons, grouped:
-  play, mark, history, view.
+  play and sound, mark, history, view.
+- **Sound.** `VolumeControl.svelte` in the player and in the editor. The option says
+  how videos start; these say how they go on, and never change the option. What is
+  heard in the editor is not what is exported: that is asked in the export dialog.
 - **Batch.** Files on the left, settings on the right, and what it would save next
   to the button that starts it. Profiles first; fine tuning is under "More
   options". Replacing the originals is always in sight, and in red.

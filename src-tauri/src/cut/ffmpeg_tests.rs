@@ -108,6 +108,7 @@ impl Fixture {
                 })
                 .collect(),
             any_order: false,
+            drop_audio: false,
             output: CutOutput::Joined,
             precision: CutPrecision::Keyframe,
             destination: CutDestination::Sibling,
@@ -276,6 +277,33 @@ fn clips_are_joined_as_listed() {
     let info = SourceInfo::read(&fixture.tools, &output).unwrap();
     assert!((info.duration - 15.0).abs() < 0.3, "{}", info.duration);
     shows(&fixture, &output, &[(2.5, 22.5), (7.5, 2.5), (13.5, 6.5)]);
+}
+
+/// The sound of this one goes on after the picture.
+#[test]
+fn the_sound_can_be_left_out() {
+    let sine = ["-f", "lavfi", "-i", "sine=duration=33", "-c:a", "aac"];
+    let args = [&["-f", "lavfi", "-i", TESTSRC], &sine[..], H264].concat();
+    let Some(fixture) = Fixture::new("match.mp4", &args) else {
+        return;
+    };
+    for precision in [CutPrecision::Keyframe, exact(AudioMode::Aac)] {
+        // One piece, several, the end and the whole video.
+        for pieces in [&[(0.0, 10.0)][..], TWO, &[(20.0, 33.0)], &[(0.0, 33.0)]] {
+            let mut request = fixture.request(pieces);
+            request.precision = precision.clone();
+            request.drop_audio = true;
+            let report = fixture.cut(&request);
+            assert_eq!(report.warnings, [], "{pieces:?}");
+            let info = SourceInfo::read(&fixture.tools, &report.outputs[0]).unwrap();
+            assert!(!info.has_audio(), "{pieces:?}");
+            assert_eq!(info.tracks.len(), 1);
+        }
+    }
+    // With its sound, there is nothing to do to the whole video.
+    let request = fixture.request(&[(0.0, 33.0)]);
+    let error = fixture.cut_with(&request, &|_| {}).unwrap_err();
+    assert_eq!(error, CutError::NothingToCut);
 }
 
 /// Without this, the second one would go back to the keyframe before it.
@@ -1250,6 +1278,7 @@ fn measure_long_cut() {
             source: source.to_string_lossy().into_owned(),
             keep: vec![minutes(10, 55), minutes(70, 112)],
             any_order: false,
+            drop_audio: false,
             output: CutOutput::Joined,
             precision: CutPrecision::Keyframe,
             destination: CutDestination::Folder {

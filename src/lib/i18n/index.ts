@@ -6,6 +6,7 @@ import { editor } from "./editor";
 import { grid } from "./grid";
 import { home } from "./home";
 import { options } from "./options";
+import { player } from "./player";
 import { preview } from "./preview";
 import { shell } from "./shell";
 import { shortcuts } from "./shortcuts";
@@ -21,7 +22,7 @@ export type { Locale };
 
 /// One file per area, each holding its English and Spanish side by side. The
 /// tables are merged here, so a key keeps its name wherever it is declared.
-export const areas = { shell, home, grid, bulk, workspace, shortcuts, preview, timeline, editor, clips, trim, options, batch, update, support, storage, storagePanel };
+export const areas = { shell, home, grid, bulk, workspace, shortcuts, player, preview, timeline, editor, clips, trim, options, batch, update, support, storage, storagePanel };
 
 const messages = {
   en: {
@@ -31,6 +32,7 @@ const messages = {
     ...bulk.en,
     ...workspace.en,
     ...shortcuts.en,
+    ...player.en,
     ...preview.en,
     ...timeline.en,
     ...editor.en,
@@ -50,6 +52,7 @@ const messages = {
     ...bulk.es,
     ...workspace.es,
     ...shortcuts.es,
+    ...player.es,
     ...preview.es,
     ...timeline.es,
     ...editor.es,

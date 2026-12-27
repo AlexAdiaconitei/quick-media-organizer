@@ -44,7 +44,7 @@
           {t(locale, "openFolder")}
         </button>
         <button type="button" class="ghost-btn" onclick={app.openBatch}>
-          <Icon name="compress" />
+          <Icon name="optimize" />
           {t(locale, "batch.open")}
         </button>
       </div>
@@ -58,7 +58,7 @@
         item={workspace.data.item}
         bind:videoRef={workspace.video}
         demoMode={!!app.screenshotMode}
-        videoWithSound={preferences.videoWithSound}
+        sound={app.reviewSound}
         startAt={workspace.takeResumeTime}
         arrival={workspace.arrival}
         onError={(message) => notices.fail(message)}

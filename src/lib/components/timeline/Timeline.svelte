@@ -8,6 +8,7 @@
   import { complement, segmentAt, type Edge } from "$lib/editor/segments";
   import { formatClock, formatPrecise } from "$lib/editor/time";
   import { format, t, type Locale } from "$lib/i18n";
+  import type { Sound } from "$lib/state/sound.svelte";
 
   import Icon from "../Icon.svelte";
   import TimelineBackdrop from "./TimelineBackdrop.svelte";
@@ -21,6 +22,8 @@
     clips = null,
     frames = [],
     sound = null,
+    heard = null,
+    silent = false,
     leadIns = [],
     summary = true,
   }: {
@@ -31,6 +34,9 @@
     /// Pictures of the video, in order. They may arrive little by little.
     frames?: TimelineFrame[];
     sound?: TimelineSound | null;
+    /// Whether it is heard, and how loud.
+    heard?: Sound | null;
+    silent?: boolean;
     /// Stretches that look removed but that a fast cut keeps.
     leadIns?: { startMs: number; realMs: number }[];
     /// How much is kept. Not needed next to a view that says more.
@@ -156,7 +162,7 @@
 </script>
 
 <section class="timeline" bind:this={root} tabindex="-1" aria-label={t(locale, "timeline.title")}>
-  <TimelineToolbar {locale} {editor} {clips} {summary} onDone={focusTimeline} />
+  <TimelineToolbar {locale} {editor} {clips} {summary} sound={heard} {silent} onDone={focusTimeline} />
 
   <!-- The pointer's side of controls that the keyboard reaches one by one. -->
   <div

@@ -146,6 +146,11 @@ impl SourceInfo {
                 .iter()
                 .find(|track| track.kind == TrackKind::Audio)
                 .map(|track| track.codec.clone()),
+            audio_bit_rate: streams
+                .iter()
+                .filter(|stream| stream["codec_type"] == "audio")
+                .map(|stream| stream["bit_rate"].as_str()?.parse::<u64>().ok())
+                .sum(),
             rotation: rotation(raw),
             size_bytes,
             captured_at: tag("com.apple.quicktime.creationdate").or_else(|| creation.clone()),
@@ -163,6 +168,11 @@ impl SourceInfo {
             tracks,
             media,
         })
+    }
+
+    pub fn has_audio(&self) -> bool {
+        let is_audio = |track: &Track| track.kind == TrackKind::Audio;
+        self.tracks.iter().any(is_audio)
     }
 
     /// Start of the last keyframe at or before `at`, or 0 when there is none:
@@ -269,6 +279,7 @@ impl SourceInfo {
                 fps: 30.0,
                 video_codec: "h264".into(),
                 audio_codec: None,
+                audio_bit_rate: None,
                 rotation: 0,
                 size_bytes: 1_000_000,
                 captured_at: None,
@@ -374,7 +385,8 @@ mod tests {
                 "tags": { "creation_time": "2024-05-01T10:00:00.000000Z" }
             },
             "streams": [
-                { "index": 0, "codec_type": "audio", "codec_name": "aac" },
+                { "index": 0, "codec_type": "audio", "codec_name": "aac",
+                  "bit_rate": "128000" },
                 { "index": 1, "codec_type": "video", "codec_name": "hevc",
                   "width": 1920, "height": 1080, "avg_frame_rate": "30000/1001",
                   "side_data_list": [{ "rotation": -90 }] },
@@ -387,6 +399,7 @@ mod tests {
         assert_eq!(info.media.rotation, 90);
         assert!((info.media.fps - 29.97).abs() < 0.01);
         assert_eq!(info.media.audio_codec.as_deref(), Some("aac"));
+        assert_eq!(info.media.audio_bit_rate, Some(128_000));
         assert!(info.media.captured_at.unwrap().starts_with("2024-05-01"));
     }
 

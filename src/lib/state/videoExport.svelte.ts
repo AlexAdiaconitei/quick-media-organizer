@@ -33,6 +33,9 @@ export class VideoExport {
   destination = $state<ExportDestination>("sibling");
   folder = $state<string | null>(null);
   compress = $state(false);
+  /// Leave the audio out. Not what is heard in the editor.
+  withoutSound = $state(false);
+  readonly dropsAudio = $derived.by(() => this.withoutSound && this.#editing.hasSound);
   presetId = $state("builtin-balanced");
   /// Saved by the user in the batch panel.
   savedPresets = $state.raw<BatchPreset[]>([]);
@@ -145,6 +148,11 @@ export class VideoExport {
     this.estimate();
   }
 
+  setWithoutSound(withoutSound: boolean) {
+    this.withoutSound = withoutSound;
+    this.estimate();
+  }
+
   setPreset(id: string) {
     this.presetId = id;
     this.estimate();
@@ -196,6 +204,11 @@ export class VideoExport {
 
   /// The preset, or something close to the original when only the cut matters.
   #videoSettings(): VideoSettings {
+    const settings = this.#pictureSettings();
+    return this.dropsAudio ? { ...settings, audio: "drop" } : settings;
+  }
+
+  #pictureSettings(): VideoSettings {
     // Names do not matter here.
     const preset = this.compress && this.presets("en").find(({ id }) => id === this.presetId);
     if (preset) return preset.settings.video;
@@ -224,6 +237,7 @@ export class VideoExport {
         name: names[index]?.name ?? null,
       })),
       any_order: true,
+      drop_audio: this.dropsAudio,
       output: this.joins ? "joined" : "separate",
       precision: this.#precision(),
       destination:
@@ -246,6 +260,7 @@ export class VideoExport {
     return {
       source: this.#editing.path,
       keep,
+      drop_audio: this.dropsAudio,
       output: "joined",
       precision: this.#precision(),
       destination: destinations[this.destination],

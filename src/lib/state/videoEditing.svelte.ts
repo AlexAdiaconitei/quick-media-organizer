@@ -94,15 +94,26 @@ export class VideoEditing {
     return keyframes ? fastDuration(this.parts, keyframes) : duration(this.parts);
   });
   /// Of a fast cut, which keeps the quality and so the size of each second.
-  readonly finalBytes = $derived(
-    this.media ? (this.media.size_bytes * this.finalMs) / Math.max(1, this.media.duration_ms) : 0,
-  );
+  /// Null if it goes without sound and nobody knows how much that takes.
+  readonly finalBytes = $derived.by(() => {
+    if (!this.media) return 0;
+    const { audio_bit_rate, duration_ms, size_bytes } = this.media;
+    if (!this.export.dropsAudio) return (size_bytes * this.finalMs) / Math.max(1, duration_ms);
+    if (!audio_bit_rate) return null;
+    const audioBytes = (audio_bit_rate / 8) * (duration_ms / 1000);
+    return (Math.max(0, size_bytes - audioBytes) * this.finalMs) / Math.max(1, duration_ms);
+  });
   /// Something is removed, and something is left. Or there are clips.
-  readonly canExport = $derived.by(() => {
+  readonly hasCuts = $derived.by(() => {
     if (this.clipping) return !!this.clips?.list.length;
     const total = duration(this.parts);
     return !!this.timeline && total > 0 && total < this.timeline.durationMs;
   });
+  readonly hasSound = $derived(!!this.media?.audio_codec);
+  /// Whole, a video can still go without its sound.
+  readonly canExport = $derived.by(
+    () => this.hasCuts || (!this.clipping && this.hasSound && duration(this.parts) > 0),
+  );
 
   #version = "";
   #closed = false;

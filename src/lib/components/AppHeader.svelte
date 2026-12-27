@@ -143,13 +143,14 @@
     {#if !preferences.showWelcome && app.view !== "batch"}
       <button
         type="button"
-        class="icon-btn"
+        class="icon-btn batch-btn"
         aria-label={t(locale, "batch.open")}
         title="{t(locale, 'batch.open')} ({modLabel('B')})"
         disabled={app.chromeDisabled}
         onclick={app.openBatch}
       >
-        <Icon name="compress" />
+        <Icon name="optimize" />
+        <span>{t(locale, "sidePanel.tabOptimize")}</span>
       </button>
     {/if}
     <button
@@ -175,3 +176,19 @@
     {/if}
   </div>
 </header>
+
+<style>
+  /* The least known of these icons says its name if there is room. */
+  @media (min-width: 1101px) {
+    .batch-btn {
+      width: auto;
+      padding: 0 12px;
+    }
+  }
+
+  @media (max-width: 1100px) {
+    .batch-btn span {
+      display: none;
+    }
+  }
+</style>

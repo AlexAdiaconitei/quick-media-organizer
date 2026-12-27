@@ -80,9 +80,19 @@ entries out of `Unreleased` and into a `## [x.y.z]` section.
   deleted those. The ones that some undo or job still needs are never deleted. Cuts
   and clips that were not exported are listed apart and are not deleted from there.
 - The shortcut bar can be folded, and stays that way.
+- The video editor has its own sound button and volume next to the play button, also
+  with `M`. They do not change the option for playing videos with sound.
+- Videos and clips can be exported without sound, also the whole video with nothing
+  else removed.
+- Videos in Review have controls with the look of the app: position, speed, volume and
+  full screen, and buttons to go back or forward 10 seconds, which the editor has too.
+  With the focus on the video, `Space`, the arrows, `Home`, `End`, `M` and
+  `F` work too.
 
 ### Changed
 
+- Nothing has the focus when the app opens on Home. The keys work all the same.
+- Batch optimize has another icon, with its name next to it in the header if there is room.
 - The whole app has a new look, the same on every screen, with icons in its buttons.
   The keys are the same. The most used actions of Review (save, choose a folder,
   skip, delete and undo) are now buttons too, next to the name.

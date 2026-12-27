@@ -16,6 +16,7 @@ import { Jobs } from "./jobs.svelte";
 import { Notices } from "./notices.svelte";
 import { Organizer } from "./organizer.svelte";
 import { Preferences } from "./preferences.svelte";
+import { Sound } from "./sound.svelte";
 import { StoredFiles } from "./storedFiles.svelte";
 import { VideoEditing, type EditorEntry } from "./videoEditing.svelte";
 import { Updates } from "./updates.svelte";
@@ -28,6 +29,9 @@ export type AppView = "home" | "workspace" | "grid" | "batch" | "editor";
 export class App {
   readonly notices = new Notices();
   readonly preferences = new Preferences(this.notices);
+  /// Of the video under review, and of the one being edited.
+  readonly reviewSound = new Sound(() => this.preferences.videoWithSound);
+  readonly editorSound = new Sound(() => this.preferences.videoWithSound);
   readonly jobs = new Jobs();
   readonly workspace = new Workspace(this.preferences, this.notices, this.jobs);
   readonly batch = new Batch(this.workspace, this.jobs, this.preferences, this.notices);
@@ -145,8 +149,9 @@ export class App {
     this.started = true;
     await tick();
     removeSplash();
-    // By now the user may be using something else.
-    if (document.activeElement === document.body) this.focusMain();
+    // By now the user may be using something else. Home answers to its keys
+    // without it, and nothing is lit until one is pressed.
+    if (this.view !== "home" && document.activeElement === document.body) this.focusMain();
   }
 
   /// The window closes once this is answered. If the cuts could not be saved,

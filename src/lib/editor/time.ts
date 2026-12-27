@@ -11,6 +11,12 @@ export function formatClock(ms: number, decimals = 0): string {
   return decimals > 0 ? `${clock}.${pad(whole % 1000, 3).slice(0, decimals)}` : clock;
 }
 
+/// `m:ss`, with the hours only if there are any. In seconds, as players count.
+export function formatShort(seconds: number): string {
+  const clock = formatClock(Math.floor(seconds) * 1000);
+  return clock.replace(/^0:0?/, "");
+}
+
 /// `h:mm:ss.mmm`, enough to tell any two frames apart.
 export function formatPrecise(ms: number): string {
   return formatClock(ms, 3);

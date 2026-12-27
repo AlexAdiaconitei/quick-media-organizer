@@ -58,7 +58,16 @@ impl Expected<'_> {
         let unreliable = |why: String| Err(CutError::Unreliable(why));
         let found = SourceInfo::read(tools, file).map_err(CutError::Unreliable)?;
         let duration = self.duration();
-        if (found.duration - duration).abs() > self.tolerance() {
+        // Sound may go on after the picture. Without it, the file ends there.
+        let shortest = match self.presence(&self.source.video) {
+            Some(video) if self.audio.is_empty() => video
+                .end
+                .map_or(duration, |end| duration.min(end - video.start)),
+            _ => duration,
+        };
+        if found.duration < shortest - self.tolerance()
+            || found.duration > duration + self.tolerance()
+        {
             return unreliable(format!(
                 "It lasts {:.3} s instead of {duration:.3} s.",
                 found.duration

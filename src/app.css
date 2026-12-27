@@ -216,6 +216,12 @@ input[type="range"]:where(:not(.trim-handle))::-webkit-slider-runnable-track {
   background: var(--border-strong);
 }
 
+/* What goes before the thumb is lit. `--at` goes from 0 to 1. */
+input[type="range"].filled::-webkit-slider-runnable-track {
+  --to: calc(8px + (100% - 16px) * var(--at));
+  background: linear-gradient(to right, var(--accent) var(--to), var(--border-strong) var(--to));
+}
+
 input[type="range"]:where(:not(.trim-handle))::-webkit-slider-thumb {
   appearance: none;
   width: 16px;

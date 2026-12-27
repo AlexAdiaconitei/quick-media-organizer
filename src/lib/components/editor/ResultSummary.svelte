@@ -31,7 +31,9 @@
   <dd class="figures">
     <strong class="final">{formatClock(editing.finalMs)}</strong>
     <span>
-      {format(locale, "editor.about", { size: formatSize(editing.finalBytes) })},
+      {editing.finalBytes === null
+        ? t(locale, "editor.sizeUnknown")
+        : format(locale, "editor.about", { size: formatSize(editing.finalBytes) })},
       {count === 1
         ? t(locale, "editor.onePart")
         : format(locale, "editor.partCount", { count })}

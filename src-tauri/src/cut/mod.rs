@@ -26,7 +26,7 @@ pub use publish::PreparedCut;
 pub use space::available as available_space;
 
 use crate::batch::video_backend::{next_attempt_index, resolve_video_encoding, VideoEncodeAttempt};
-use crate::batch::{VideoBackendCapability, VideoCodec, VideoSettings};
+use crate::batch::{AudioMode, VideoBackendCapability, VideoCodec, VideoSettings};
 use crate::fs_util::{is_open_elsewhere, while_held};
 use crate::video::{EncodeRequest, FfmpegTools, CANCELLED};
 use args::{
@@ -93,6 +93,10 @@ pub struct CutRequest {
     /// the original.
     #[serde(default)]
     pub any_order: bool,
+    /// Every audio track stays behind. Then the whole video can be asked for
+    /// too: something is removed all the same.
+    #[serde(default)]
+    pub drop_audio: bool,
     pub output: CutOutput,
     pub precision: CutPrecision,
     pub destination: CutDestination,
@@ -134,6 +138,8 @@ pub struct MediaProbe {
     pub fps: f64,
     pub video_codec: String,
     pub audio_codec: Option<String>,
+    /// Bits per second of all the audio tracks. Unknown in some containers.
+    pub audio_bit_rate: Option<u64>,
     /// Clockwise degrees: 0, 90, 180 or 270.
     pub rotation: i32,
     pub size_bytes: u64,
@@ -345,17 +351,21 @@ pub fn prepare(request: &CutRequest, context: &CutContext<'_>) -> Result<Prepare
     let starts_hidden =
         is_copy && container.is_mov_family() && from_the_start && is_hidden(&source.video)?;
     let mut skips_sound = false;
-    if !is_copy && is_mov_family(&source) {
+    if !is_copy && !request.drop_audio && is_mov_family(&source) {
         for track in &source.tracks {
             skips_sound |= track.kind == TrackKind::Audio && is_hidden(track)?;
         }
     }
 
+    let mut selection = select_tracks(&source, container);
+    if request.drop_audio {
+        selection.drop_audio();
+    }
     let mut work = Work {
         path,
         source: &source,
         container,
-        selection: select_tracks(&source, container),
+        selection,
         space: Workspace::new(folder, context.temp_tag),
         context,
         starts_hidden,
@@ -407,6 +417,18 @@ fn plan_files(
         keep = ranges::merge_inseparable(keep).0;
     } else if joined {
         keep = ranges::merge_continued(keep);
+    }
+    if removes
+        && request.drop_audio
+        && source.has_audio()
+        && ranges::complement(&keep, duration_ms).is_empty()
+    {
+        let whole = KeepRange {
+            start_ms: 0,
+            end_ms: duration_ms,
+            name: keep[0].name.clone(),
+        };
+        return Ok((vec![PlannedFile::new(vec![whole], duration_ms)], false));
     }
     let mut gap_kept = false;
     if request.precision == CutPrecision::Keyframe {
@@ -478,8 +500,12 @@ impl Method {
             ));
         }
         let backends = (context.video_backends)().map_err(CutError::Failed)?;
+        let mut video = video.clone();
+        if request.drop_audio {
+            video.audio = AudioMode::Drop;
+        }
         Ok(Self::Encode {
-            plan: resolve_video_encoding(video, &backends).map_err(CutError::Failed)?,
+            plan: resolve_video_encoding(&video, &backends).map_err(CutError::Failed)?,
             keep_metadata: video.keep_metadata,
         })
     }
@@ -749,7 +775,7 @@ impl Work<'_> {
     fn tracks(&self, pieces: &Pieces<'_>) -> Vec<container::MappedTrack> {
         let without_audio = matches!(
             pieces,
-            Pieces::Encoded { attempt, .. } if attempt.audio == crate::batch::AudioMode::Drop
+            Pieces::Encoded { attempt, .. } if attempt.audio == AudioMode::Drop
         );
         self.selection
             .tracks

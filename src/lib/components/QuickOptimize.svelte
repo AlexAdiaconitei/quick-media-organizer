@@ -87,7 +87,7 @@
 
   <div class="quick-actions">
     <button type="button" class="primary-btn" disabled={disabled || !item} onclick={onOptimize}>
-      <Icon name="compress" />
+      <Icon name="optimize" />
       {t(locale, "sidePanel.optimizeNow")}
     </button>
     <button type="button" class="ghost-btn" disabled={!item} onclick={onAdvanced}>
