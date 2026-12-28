@@ -22,6 +22,7 @@ use super::{
     BatchItemState, BatchItemStatus, BatchJobStatus, BatchReplacement, BatchSettings, JobKind,
 };
 use crate::cut::{CutError, Publication};
+use crate::fs_util::{is_open_elsewhere, while_held};
 use crate::path_util::BATCH_TEMP_PREFIX;
 use crate::storage::json::{self, Parsed};
 use crate::storage::Notices;
@@ -184,7 +185,7 @@ fn take_up_again(
         },
         (ItemPlan::Encode(plan), None) => {
             let state = runner::take_up_again(plan, size_before, result);
-            let _ = fs::remove_file(&plan.temp_output);
+            let _ = while_held(is_open_elsewhere, || fs::remove_file(&plan.temp_output));
             match state {
                 Interrupted::StartOver => None,
                 Interrupted::Finished {
@@ -444,7 +445,10 @@ mod tests {
             fs::write(album.join(name), [0; 1000]).unwrap();
         }
         let path = album.to_string_lossy().replace('\\', "\\\\");
-        let checkpoint = LEGACY.replace("C:\\\\album", &path);
+        let separator = std::path::MAIN_SEPARATOR_STR.replace('\\', "\\\\");
+        let checkpoint = LEGACY
+            .replace("C:\\\\album\\\\", &format!("{path}{separator}"))
+            .replace("C:\\\\album", &path);
         fs::write(legacy.join("active.previous.json"), checkpoint).unwrap();
         let store = CheckpointStore::new(dir.path());
 
@@ -618,6 +622,41 @@ mod tests {
         assert!(resumed[0].plan.is_none());
         assert_eq!(resumed[0].status.state, BatchItemState::Failed);
         assert_eq!(fs::read(&photo).unwrap(), b"converted");
+    }
+
+    /// An antivirus looks at new files, and Windows deletes none that is open.
+    #[cfg(windows)]
+    #[test]
+    fn what_was_half_written_goes_away_even_if_someone_is_reading_it() {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_SHARE_READ_AND_WRITE: u32 = 3;
+
+        let dir = tempfile::tempdir().unwrap();
+        let video = dir.path().join("a.mov");
+        fs::write(&video, b"the original").unwrap();
+        let plan = plan(&video.to_string_lossy());
+        let temporary = plan.encode().temp_output.clone();
+        fs::write(&temporary, b"half").unwrap();
+        let items = vec![status("a.mov", BatchItemState::Running)];
+        let job = new_job_status("job".into(), items, None, false);
+        let mut checkpoint = BatchCheckpoint {
+            plans: vec![Some(plan)],
+            ..BatchCheckpoint::new(job, BatchSettings::default(), &[])
+        };
+        let reader = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(FILE_SHARE_READ_AND_WRITE)
+            .open(&temporary)
+            .unwrap();
+        let reading = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            drop(reader);
+        });
+
+        checkpoint.prepare_resume();
+
+        reading.join().unwrap();
+        assert!(!temporary.exists());
     }
 
     /// The app died with the original hidden, and something else has the name

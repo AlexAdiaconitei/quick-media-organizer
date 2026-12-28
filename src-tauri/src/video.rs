@@ -10,7 +10,7 @@ use crate::batch::ffmpeg_args::max_edge_of;
 use crate::batch::video_backend::{detect_video_backends, VideoEncodeAttempt};
 use crate::batch::FfmpegCapabilities;
 use crate::capabilities::{Detection, FfmpegIdentity};
-use crate::child::end_with_app;
+use crate::child::Family;
 use crate::encoder_gate::ENCODERS;
 use crate::path_util::shorten_stem;
 use crate::thumbnails::heif;
@@ -121,7 +121,7 @@ impl FfmpegTools {
             .stderr(Stdio::piped())
             .spawn()
             .map_err(|error| format!("Failed to run ffmpeg: {error}"))?;
-        end_with_app(&child);
+        let family = Family::of(&child);
         // Drained on its own thread: a full pipe would stop ffmpeg.
         let stderr = child.stderr.take();
         let errors = std::thread::spawn(move || {
@@ -133,8 +133,7 @@ impl FfmpegTools {
         });
         let status = loop {
             if cancel.load(Ordering::Relaxed) {
-                let _ = child.kill();
-                let _ = child.wait();
+                family.kill(&mut child);
                 let _ = errors.join();
                 return Err(CANCELLED.to_string());
             }
@@ -142,7 +141,7 @@ impl FfmpegTools {
                 Ok(Some(status)) => break status,
                 Ok(None) => std::thread::sleep(Duration::from_millis(20)),
                 Err(error) => {
-                    let _ = child.kill();
+                    family.kill(&mut child);
                     return Err(format!("Failed to poll ffmpeg: {error}"));
                 }
             }
@@ -189,7 +188,7 @@ impl FfmpegTools {
         let mut child = command
             .spawn()
             .map_err(|e| format!("Failed to run ffmpeg: {e}"))?;
-        end_with_app(&child);
+        let family = Family::of(&child);
 
         // ffmpeg writes diagnostics to stderr; drain it on its own thread so a
         // full pipe buffer cannot deadlock the progress reader.
@@ -229,7 +228,7 @@ impl FfmpegTools {
         let mut stdout_disconnected = false;
         let status = loop {
             if request.cancel.load(Ordering::Relaxed) {
-                let _ = child.kill();
+                family.kill(&mut child);
                 killed = true;
                 break child
                     .wait()
@@ -396,6 +395,7 @@ impl FfmpegTools {
         let mut child = command
             .spawn()
             .map_err(|error| format!("Failed to probe hardware encoder: {error}"))?;
+        let family = Family::of(&child);
         let started = Instant::now();
         loop {
             if let Some(status) = child
@@ -413,8 +413,7 @@ impl FfmpegTools {
                 };
             }
             if started.elapsed() >= timeout {
-                let _ = child.kill();
-                let _ = child.wait();
+                family.kill(&mut child);
                 return Err(PROBE_TIMED_OUT.into());
             }
             std::thread::sleep(Duration::from_millis(25));

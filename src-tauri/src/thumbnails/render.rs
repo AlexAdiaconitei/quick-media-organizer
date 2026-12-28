@@ -1,6 +1,7 @@
 //! Turns a photo or a video into a JPEG the webview can show.
 
 use super::heif;
+use crate::child::Family;
 use crate::media::is_video_extension;
 use crate::video::{find_binary, no_window_command};
 use image::codecs::jpeg::JpegEncoder;
@@ -273,6 +274,7 @@ fn run_ffmpeg(
         .stderr(Stdio::piped());
 
     let mut child = command.spawn()?;
+    let family = Family::of(&child);
     // Both pipes are read meanwhile: a full one would stop ffmpeg.
     let stdout = read_in_background(child.stdout.take());
     let stderr = read_in_background(child.stderr.take());
@@ -289,8 +291,7 @@ fn run_ffmpeg(
         }
     };
     if stopped.is_some() {
-        let _ = child.kill();
-        let _ = child.wait();
+        family.kill(&mut child);
     }
     let image = stdout.join().unwrap_or_default();
     let errors = stderr.join().unwrap_or_default();

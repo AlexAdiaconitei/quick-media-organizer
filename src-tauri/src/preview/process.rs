@@ -1,6 +1,6 @@
 //! ffmpeg in the background, gone as soon as nobody wants what it makes.
 
-use crate::child::end_with_app;
+use crate::child::Family;
 use crate::video::{FfmpegTools, CANCELLED};
 use std::io::{BufRead, BufReader, Read};
 use std::process::{Child, Command, Stdio};
@@ -67,7 +67,7 @@ pub fn run(
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|error| format!("Failed to run ffmpeg: {error}"))?;
-    end_with_app(&child);
+    let family = Family::of(&child);
 
     // Both pipes are drained on their own threads: a full one stops ffmpeg.
     let stderr = child.stderr.take();
@@ -99,8 +99,7 @@ pub fn run(
     let mut printing = true;
     let status = loop {
         if stop() {
-            let _ = child.kill();
-            let _ = child.wait();
+            family.kill(&mut child);
             drop(output);
             let _ = reader.join();
             let _ = errors.join();
@@ -125,7 +124,7 @@ pub fn run(
                 Ok(Some(status)) => break status,
                 Ok(None) => {}
                 Err(error) => {
-                    let _ = child.kill();
+                    family.kill(&mut child);
                     return Err(format!("Failed to poll ffmpeg: {error}"));
                 }
             }

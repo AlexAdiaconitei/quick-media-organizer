@@ -16,15 +16,18 @@ on:
     paths-ignore:
       - 'gh-pages/**'
       - '.github/workflows/docs.yml'
+  # Also tests on macOS.
+  workflow_dispatch:
 
 jobs:
   check:
     # Windows is the platform most users are on, so it is built here rather
-    # than discovered to be broken at tag time.
+    # than discovered to be broken at tag time. macOS only runs by hand: GitHub
+    # gives this repository no macOS runner, and every push would fail.
     strategy:
       fail-fast: false
       matrix:
-        platform: [ubuntu-latest, windows-latest]
+        platform: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["ubuntu-latest", "windows-latest", "macos-15"]' || '["ubuntu-latest", "windows-latest"]') }}
 
     runs-on: ${{ matrix.platform }}
     steps:
@@ -59,6 +62,18 @@ jobs:
       - name: Install FFmpeg (Windows)
         if: matrix.platform == 'windows-latest'
         run: choco install ffmpeg -y --no-progress
+
+      # The one that ships in the installer, which also proves that the pinned
+      # download still works.
+      - name: Use the bundled FFmpeg (macOS)
+        if: matrix.platform == 'macos-15'
+        run: |
+          pnpm fetch-ffmpeg
+          mkdir -p "$RUNNER_TEMP/ffmpeg"
+          for name in ffmpeg ffprobe; do
+            cp "src-tauri/binaries/$name-aarch64-apple-darwin" "$RUNNER_TEMP/ffmpeg/$name"
+          done
+          echo "$RUNNER_TEMP/ffmpeg" >> "$GITHUB_PATH"
 
       - name: Svelte/TypeScript check
         run: pnpm check

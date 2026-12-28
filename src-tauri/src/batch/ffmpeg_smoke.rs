@@ -449,10 +449,19 @@ fn converted_photos_are_upright_for_every_orientation() {
                     let output = PathBuf::from(item.output_path.clone().unwrap());
                     fixtures::assert_upright(&output, &case);
                     let exif = fixtures::read_exif(&output);
+                    // Before 9.0 ffmpeg leaves a PNG as it is stored.
+                    let is_turned = matches!(exif.orientation, None | Some(1));
+                    let is_on_its_side = exif.orientation.is_some_and(|value| value >= 5);
+                    let size = if is_on_its_side {
+                        (size.1, size.0)
+                    } else {
+                        size
+                    };
                     assert_eq!(exif.pixel_size, Some(size), "{case}");
                     assert_eq!(exif.make.as_deref(), Some("QMO"), "{case}");
-                    let sideways = !item.file_name.starts_with('1');
-                    assert_eq!(exif.has_thumbnail, !sideways, "{case}");
+                    // The thumbnail only matches pixels that were not turned.
+                    let was_turned = is_turned && !item.file_name.starts_with('1');
+                    assert_eq!(exif.has_thumbnail, !was_turned, "{case}");
                 }
             }
         }
@@ -508,6 +517,17 @@ fn a_tiled_heic_is_resized_whole_and_upright() {
         ("straight", heif::TILED.to_vec(), (1000, 684)),
         ("turned", turned, (684, 1000)),
     ];
+    // Old versions of ffmpeg cannot, whatever they are asked. Then the photo has
+    // to be refused, and not converted to one of its tiles.
+    let plain = dir.path().join("plain.heic");
+    fs::write(&plain, heif::TILED).unwrap();
+    let whole = dir.path().join("plain.png");
+    let status = no_window_command(&find_binary("ffmpeg").unwrap())
+        .args(["-v", "error", "-i"])
+        .args([&plain, &whole])
+        .status();
+    assert!(status.unwrap().success());
+    let joins_tiles = dimensions(&whole) == (2048, 1400);
     for (name, content, expected) in cases {
         let source = dir.path().join(format!("{name}.heic"));
         fs::write(&source, &content).unwrap();
@@ -519,6 +539,12 @@ fn a_tiled_heic_is_resized_whole_and_upright() {
 
             let job = run(vec![source.to_string_lossy().to_string()], settings);
 
+            if !joins_tiles {
+                let error = job.items[0].error.as_deref().unwrap_or_default();
+                assert!(error.contains("only decoded a part"), "{name}: {error}");
+                assert_eq!(fs::read(&source).unwrap(), content, "{name}");
+                continue;
+            }
             assert_eq!(job.failed, 0, "{name}: {:?}", job.items[0].error);
             let output = PathBuf::from(job.items[0].output_path.clone().unwrap());
             assert_eq!(dimensions(&output), expected, "{name}");

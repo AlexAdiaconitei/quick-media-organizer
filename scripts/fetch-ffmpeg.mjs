@@ -47,16 +47,17 @@ const RELEASES = {
     target: "aarch64-apple-darwin",
     exeSuffix: "",
     licenseFile: "",
-    // ffmpeg publishes no official Apple Silicon binary; osxexperts.net is the
-    // usual source. Pinned by hash because it is a third party.
+    // ffmpeg publishes no official Apple Silicon binary, so these come from a
+    // third party that signs them. Before 9.0 ffmpeg cannot join the tiles of an
+    // iPhone photo.
     archives: [
       {
-        url: "https://www.osxexperts.net/ffmpeg711arm.zip",
-        sha256: "59e39a5cec2e5d2307ed079c53227a9181e64b87454ed4de998349e044bfdc70",
+        url: "https://ffmpeg.martin-riedl.de/download/macos/arm64/1795207104_9.1/ffmpeg.zip",
+        sha256: "1f66e9a690a7f1c9e60b012379f8869c11818d1797f45b21dbb2f2564ba61ae1",
       },
       {
-        url: "https://www.osxexperts.net/ffprobe711arm.zip",
-        sha256: "e695da37c08c8fbc218ebc161ee20d5606b50f3c7e8d696cbcf01bd40fe20d7e",
+        url: "https://ffmpeg.martin-riedl.de/download/macos/arm64/1795207104_9.1/ffprobe.zip",
+        sha256: "6ef2df5f575042923a28537ab37adf936f28bf3e7b85de23a1447ed447ec1dbd",
       },
     ],
   },

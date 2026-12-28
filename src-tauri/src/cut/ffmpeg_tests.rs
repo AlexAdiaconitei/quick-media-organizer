@@ -870,6 +870,21 @@ fn keyframes_are_found_around_a_point_in_any_container() {
     assert_eq!(probe_media(&fixture.video).unwrap().duration_ms / 100, 300);
 }
 
+/// They leave out when some frames are shown, and which ones changes with the
+/// content.
+#[test]
+fn keyframes_of_old_formats_are_where_they_are_seen() {
+    let codecs = ["-c:v", "mpeg2video", "-g", "15", "-bf", "2"];
+    let args = [&["-f", "lavfi", "-i", TESTSRC], &codecs[..]].concat();
+    let Some(fixture) = Fixture::new("a.mpg", &args) else {
+        return;
+    };
+    for second in 1..29 {
+        let found = keyframe_before(&fixture.video, second * 1000 + 250).unwrap();
+        assert!(found.abs_diff(second * 1000) <= 20, "{found} at {second} s");
+    }
+}
+
 /// The usual trim is one piece, which takes another path than joining.
 #[test]
 fn one_piece_keeps_the_capture_date_and_the_phone_tags() {
@@ -894,9 +909,11 @@ fn one_piece_keeps_the_capture_date_and_the_phone_tags() {
             ],
         );
         let (output, info) = fixture.check(&[(14.0, 25.0)], 15.0);
+        // Some versions of ffmpeg write the fraction and others do not.
+        let captured_at = info.media.captured_at.unwrap_or_default();
         assert_eq!(
-            info.media.captured_at.as_deref(),
-            Some("2024-05-01T10:00:00.000000Z"),
+            captured_at.replace(".000000Z", "Z"),
+            "2024-05-01T10:00:00Z",
             "{name}"
         );
         let args = ["-show_entries", "format_tags:stream_tags=language"].map(String::from);

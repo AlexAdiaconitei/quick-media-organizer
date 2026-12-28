@@ -364,6 +364,8 @@ impl Reading {
     /// it will not come in time. Returns what there is
     /// and whether it is everything. If it is not, `on_ready` will tell.
     pub fn wait(&self, limit: Duration) -> (KnownDetails, bool) {
+        #[cfg(test)]
+        waits::begins();
         let deadline = Instant::now() + limit;
         let mut progress = self.shared.lock();
         progress.has_waiter = true;
@@ -393,6 +395,31 @@ impl Reading {
 
     pub fn rename(&mut self, old: &str, new: &str) {
         self.renamed.push((old.to_string(), new.to_string()));
+    }
+}
+
+/// Lets a test look around when its own thread starts to wait for the details.
+#[cfg(test)]
+pub mod waits {
+    use std::cell::RefCell;
+
+    thread_local! {
+        static LOOK: RefCell<Option<Box<dyn FnMut()>>> = const { RefCell::new(None) };
+    }
+
+    pub fn during<T>(look: impl FnMut() + 'static, act: impl FnOnce() -> T) -> T {
+        LOOK.set(Some(Box::new(look)));
+        let result = act();
+        LOOK.set(None);
+        result
+    }
+
+    pub(super) fn begins() {
+        LOOK.with_borrow_mut(|look| {
+            if let Some(look) = look {
+                look();
+            }
+        });
     }
 }
 

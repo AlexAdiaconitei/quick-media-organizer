@@ -779,6 +779,7 @@ fn a_job_is_not_over_until_its_undo_is_saved() {
 
         // Either now or after a restart.
         let after = if is_open { before } else { Bench::new(&data) };
+        after.wait_for_end(&job);
         after.finalize(&job);
         assert!(!checkpoint.exists());
         assert_eq!(fs::read_dir(&backups).unwrap().count(), 1);

@@ -206,7 +206,12 @@ impl SourceInfo {
             } else {
                 format!("{:.3}%{until:.3}", self.start + from)
             };
+            // Old formats leave out when some frames are shown. The time they
+            // are decoded at is earlier, and a cut there would keep frames of
+            // the part that was removed.
             let args = [
+                "-fflags",
+                "+genpts",
                 "-select_streams",
                 &self.video.index.to_string(),
                 "-show_entries",
@@ -306,7 +311,7 @@ pub fn to_ms(seconds: f64) -> u64 {
     (seconds * 1000.0).round().max(0.0) as u64
 }
 
-/// `pts,dts,flags`. Old formats (AVI, MPEG-PS) leave the first one out.
+/// `pts,dts,flags`. The first one is missing if ffmpeg cannot work it out.
 fn parse_keyframe(line: &str) -> Option<f64> {
     let mut fields = line.trim().split(',');
     let (pts, dts, flags) = (fields.next()?, fields.next()?, fields.next()?);

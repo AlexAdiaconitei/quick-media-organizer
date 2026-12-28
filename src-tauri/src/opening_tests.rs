@@ -1,7 +1,7 @@
 //! Opening an album: how much of the disk it looks at, and what happens when
 //! the dates arrive after the first file is on screen.
 
-use crate::details::AlbumDetails;
+use crate::details::{waits, AlbumDetails};
 use crate::media::walks;
 use crate::models::SortMode;
 use crate::state::AppState;
@@ -51,7 +51,7 @@ fn set_modified(path: &Path, day: u64) {
 }
 
 struct App {
-    state: Mutex<AppState>,
+    state: Arc<Mutex<AppState>>,
     ready: Receiver<()>,
     /// Locked, no dates arrive.
     gate: Arc<RwLock<()>>,
@@ -66,7 +66,10 @@ impl App {
         let gate = Arc::clone(&details.gate);
         Self {
             gate,
-            state: Mutex::new(AppState::with_details(root.join("data"), details)),
+            state: Arc::new(Mutex::new(AppState::with_details(
+                root.join("data"),
+                details,
+            ))),
             ready,
         }
     }
@@ -373,23 +376,26 @@ fn dates_of_an_album_that_is_not_open_any_more_are_ignored() {
 
 #[test]
 fn waiting_for_the_dates_does_not_hold_the_state() {
-    let dir = tempfile::tempdir().unwrap();
-    let album = album(dir.path(), "abc", "cba");
-    let app = App::new(dir.path());
-    let held = app.gate.write().unwrap();
-    std::thread::scope(|scope| {
-        let opening = scope.spawn(|| workspaces::open(&app.state, &Request::Path(album.clone())));
-        let mut longest = Duration::ZERO;
-        while !opening.is_finished() {
-            let started = std::time::Instant::now();
-            drop(app.state.lock().unwrap());
-            longest = longest.max(started.elapsed());
-            std::thread::sleep(Duration::from_millis(5));
-        }
-        opening.join().unwrap().unwrap();
-        assert!(longest < Duration::from_millis(200), "{longest:?}");
-    });
-    drop(held);
+    // Whether the state was free each time that someone began to wait.
+    let is_free_during = |act: &dyn Fn(&App, &Path)| {
+        let dir = tempfile::tempdir().unwrap();
+        let album = album(dir.path(), "abc", "cba");
+        let app = App::new(dir.path());
+        let (told, seen) = channel();
+        let state = Arc::clone(&app.state);
+        waits::during(
+            move || told.send(state.try_lock().is_ok()).unwrap(),
+            || act(&app, &album),
+        );
+        seen.try_iter().collect::<Vec<_>>()
+    };
+
+    let opening = |app: &App, album: &Path| {
+        workspaces::open(&app.state, &Request::Path(album.to_path_buf())).unwrap();
+    };
+    assert_eq!(is_free_during(&opening), [true]);
+    // This one does hold it, so it would be noticed.
+    assert_eq!(is_free_during(&App::open), [false]);
 }
 
 /// Videos used to go by the date they were copied. This one goes by when it was

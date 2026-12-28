@@ -442,7 +442,9 @@ fn a_real_job_of_0_2_0_does_not_leave_the_only_original_hidden() {
     let aside = album.join(".qmo-replacing-20260901_120500_000000000-c.jpg");
     fs::write(&aside, [b'c'; 1000]).unwrap();
     let path = album.to_string_lossy().replace('\\', "\\\\");
+    let separator = std::path::MAIN_SEPARATOR_STR.replace('\\', "\\\\");
     let old = LEGACY
+        .replace("C:\\\\album\\\\", &format!("{path}{separator}"))
         .replace("C:\\\\album", &path)
         .replace("\"backup\": true", "\"backup\": false");
     fs::write(data.join("batch-jobs/active.json"), old).unwrap();

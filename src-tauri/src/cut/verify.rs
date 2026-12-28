@@ -13,6 +13,9 @@ const MAX_OFFSET: f64 = 0.1;
 /// always leaves some frame.
 const SLIVER: f64 = 0.25;
 
+/// Seconds decoded at a time to look for damage.
+const WINDOW: f64 = 2.0;
+
 /// What a file made from one or more pieces of `source` should look like.
 pub struct Expected<'a> {
     pub source: &'a SourceInfo,
@@ -182,13 +185,13 @@ pub fn check_playback(
     /// Each one is a decoder with its own threads.
     const AT_ONCE: usize = 3;
 
-    let mut windows = vec![0.0, (duration - 2.0).max(0.0)];
+    let mut windows = vec![0.0, (duration - WINDOW).max(0.0)];
     windows.extend(joins.iter().map(|join| (join - 1.0).max(0.0)));
     for group in windows.chunks(AT_ONCE) {
         std::thread::scope(|scope| {
             let checks: Vec<_> = group
                 .iter()
-                .map(|&from| scope.spawn(move || check_window(tools, file, from, cancel)))
+                .map(|&from| scope.spawn(move || check_window(tools, file, from, duration, cancel)))
                 .collect();
             checks.into_iter().try_for_each(|check| {
                 check
@@ -204,15 +207,25 @@ fn check_window(
     tools: &FfmpegTools,
     file: &Path,
     from: f64,
+    duration: f64,
     cancel: &AtomicBool,
 ) -> Result<(), CutError> {
     let complaints = tools
-        .decode(file, from, 2.0, cancel)
+        .decode(file, from, WINDOW, cancel)
         .map_err(CutError::from_ffmpeg)?;
-    match complaints.lines().find(|line| is_damage(line)) {
+    let mut damage: Vec<&str> = complaints.lines().filter(|line| is_damage(line)).collect();
+    if from + WINDOW >= duration && damage.last().is_some_and(|line| is_opus_farewell(line)) {
+        damage.pop();
+    }
+    match damage.first() {
         Some(line) => Err(CutError::Unreliable(line.trim().to_string())),
         None => Ok(()),
     }
+}
+
+/// ffmpeg 8.0 says this once at the end of any Matroska file with Opus.
+fn is_opus_farewell(line: &str) -> bool {
+    line.starts_with("[opus @") && line.contains("Error parsing Opus packet header")
 }
 
 fn is_damage(line: &str) -> bool {
