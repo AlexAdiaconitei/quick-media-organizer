@@ -39,7 +39,8 @@ Si te ahorra tiempo, te agradecería de corazón un [café ☕](https://buymeaco
   recuadro o con el teclado, y mover, renombrar con contador o borrar muchos archivos a la vez
 - **Recortar vídeos sin pérdida** (FFmpeg, copia de streams) antes de guardar
 - **Editar vídeos** con `E`: quitar varias partes, como el descanso de un partido, o sacar
-  clips, y exportar rápido sin recodificar o justo donde marcaste
+  clips, y exportar rápido sin recodificar o justo donde marcaste, con sonido o sin él
+- **Ver cada vídeo** hasta a 2×, saltar 10 segundos y ponerlo a pantalla completa mientras decides
 - **Recordar tus carpetas**: Inicio las muestra, cada una con el punto donde la dejaste y
   su propio historial de deshacer, que sigue ahí después de cerrar la app
 - **Optimizar en lote** una carpeta entera: reducir vídeos a H.265/H.264/AV1 con la
@@ -95,7 +96,8 @@ Si te ahorra tiempo, te agradecería de corazón un [café ☕](https://buymeaco
 
 **[GitHub Releases →](../../releases)**
 
-macOS (`.dmg`) · Windows (`.msi` / `.exe`)
+Windows (`.msi` / `.exe`) · macOS (`.dmg`): de momento la [0.2.0](../../releases/tag/v0.2.0),
+porque la 1.0.0 aún no se ha podido probar ahí
 
 ### Primer arranque (builds sin firmar)
 
@@ -233,7 +235,7 @@ GitHub](https://docs.github.com/es/actions/how-tos/write-workflows/choose-what-w
 si no aparece esa sección. Necesitas permisos de escritura sobre el repositorio.
 
 El workflow firma los artefactos, genera `latest.json` y comprueba que contiene
-Windows y macOS antes de hacer pública la release. Una release sin las dos
+Windows antes de hacer pública la release. Una release sin las dos
 claves de firma también se publica, pero no incluye el actualizador. Definir
 solo una de las dos claves hace que el workflow falle para evitar una release
 mal configurada.
@@ -249,17 +251,17 @@ mal configurada.
 3. Comprueba las dos cosas en local:
 
    ```bash
-   pnpm verify:release 0.2.0
+   pnpm verify:release 1.0.0
    ```
 
 4. Publícala de cualquiera de las dos formas:
-   - **Con tag:** empuja `v0.2.0`.
+   - **Con tag:** empuja `v1.0.0`.
    - **A mano:** lanza el workflow **Release** desde la pestaña Actions, indica
      la versión y marca **Publish as a prerelease** si hace falta. El workflow
      crea el tag por ti.
 
-Una versión de prelanzamiento como `0.2.1-alpha.1` mantiene la versión base
-(`0.2.1`) en los archivos del proyecto y reutiliza esa sección del CHANGELOG; la
+Una versión de prelanzamiento como `1.0.1-alpha.1` mantiene la versión base
+(`1.0.1`) en los archivos del proyecto y reutiliza esa sección del CHANGELOG; la
 aplicación compilada sigue indicando la versión completa. Los prelanzamientos
 nunca pasan a ser la release «latest», así que no llegan a quienes usan el
 actualizador integrado.

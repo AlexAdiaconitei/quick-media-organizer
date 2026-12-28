@@ -16,6 +16,10 @@ export function ReleasesLink({ children }: { children: ReactNode }) {
   return <a href={site.releases}>{children}</a>;
 }
 
+export function AllReleasesLink({ children }: { children: ReactNode }) {
+  return <a href={site.allReleases}>{children}</a>;
+}
+
 export function CloneCommand() {
   const repo = repoSlug.split('/')[1];
 

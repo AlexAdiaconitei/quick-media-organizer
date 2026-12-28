@@ -121,8 +121,8 @@ export function DownloadButtons({
   };
   const macos = {
     label: 'Download for macOS',
-    href: latest?.macos?.url ?? site.releases,
-    detail: latest?.macos?.detail ?? 'Apple Silicon',
+    href: latest?.macos?.url ?? site.allReleases,
+    detail: latest?.macos?.detail ?? (latest ? 'Apple Silicon · earlier version' : 'Apple Silicon'),
   };
 
   // The visitor's own platform leads.

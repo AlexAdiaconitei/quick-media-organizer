@@ -57,10 +57,8 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - platform: macos-latest
-            args: --target aarch64-apple-darwin
-            target_dir: aarch64-apple-darwin
-            executable: src-tauri/target/aarch64-apple-darwin/release/quick-media-organizer
+          # No macOS since 1.0.0: GitHub gives this repository no macOS runner,
+          # and a build that nobody has tested must not be published.
           - platform: windows-latest
             args: ""
             target_dir: ""
@@ -77,10 +75,6 @@ jobs:
           install: false
 
       - uses: dtolnay/rust-toolchain@stable
-
-      - name: Install Rust target (macOS ARM)
-        if: matrix.platform == 'macos-latest'
-        run: rustup target add aarch64-apple-darwin
 
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile
@@ -149,15 +143,9 @@ jobs:
             without FFmpeg. Renaming and organizing work as they are; trimming
             and batch optimizing need FFmpeg on your PATH:
 
-            - Windows: `winget install Gyan.FFmpeg`
-            - macOS: `brew install ffmpeg`
+            `winget install Gyan.FFmpeg`
 
             Install it, reopen the app, and the trim and batch panels light up.
-
-            ### macOS (Apple Silicon)
-            Download the `.dmg`, open it, drag the app to Applications.
-
-            **First launch:** if macOS warns about an unidentified developer, right-click → Open → confirm once.
 
             ### Windows
             Download the `.msi` or setup `.exe` and run the installer.
@@ -245,17 +233,15 @@ jobs:
 
           require_standard msi
           require_standard exe
-          require_standard dmg
           require_lite msi
           require_lite exe
-          require_lite dmg
 
           if [ -n "$TAURI_SIGNING_PUBLIC_KEY" ] && [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then
             work_dir="${RUNNER_TEMP}/qmo-release-assets"
             mkdir -p "$work_dir"
             gh release download "$RELEASE_TAG" --pattern latest.json --dir "$work_dir"
             jq -e \
-              '.platforms["windows-x86_64"] and .platforms["darwin-aarch64"]' \
+              '.platforms["windows-x86_64"]' \
               "$work_dir/latest.json" >/dev/null
           elif [ -n "$TAURI_SIGNING_PUBLIC_KEY" ] || [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then
             echo "Updater signing configuration is incomplete" >&2

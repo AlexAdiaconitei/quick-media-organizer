@@ -21,6 +21,8 @@ export const site = {
   tagline: 'Organize thousands of phone photos and videos with your keyboard.',
   repo: `https://github.com/${repoSlug}`,
   releases: `https://github.com/${repoSlug}/releases/latest`,
+  /** Every version, for a platform that the latest one does not have. */
+  allReleases: `https://github.com/${repoSlug}/releases`,
   releasesApi: `https://api.github.com/repos/${repoSlug}/releases/latest`,
   coffee: 'https://buymeacoffee.com/ferran_vidal',
 };

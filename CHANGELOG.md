@@ -5,6 +5,36 @@ entries out of `Unreleased` and into a `## [x.y.z]` section.
 
 ## [Unreleased]
 
+### Changed
+
+- The Standard installer for macOS now includes FFmpeg 9.1, which converts and
+  resizes iPhone HEIC photos whole.
+
+## [1.0.0] - 2026-12-28
+
+A new look for the whole app, a list of your folders, a grid, and a video editor.
+
+**This version is only for Windows.** On macOS, 0.2.0 is still the latest one: 1.0.0
+could not be tested there yet, and will come in a later version.
+
+### Changed — BREAKING
+
+- Queue position and undo history are now kept with the app's own data instead
+  of a `.quick-media-organizer` folder inside each album. Existing sessions are
+  moved the first time each folder is opened. Only `_deleted` and the backups
+  of replaced files stay in the album.
+- The backups of trims and batches now share one folder,
+  `.quick-media-organizer/backups/`. Existing ones are moved there when their
+  album is opened, and can still be undone. The folder is hidden on Windows and
+  goes away when it is empty.
+- After opening an album with this version, going back to 0.2.0 cannot undo what
+  was done before: its history is no longer in the album, and its backups may be
+  in the new folder. No original is lost: they stay in
+  `.quick-media-organizer/backups/` inside the album, and this version can still
+  undo.
+  **Before updating:** nothing has to be done. If you may go back to 0.2.0, undo first
+  what you want to undo.
+
 ### Added
 
 - Added a landing page and documentation site, published to GitHub Pages from
@@ -91,8 +121,6 @@ entries out of `Unreleased` and into a `## [x.y.z]` section.
 
 ### Changed
 
-- Nothing has the focus when the app opens on Home. The keys work all the same.
-- Batch optimize has another icon, with its name next to it in the header if there is room.
 - The whole app has a new look, the same on every screen, with icons in its buttons.
   The keys are the same. The most used actions of Review (save, choose a folder,
   skip, delete and undo) are now buttons too, next to the name.
@@ -127,8 +155,8 @@ entries out of `Unreleased` and into a `## [x.y.z]` section.
   were looking at.
 - A folder cannot be taken off the list, nor located elsewhere, while it has jobs
   in progress.
-- The app always starts on Home instead of reopening the last folder. The last one
-  is selected, so `Enter` opens it.
+- The app always starts on Home instead of reopening the last folder. `Enter`
+  opens the last one.
 - The welcome screen appears once, only when there are no folders yet, however it
   is closed. It is in Help afterwards.
 - The window shows the logo from its first moment instead of a white or empty
@@ -143,10 +171,6 @@ entries out of `Unreleased` and into a `## [x.y.z]` section.
   file on screen stays, and nothing is skipped.
 - Videos are sorted by the date they were recorded instead of the one they were
   modified.
-- Queue position and undo history are now kept with the app's own data instead
-  of a `.quick-media-organizer` folder inside each album. Existing sessions are
-  moved the first time each folder is opened. Only `_deleted` and the backups
-  of replaced files stay in the album.
 - Video previews moved from the roaming profile to the local cache folder.
 - The preview always tries the original video first, then a copy in another
   container, and then the light version. A failed preview now says why.
@@ -162,15 +186,6 @@ entries out of `Unreleased` and into a `## [x.y.z]` section.
   when that is noticeably earlier.
 - Trimming says when some extra track of the video, such as sensor data, was left
   out.
-- The backups of trims and batches now share one folder,
-  `.quick-media-organizer/backups/`. Existing ones are moved there when their
-  album is opened, and can still be undone. The folder is hidden on Windows and
-  goes away when it is empty.
-- After opening an album with this version, going back to 0.2.0 cannot undo what
-  was done before: its history is no longer in the album, and its backups may be
-  in the new folder. No original is lost: they stay in
-  `.quick-media-organizer/backups/` inside the album, and this version can still
-  undo.
 - The help now lists every shortcut, including `Delete`, the trim keys and `Esc`.
 
 ### Fixed
@@ -195,6 +210,10 @@ entries out of `Unreleased` and into a `## [x.y.z]` section.
   made, even when it is larger than the limit.
 - A video whose picture cannot be decoded no longer plays only its sound.
 - Leaving a video, or closing the app, now stops the FFmpeg work started for it.
+- Cancelling now also stops an FFmpeg installed with Chocolatey, which went on until
+  it had finished.
+- Going on with an interrupted job no longer leaves a hidden half-written file in the
+  album when an antivirus was reading it.
 - While the app was still starting, it could take the keyboard away from an open
   dialog, so a folder being typed ended up as the file name, and could replace the
   folder you had just opened with the last one.

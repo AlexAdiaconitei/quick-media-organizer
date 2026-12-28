@@ -12,40 +12,40 @@
     -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', sans-serif;
   --font-mono: var(--font-plex-mono), ui-monospace, 'SF Mono', monospace;
 
-  --color-ink: #070708;
-  --color-raised: #101014;
+  --color-ink: #0a0a0b;
+  --color-raised: #131316;
   --color-paper: #f5f3ef;
-  --color-dim: #9b9590;
+  --color-dim: #a8a29c;
   --color-warm: #d4cfc7;
-  --color-red: #ff6b6b;
-  --color-green: #9be6bc;
+  --color-red: #ff8a8a;
+  --color-green: #8ee7a1;
 }
 
 :root {
   color-scheme: dark;
 
-  --ink: #070708;
-  --raised: #101014;
+  --ink: #0a0a0b;
+  --raised: #131316;
   --surface: rgba(255, 255, 255, 0.035);
   --surface-hover: rgba(255, 255, 255, 0.06);
   --line: rgba(255, 255, 255, 0.07);
   --line-strong: rgba(255, 255, 255, 0.12);
   --paper: #f5f3ef;
-  --dim: #9b9590;
+  --dim: #a8a29c;
   --warm: #d4cfc7;
-  --red: #ff6b6b;
-  --red-soft: rgba(255, 107, 107, 0.12);
-  --green: #9be6bc;
+  --red: #ff8a8a;
+  --red-soft: rgba(255, 138, 138, 0.12);
+  --green: #8ee7a1;
   --radius: 12px;
   --radius-lg: 18px;
   --shadow: 0 24px 80px rgba(0, 0, 0, 0.45);
 
   /* Fumadocs UI tokens, remapped onto the app palette. */
-  --color-fd-background: #070708;
+  --color-fd-background: #0a0a0b;
   --color-fd-foreground: #f5f3ef;
-  --color-fd-muted: #101014;
-  --color-fd-muted-foreground: #9b9590;
-  --color-fd-popover: #101014;
+  --color-fd-muted: #131316;
+  --color-fd-muted-foreground: #a8a29c;
+  --color-fd-popover: #131316;
   --color-fd-popover-foreground: #f5f3ef;
   --color-fd-card: #0c0c10;
   --color-fd-card-foreground: #f5f3ef;
@@ -127,7 +127,7 @@ button.chip:hover:not(:disabled) {
 
 .chip.is-danger.is-hit {
   background: var(--red-soft);
-  border-color: rgba(255, 107, 107, 0.25);
+  border-color: rgba(255, 138, 138, 0.25);
 }
 
 .chip.is-danger.is-hit .chip-text {

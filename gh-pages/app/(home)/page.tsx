@@ -57,7 +57,7 @@ export default function HomePage() {
           alt="The photo workspace with the rename field and the shortcut list on the right"
           caption="The shortcuts that apply to each file are on screen. Fold them once you know them."
           width={2640}
-          height={2240}
+          height={1800}
           narrow
         />
 
@@ -117,10 +117,10 @@ export default function HomePage() {
 
         <Shot
           src="/screenshots/workspace-video.png"
-          alt="The video workspace showing the trim range markers under the player"
-          caption="Trim markers sit under the player. Enter applies the trim and saves."
+          alt="The video workspace showing the trim range markers next to the player"
+          caption="The trim range is next to the player. Enter applies the trim and saves."
           width={2640}
-          height={2880}
+          height={2240}
           narrow
         />
       </section>
@@ -136,7 +136,8 @@ export default function HomePage() {
           <p>
             Press <strong>E</strong> to remove several parts of a video, or to take
             clips out of it, on a timeline. A fast export copies the video without
-            re-encoding it. An exact one starts on the frame you marked.
+            re-encoding it. An exact one starts on the frame you marked. Either
+            can leave the sound out.
           </p>
         </div>
 
@@ -165,17 +166,17 @@ export default function HomePage() {
         <div className="lp-shots-2">
           <Shot
             src="/screenshots/batch-select.png"
-            alt="Batch panel with a folder of clips and photos selected"
+            alt="Batch optimize with a folder of clips and photos selected"
             caption="The files — clips and photos, or just one of the two."
             width={2640}
-            height={2240}
+            height={1800}
           />
           <Shot
             src="/screenshots/batch-progress.png"
             alt="A batch job in progress, showing the current file and the time left"
             caption="The job — it goes on while you keep organizing."
             width={2640}
-            height={2240}
+            height={1800}
           />
         </div>
 
@@ -202,7 +203,7 @@ export default function HomePage() {
           alt="Finished batch job listing the space saved for each file"
           caption="927.3 MB down to 243.9 MB in eleven files, with the skipped one named."
           width={2640}
-          height={2240}
+          height={1800}
         />
       </section>
 
@@ -230,7 +231,7 @@ export default function HomePage() {
           <p className="lp-eyebrow">Download</p>
           <h2>Two builds, same app</h2>
           <p>
-            Trimming and batch optimizing need FFmpeg. The choice is whether it
+            Trimming, editing and batch optimizing need FFmpeg. The choice is whether it
             ships with the installer or you already have it.
           </p>
         </div>

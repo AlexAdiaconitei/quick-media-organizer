@@ -39,7 +39,9 @@ If it saves you time, I'd genuinely appreciate a [coffee ☕](https://buymeacoff
   the keyboard, and move, rename with a counter or delete many files at once
 - **Trim videos losslessly** (FFmpeg stream copy — no re-encoding) before saving
 - **Edit videos** with `E`: remove several parts, such as the break of a match, or take
-  clips out, and export them fast without re-encoding or exactly where you marked
+  clips out, and export them fast without re-encoding or exactly where you marked, with or
+  without sound
+- **Watch each video** at up to 2×, jump 10 seconds and go full screen while you decide
 - **Remember your folders**: Home lists them, each with the place where you stopped
   and its own undo history, which is still there after closing the app
 - **Batch optimize** a whole folder: shrink videos to H.265/H.264/AV1 at the
@@ -96,7 +98,8 @@ Get the latest release for your platform:
 
 **[GitHub Releases →](../../releases)**
 
-macOS (`.dmg`) · Windows (`.msi` / `.exe`)
+Windows (`.msi` / `.exe`) · macOS (`.dmg`): [0.2.0](../../releases/tag/v0.2.0) for now, because
+1.0.0 could not be tested there yet
 
 ### First launch (unsigned builds)
 
@@ -232,7 +235,7 @@ secrets](https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-
 if that section is not visible. You need write access to the repository.
 
 The workflow signs the update artifacts, generates `latest.json`, and checks
-that it contains Windows and macOS before publishing the release. A release
+that it contains Windows before publishing the release. A release
 without both signing keys still publishes, but does not include the updater.
 Defining only one of the two keys makes the workflow fail instead of publishing
 a misconfigured release.
@@ -248,17 +251,17 @@ a misconfigured release.
 3. Check both locally:
 
    ```bash
-   pnpm verify:release 0.2.0
+   pnpm verify:release 1.0.0
    ```
 
 4. Publish it either way:
-   - **Tag:** push `v0.2.0`.
+   - **Tag:** push `v1.0.0`.
    - **Manually:** run the **Release** workflow from the Actions tab, give it
      the version, and tick **Publish as a prerelease** if needed. The workflow
      creates the tag itself.
 
-A prerelease version such as `0.2.1-alpha.1` keeps the base version
-(`0.2.1`) in the project files and reuses that CHANGELOG section; the built
+A prerelease version such as `1.0.1-alpha.1` keeps the base version
+(`1.0.1`) in the project files and reuses that CHANGELOG section; the built
 application still reports the full version. Prereleases never become the
 "latest" release, so they do not reach users of the in-app updater.
 
